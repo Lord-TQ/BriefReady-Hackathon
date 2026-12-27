@@ -1,0 +1,54 @@
+# BriefReady
+
+Turn a client message into an editable project brief, a confirmed deliverables checklist and up to five prioritised clarification questions. Built for CodeOfDuty.
+
+## Run locally
+
+Use Node.js 22.13+ or 24+ and npm. From the repository root run `npm ci`, then `npm run dev`. Open [the workspace](http://127.0.0.1:4173). For a production build use `npm run build` followed by `npm start`. Stop the development server first.
+
+Pasted text, TXT, Markdown and text-layer PDFs work without an API key. To enable Gemini, copy `.env.example` to `.env`, enter your own server-side Gemini key, then restart. Do not use a VITE-prefixed variable. The model can be changed via GEMINI_MODEL if the replacement supports structured multimodal responses. Each teammate should use their own credentials.
+
+## Two-minute demo
+
+1. Select **Brand website**, optionally enable **Gemini review**, then **Analyse request**.
+2. Select an item to highlight its exact passage. Inspect “modern” and “ASAP”. Online sales is a missing decision. The application should never assume checkout.
+3. Open the brief. Compare its two tasks with the proposed questions. Show why asking about sales affects the catalogue, checkout and estimate.
+4. Return to analysis, select a confirmed item and flag it as unclear. Verify the checklist shrinks. A manual edit appears as user-edited and can be restored.
+5. Copy the three outputs separately, download Markdown, or print all sections to PDF through your browser. Start over with **Login issue** to show how the follow-up questions change.
+
+For the multimodal demo, import a short recording, a screenshot containing text, or a PDF. Check the transcript before accepting it. Scanned documents need cloud transcription. Media positions are approximate. For audio, click a timestamp during review to play the corresponding segment. Text edits after import remove location references.
+
+## What runs where
+
+| Stage | Behaviour | Source |
+|---|---|---|
+| Understand | One message of up to 12,000 UTF-16 units. Optional media import up to 8 MB. PDF.js runs in the browser for selectable text. Server checks supported file signatures before cloud transcription. | [Intake](src/import.tsx), [media API](media.ts) |
+| Analyse | Local English rules extract claims and original code-point spans. Gemini mode uses a structured extraction, deterministic filters, one bounded repair when needed and a separate semantic review. | [Local extractor](src/extract.ts), [Gemini](gemini.ts) |
+| Generate | Reconcile conflicts, select domain and intent questions, rank decisions by the number of affected areas with extra weight for conflicts and urgency, then compile confirmed scope. | [Pipeline](src/pipeline.ts), [types](src/types.ts) |
+| Verify and edit | Check exact quotes, inspect sources, flag findings, edit derived text, copy and export. Unresolved fields remain “To be confirmed.” | [Workspace](src/main.tsx) |
+
+The app uses React, TypeScript, Vite, Express and Zod. It does not need a database, task queue or a separate Python service. Analysis is synchronous per request. All UI state is in memory. Copy work before refreshing.
+
+## Data handling and limitations
+
+- Local rule analysis stays in the browser. For AI mode, the source and intermediate claims go through the server to Google Gemini. A cloud file transcription is a separate action. Review provider terms and obtain consent before sending client material or recording anyone. Use synthetic examples for demos.
+- The application does not persist client history or save uploads to disk. The server uses in-memory rate limits of ten analysis requests and four transcriptions per minute per IP. Each AI analysis normally uses two calls, with at most one extra repair call. Provider quotas and charges can apply.
+- The default server binds to loopback. Never expose the development server publicly. For shared hosting use the production build behind authentication, HTTPS and appropriate request and spending limits. There is no built-in account system.
+- Rules are heuristic and mainly English. Relative dates, complex negotiations, speaker changes and unusual project types can be missed. Gemini can misread context, even with a second pass using the same provider. Review source passages before sending a quote. A valid substring does not guarantee correct interpretation.
+- File evidence refers to user-reviewed text. Image positions are approximate vertical locations, not bounding boxes. No automatic interpretation of UI mockups, diarisation, persistent projects, multi-file merging or direct messaging integrations. Browser recording requires microphone permission and a supported secure context. Recording stops after 60 seconds.
+- Source edits invalidate prior results. Reanalysis replaces the previous draft after a warning if edits or checked tasks exist. Copy first. Edited fields remain distinct from verified work. Markdown exports contain user-supplied text. Use a viewer with raw HTML disabled.
+
+## Validation
+
+- `npm test` runs the local regression suite and mocked provider checks.
+- `npm run build` checks TypeScript and builds static assets.
+- With the server running, `npm run test:browser` exercises desktop and mobile layouts, PDF import, evidence, review, edits, clipboard and stale state. It uses Edge on Windows when present. Otherwise install the Playwright browser with `npx playwright install chromium`.
+- Set LIVE_GEMINI to 1 for an optional live browser test. This sends a synthetic screenshot and text to the configured provider. The default browser test requires no provider.
+
+Passing fixtures are not a general accuracy benchmark. The [evaluation plan](BriefReady-Acceptance-Plan.md) describes a proposed held-out comparison. The [original research](BriefReady-Round-1.md) and [system plan](BriefReady-System-Plan.md) are planning records. This README describes the implemented version.
+
+## Credits and next steps
+
+Codex assisted with research, design, implementation and testing. Claude Code provided advisory critique and suggested edge cases. Google Gemini supplies optional inference. Dependencies include PDF.js, Lucide, Inter and Manrope. See the lockfile for exact versions. No client interviews or comparative accuracy claims are presented.
+
+Next priorities are held-out evaluation with freelance developers, stronger cross-message revision tracking and better multilingual and document-region evidence.
