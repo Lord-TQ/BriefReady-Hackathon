@@ -1,0 +1,457 @@
+import React, { useState } from "react";
+import {
+  ArrowRight,
+  ArrowLeft,
+  GitCompareArrows,
+  Check,
+  Copy,
+  ChevronDown,
+  RotateCcw,
+  Loader2,
+  ShieldCheck,
+  MessageCircleQuestion,
+  Plus,
+  LockKeyhole,
+  FileCheck2,
+} from "lucide-react";
+import type { Result, Claim } from "./types";
+import { analyse } from "./pipeline";
+import {
+  compare,
+  preview,
+  followup,
+  baseline,
+  shift,
+  type Choice,
+} from "./replay";
+import "./replay.css";
+
+export function Replay({
+  result,
+  base,
+  available,
+  back,
+  copy,
+  demo,
+  edited,
+}: {
+  result: Result;
+  base: Claim[];
+  available: boolean;
+  back: () => void;
+  copy: (s: string) => void;
+  demo: boolean;
+  edited: boolean;
+}) {
+  const [text, setText] = useState(demo ? followup : "");
+  const [incoming, setIncoming] = useState<Result | undefined>(() =>
+    demo ? analyse(followup) : undefined,
+  );
+  const [ai, setAI] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const [choices, setChoices] = useState<Record<string, Choice>>({}),
+    [links, setLinks] = useState<Record<string, string>>({});
+  const [view, setView] = useState(0);
+  const changes = compare(base, incoming?.claims || [], links);
+  const plan = preview(base, changes, choices);
+  const total = changes.filter((c) => c.kind !== "Repeated").length;
+  const done = total - plan.pending.length;
+  function choose(id: string, choice: Choice) {
+    const n = { ...choices };
+    if (n[id] === choice) delete n[id];
+    else n[id] = choice;
+    setChoices(n);
+  }
+  function edit() {
+    if (
+      done &&
+      !confirm(
+        "Editing the follow-up clears only these review decisions. Continue?",
+      )
+    )
+      return;
+    setLinks({});
+    setChoices({});
+    setIncoming(undefined);
+    setView(0);
+  }
+  async function submit() {
+    setBusy(true);
+    setError("");
+    try {
+      if (!ai) {
+        setIncoming(analyse(text));
+        return;
+      }
+      const r = await fetch("/api/analyse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: text, consent: true }),
+      });
+      if (!r.ok) throw Error();
+      setIncoming(await r.json());
+    } catch {
+      setError(
+        "Verification failed. Retry or turn off Gemini to compare locally.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="replay">
+      <div className="row top">
+        <button className="quiet" onClick={back}>
+          <ArrowLeft />
+          Back to brief
+        </button>
+        <small>
+          <LockKeyhole />
+          Original preserved
+        </small>
+      </div>
+      <div className="heading row">
+        <div>
+          <h1>Scope Replay</h1>
+          <p>
+            Compare a new message with the original findings. Decide what to
+            propose.
+          </p>
+        </div>
+        {incoming && (
+          <button className="quiet" onClick={edit}>
+            <RotateCcw />
+            Edit follow-up
+          </button>
+        )}
+      </div>
+      {edited && (
+        <p className="warn">
+          Your manual edits stay in the original brief. This revision starts
+          from source findings only.
+        </p>
+      )}
+      {!incoming ? (
+        <div className="grid composer">
+          <section className="panel">
+            <h2>Original request</h2>
+            <p className="source">{result.source}</p>
+          </section>
+          <section className="panel">
+            <div className="row">
+              <h2>Client follow-up</h2>
+              {result.source === baseline && (
+                <button
+                  className="ref"
+                  disabled={busy}
+                  onClick={() => setText(followup)}
+                >
+                  Use sample
+                </button>
+              )}
+            </div>
+            <textarea
+              aria-label="Client follow-up"
+              autoFocus
+              disabled={busy}
+              value={text}
+              maxLength={12000}
+              placeholder="Paste the new client message here…"
+              onChange={(e) => setText(e.target.value)}
+            />
+            {available && (
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={ai}
+                  disabled={busy}
+                  onChange={(e) => setAI(e.target.checked)}
+                />
+                Gemini review <small>Sends the follow-up to Google</small>
+              </label>
+            )}
+            {error && <p className="warn">{error}</p>}
+            <button
+              className="primary"
+              onClick={submit}
+              disabled={busy || !text.trim()}
+            >
+              {busy ? <Loader2 className="spin" /> : <GitCompareArrows />}
+              Compare requests
+            </button>
+          </section>
+        </div>
+      ) : (
+        <>
+          <details className="sources">
+            <summary>
+              <ChevronDown />
+              View both messages · {incoming.mode}
+              {demo && text === followup ? " · Example" : ""}
+            </summary>
+            <div className="pair">
+              <div>
+                <small>Original</small>
+                {result.source}
+              </div>
+              <div>
+                <small>Follow-up</small>
+                {incoming.source}
+              </div>
+            </div>
+          </details>
+          {incoming.warnings.map((w) => (
+            <p key={w} className="warn">
+              {w}
+            </p>
+          ))}
+          <div className="replay-layout">
+            <div className="changes">
+              <div className="row">
+                <h2>Review changes</h2>
+                <small>
+                  {done} of {total} reviewed
+                </small>
+              </div>
+              <div className="meter">
+                <i
+                  style={{ width: total ? (done / total) * 100 + "%" : "0%" }}
+                />
+              </div>
+              <small>
+                Check each match. Change the linked finding if the comparison is
+                wrong.
+              </small>
+              {!changes.length && (
+                <p className="warn">
+                  No comparable findings. Try a more specific request.
+                </p>
+              )}
+              {changes.map(({ prior, next, allow, kind }, i) => {
+                const clash =
+                  prior &&
+                  plan.proposed.some(
+                    (c) => c.prior === prior && c.next !== next,
+                  );
+                return (
+                  <article
+                    className={"panel delta " + (choices[next.id] || "")}
+                    key={next.id}
+                  >
+                    <div className="row">
+                      <b className={"tag " + kind.split(" ")[0]}>{kind}</b>
+                      <small>
+                        {next.category} · {String(i + 1).padStart(2, "0")}
+                      </small>
+                    </div>
+                    <h3>{next.value}</h3>
+                    {shift(changes[i]) && (
+                      <p className="shift">
+                        Requested date · {shift(changes[i])}
+                      </p>
+                    )}
+                    <div className="pair">
+                      <div>
+                        <small>Original {prior && "· " + prior.id}</small>
+                        {prior ? (
+                          prior.evidence.map((e, i) => <q key={i}>{e.quote}</q>)
+                        ) : (
+                          <em>No match found</em>
+                        )}
+                      </div>
+                      <ArrowRight />
+                      <div>
+                        <small>Follow-up</small>
+                        {next.evidence.map((e, i) => (
+                          <q key={i}>{e.quote}</q>
+                        ))}
+                      </div>
+                    </div>
+                    <details className="match">
+                      <summary>Change match</summary>
+                      <select
+                        aria-label={"Match " + next.id}
+                        value={prior?.id || ""}
+                        onChange={(e) => {
+                          const n = { ...choices };
+                          delete n[next.id];
+                          setChoices(n);
+                          setLinks({ ...links, [next.id]: e.target.value });
+                        }}
+                      >
+                        <option value="">No prior finding</option>
+                        {base
+                          .filter((c) => c.status !== "Missing")
+                          .map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.id} · {c.value}
+                            </option>
+                          ))}
+                      </select>
+                    </details>
+                    {clash && (
+                      <small>
+                        Another proposal already replaces this finding. Undo it
+                        or change the match.
+                      </small>
+                    )}
+                    {!allow && kind !== "Repeated" && (
+                      <small>
+                        {next.reason ||
+                          "Confirm the intent before adding this to a proposal."}
+                      </small>
+                    )}
+                    {kind !== "Repeated" && (
+                      <div className="decide">
+                        {(["propose", "ask", "keep"] as const).map((c, j) => (
+                          <button
+                            key={c}
+                            disabled={j === 0 && (!allow || !!clash)}
+                            aria-pressed={choices[next.id] === c}
+                            onClick={() => choose(next.id, c)}
+                          >
+                            {j === 0 ? (
+                              <Plus />
+                            ) : j === 1 ? (
+                              <MessageCircleQuestion />
+                            ) : (
+                              <ShieldCheck />
+                            )}
+                            {["Propose", "Ask client", "Keep original"][j]}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+            <aside className="impact">
+              <div className="impact-head">
+                <small>
+                  <GitCompareArrows />
+                  LIVE PREVIEW
+                </small>
+                <h2>Proposed revision</h2>
+                <div className="counters" aria-live="polite">
+                  {[
+                    [plan.proposed.length, "Proposed"],
+                    [plan.ask.length, "To clarify"],
+                    [plan.keep.length, "Kept original"],
+                  ].map(([n, l]) => (
+                    <div key={l}>
+                      <strong>{n}</strong>
+                      <small>{l}</small>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="impact-body">
+                <div className="switch">
+                  {["Impact", "Client reply", "Revision"].map((t, i) => (
+                    <button
+                      key={t}
+                      aria-pressed={view === i}
+                      onClick={() => setView(i)}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                {view === 0 &&
+                  changes.map(
+                    (c) =>
+                      shift(c) && (
+                        <p key={c.next.id} className="shift">
+                          {choices[c.next.id] === "keep"
+                            ? "Original date kept"
+                            : choices[c.next.id] === "propose"
+                              ? "Proposed date"
+                              : "Requested date"}{" "}
+                          ·{" "}
+                          {choices[c.next.id] === "keep"
+                            ? c.prior?.value
+                            : shift(c)}
+                        </p>
+                      ),
+                  )}
+                {view === 0 ? (
+                  <>
+                    <div className="row">
+                      <strong>Deliverables</strong>
+                      <b>
+                        {plan.before.length} → {plan.after.length}
+                      </b>
+                    </div>
+                    <div className="scrollbox">
+                      {plan.removed.map((c) => (
+                        <div key={c.id}>
+                          <del>{c.value}</del>
+                        </div>
+                      ))}
+                      {plan.after.map((c) => (
+                        <div
+                          className={c.id.startsWith("F") ? "addition" : ""}
+                          key={c.id}
+                        >
+                          {c.id.startsWith("F") ? <Plus /> : <Check />}
+                          {c.value}
+                        </div>
+                      ))}
+                      {plan.proposed
+                        .filter(
+                          (c) =>
+                            c.next.category !== "Feature" &&
+                            c.next.category !== "Deliverable",
+                        )
+                        .map((c) => (
+                          <div className="addition" key={c.next.id}>
+                            <ArrowRight />
+                            {c.next.value}
+                          </div>
+                        ))}
+                    </div>
+                    <strong>Client questions · {plan.questions.length}</strong>
+                    {plan.questions.length ? (
+                      plan.questions.map((q, i) => <p key={i}>{q}</p>)
+                    ) : (
+                      <p>Choose “Ask client” to add a question.</p>
+                    )}
+                    <button className="primary" onClick={() => setView(1)}>
+                      Preview reply <ArrowRight />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="draft">
+                      {view === 1 ? plan.reply : plan.draft}
+                    </div>
+                    <button
+                      className="primary"
+                      disabled={!total || !!plan.pending.length}
+                      onClick={() => copy(view === 1 ? plan.reply : plan.draft)}
+                    >
+                      <Copy />
+                      Copy {view === 1 ? "reply" : "revision"}
+                    </button>
+                    {!!plan.pending.length && (
+                      <small>
+                        Review the remaining {plan.pending.length} before
+                        copying.
+                      </small>
+                    )}
+                  </>
+                )}
+                <small>
+                  <FileCheck2 />
+                  Draft only. Nothing is sent or approved.
+                </small>
+              </div>
+            </aside>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

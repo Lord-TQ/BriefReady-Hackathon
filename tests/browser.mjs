@@ -19,6 +19,58 @@ try {
   await page.waitForSelector(".example");
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: "test-results/home.png" });
+  await click(/Try Scope Replay/);
+  await page.locator(".delta").first().waitFor();
+  const card = (i) => page.locator(".delta").nth(i);
+  assert.match(await card(0).innerText(), /Reversal/);
+  assert.ok(await card(3).getByText("Propose").isDisabled());
+  await card(0).getByText("Propose").click();
+  await page.screenshot({ path: "test-results/replay.png" });
+  await card(1).getByText("Ask client").click();
+  await card(2).getByText("Keep original").click();
+  await card(3).getByText("Ask client").click();
+  await click(/Preview reply/);
+  await click(/Copy reply/);
+  assert.match(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    /payment provider/,
+  );
+  await click(/Back to brief/);
+  assert.match(
+    await page.getByLabel("Constraints & exclusions").inputValue(),
+    /No online payments/,
+  );
+  await page.getByLabel("Budget", { exact: true }).fill("My custom edit");
+  await click(/Scope Replay/);
+  await click(/Back to brief/);
+  assert.equal(
+    await page.getByLabel("Budget", { exact: true }).inputValue(),
+    "My custom edit",
+  );
+  if (process.env.LIVE_REPLAY) {
+    await click(/Scope Replay/);
+    page.once("dialog", (dialog) => dialog.accept());
+    await click(/Edit follow-up/);
+    await page
+      .getByLabel("Client follow-up")
+      .fill(
+        "Please include online payments in the first release. Launch by 20 February 2027. Maybe add nutrition coaching.",
+      );
+    await page.getByRole("checkbox", { name: /Gemini review/ }).check();
+    await click(/Compare requests/);
+    await page.locator(".delta").first().waitFor({ timeout: 130000 });
+    console.log(await page.locator(".changes").innerText());
+    assert.match(await page.locator(".changes").innerText(), /Reversal/);
+    assert.match(await page.locator(".impact").innerText(), /8 days earlier/);
+    assert.ok(
+      await page
+        .locator(".delta")
+        .filter({ hasText: /nutrition coaching/i })
+        .getByText("Propose")
+        .isDisabled(),
+    );
+  }
+  await page.reload();
   const fixture = await browser.newPage();
   await fixture.setContent("<h1>Build a portfolio website.</h1>");
   const pdf = await fixture.pdf();
@@ -91,6 +143,12 @@ try {
   );
   await page.reload();
   await page.setViewportSize({ width: 375, height: 830 });
+  await click(/Try Scope Replay/);
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    375,
+  );
+  await page.reload();
   await click(/Login issue/);
   await click(/Analyse request/);
   await page.waitForSelector(".claim");

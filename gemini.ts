@@ -81,7 +81,7 @@ export async function requestGemini(
 function withContext(source: string, c: Candidate): Candidate {
   if (
     c.status !== "Confirmed" ||
-    !["Timeline", "Exclusion"].includes(c.category)
+    !["Timeline", "Exclusion", "Feature", "Deliverable"].includes(c.category)
   )
     return c;
   const pos = source.indexOf(c.quote);
@@ -91,6 +91,18 @@ function withContext(source: string, c: Candidate): Candidate {
     .split(/[.!?;\n]|\s+(?:and|but|then)\s+/i)
     .at(-1)!
     .trimStart();
+  if (c.category === "Feature" || c.category === "Deliverable") {
+    const tail =
+      source
+        .slice(pos + c.quote.length)
+        .match(
+          /^\s+(?:in|for|during|after)\s+(?:the\s+)?(?:(?:first|second|third|next|initial|final)\s+(?:release|phase|version)|(?:release|version|phase)\s+\d+|v\d+|MVP)\b/i,
+        )?.[0] || "";
+    const quote = c.quote + tail;
+    if (tail || /\b(?:release|phase|version|v\d+|MVP)\b/i.test(c.quote))
+      return { ...c, quote, value: quote };
+    return c;
+  }
   if (c.category === "Timeline") {
     const quote =
       (!/\d/.test(left) &&

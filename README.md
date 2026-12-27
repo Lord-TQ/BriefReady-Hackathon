@@ -8,6 +8,17 @@ Use Node.js 22.13+ or 24+ and npm. From the repository root run `npm ci`, then `
 
 Pasted text, TXT, Markdown and text-layer PDFs work without an API key. To enable Gemini, copy `.env.example` to `.env`, enter your own server-side Gemini key, then restart. Do not use a VITE-prefixed variable. The model can be changed via GEMINI_MODEL if the replacement supports structured multimodal responses. Each teammate should use their own credentials.
 
+## Start the pitch with Scope Replay
+
+Select **Try Scope Replay** on the blank request page. The fitness app demo runs on local rules, so it works without network access to Gemini. The same comparison is available after analysing your own request. Select **Scope Replay**, paste one follow-up, then optionally enable Gemini for that message.
+
+1. Show the two quotes about payments. The client originally ruled them out for the first release and then requested them.
+2. Select **Propose**. The draft grows from two deliverables to three and adds a payment-provider question. Click it again to undo.
+3. Ask about the trainer dashboard, keep the original launch date and ask about the tentative diet plans. The proposed launch would move 13 calendar days earlier. BriefReady calculates the date difference only, without predicting effort or cost.
+4. Copy the draft reply or revision after reviewing every change. Return to the original brief to show that it is untouched.
+
+The comparison uses lexical overlap and category rules. Inspect both quotes and use **Change match** for errors. One follow-up is held in memory. The revision starts from source findings and excludes free-form edits. It is a proposal for review, never an approval or a message sent to a client. Refreshing clears the session.
+
 ## Two-minute demo
 
 1. Select **Brand website**, optionally enable **Gemini review**, then **Analyse request**.
