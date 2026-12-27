@@ -1,5 +1,12 @@
 import type { Claim, Result, Category } from "./types";
-import { anchored, localExtract } from "./extract";
+import {
+  anchored,
+  localExtract,
+  span,
+  injection,
+  negative,
+  tentative,
+} from "./extract";
 export const tbc = "To be confirmed.";
 const work = (c: Claim) =>
   c.category === "Deliverable" || c.category === "Feature";
@@ -10,6 +17,92 @@ const norm = (s: string) =>
     .trim()
     .toLowerCase()
     .replace(/[^\p{L}\p{N}₹$€£]+/gu, " ");
+function milestone(c: Claim) {
+  const text = c.value.toLowerCase();
+  if (c.category !== "Timeline") return "";
+  return (
+    text.match(
+      /\b(?:prototype|(?:first|initial) draft|beta|phase \d+|milestone \d+|start date)\b/,
+    )?.[0] || "delivery"
+  );
+}
+
+// Preserve explicitly listed but unmeasured quality goals even if a model
+// overlooks an adjective. Never turn a recovered term into confirmed scope.
+function qualityClaims(source: string, claims: Claim[]) {
+  const output = [...claims];
+  for (const sentence of source.matchAll(/[^.!?;\n]+/g)) {
+    const text = sentence[0];
+    const predicate = /\b(?:should|must|needs? to|has to) be\s+/i.exec(text);
+    if (
+      !predicate ||
+      injection.test(text) ||
+      negative.test(text) ||
+      tentative.test(text)
+    )
+      continue;
+    const start = predicate.index + predicate[0].length;
+    const description = text.slice(start);
+    if (
+      !/^(?:(?:extremely |very )?(?:fast|scalable|secure|easy to use|user-friendly)(?:,\s*(?:and\s+)?|\s+and\s+|$))+$/.test(
+        description.toLowerCase().trim(),
+      )
+    )
+      continue;
+    const offset = sentence.index! + start;
+    const first = Array.from(source.slice(0, sentence.index)).length;
+    const end = first + Array.from(text).length;
+    for (let i = output.length - 1; i >= 0; i--) {
+      const c = output[i];
+      if (
+        c.evidence.every((e) => e.start >= first && e.end <= end) &&
+        c.evidence.some((e) =>
+          /\b(fast|scalable|secure|easy to use|user-friendly)\b/i.test(e.quote),
+        ) &&
+        !work(c)
+      )
+        output.splice(i, 1);
+    }
+    for (const match of description.matchAll(
+      /(?:extremely |very )?(fast|scalable|secure|easy to use|user-friendly)/gi,
+    )) {
+      const term = match[1].toLowerCase();
+      const performance = term === "fast" || term === "scalable";
+      const question =
+        term === "secure"
+          ? "Which security requirements and checks must the product meet?"
+          : performance
+            ? "What " +
+              [
+                /\bfast\b/i.test(description) ? "response time" : "",
+                /\bscalable\b/i.test(description) ? "peak user load" : "",
+              ]
+                .filter(Boolean)
+                .join(" and ") +
+              " should we target?"
+            : "Which user tasks should we test, and what counts as easy to complete?";
+      output.push({
+        id: "",
+        status: "Unclear",
+        category: performance
+          ? "Performance"
+          : term === "secure"
+            ? "Constraint"
+            : "Design",
+        value: match[0],
+        reason: "The requested quality has no measurable acceptance criterion.",
+        question,
+        evidence: [span(source, offset + match.index!, match[0])],
+        affects: performance
+          ? ["Architecture", "Testing"]
+          : term === "secure"
+            ? ["Security", "Testing"]
+            : ["Usability", "Testing"],
+      });
+    }
+  }
+  return output;
+}
 function reconcile(claims: Claim[]) {
   const out: Claim[] = [];
   for (const c of claims) {
@@ -47,36 +140,48 @@ function reconcile(claims: Claim[]) {
     );
   }
   for (const cat of ["Timeline", "Budget"] as const) {
-    const group = out.filter(
+    const candidates = out.filter(
       (c) =>
         c.category === cat &&
         c.status === "Confirmed" &&
-        !/deposit|advance|installment|milestone|first draft|prototype|phase|start date/i.test(
-          c.value,
+        !/deposit|advance|installment/i.test(c.value),
+    );
+    for (const key of new Set(candidates.map(milestone))) {
+      const group = candidates
+        .filter((c) => milestone(c) === key)
+        .sort((a, b) => a.evidence[0].start - b.evidence[0].start);
+      const distinct = new Set(
+        group.map((c) =>
+          cat === "Timeline"
+            ? c.value
+                .toLowerCase()
+                .match(
+                  /\d+|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/g,
+                )
+                ?.join(" ") || c.value
+            : c.value.match(/\d+/g)?.join("") || c.value,
         ),
-    );
-    const distinct = new Set(
-      group.map((c) => c.value.match(/\d+/g)?.join("") || c.value),
-    );
-    if (distinct.size < 2) continue;
-    const last = group.at(-1)!;
-    if (
-      /correction|revised|replaces|updated|instead/i.test(
-        last.evidence[0].quote,
-      )
-    ) {
-      for (const old of group.slice(0, -1)) out.splice(out.indexOf(old), 1);
-      last.evidence.push(
-        ...group.slice(0, -1).flatMap((item) => item.evidence),
       );
-    } else
-      mark(
-        group,
-        "Conflicting values. No explicit replacement was identified.",
-        cat === "Budget"
-          ? "Which budget should we use?"
-          : "Which delivery date should we use?",
-      );
+      if (distinct.size < 2) continue;
+      const last = group.at(-1)!;
+      if (
+        /correction|revised|replaces|updated|instead/i.test(
+          last.evidence[0].quote,
+        )
+      ) {
+        for (const old of group.slice(0, -1)) out.splice(out.indexOf(old), 1);
+        last.evidence.push(
+          ...group.slice(0, -1).flatMap((item) => item.evidence),
+        );
+      } else
+        mark(
+          group,
+          "Conflicting values. No explicit replacement was identified.",
+          cat === "Budget"
+            ? "Which budget should we use?"
+            : "Which " + key + " date should we use?",
+        );
+    }
   }
   for (const c of out.filter(work)) {
     const words = norm(c.value)
@@ -120,7 +225,7 @@ export function analyse(
     throw Error("Enter between 1 and 12,000 characters.");
   const warnings = [...extracted.warnings];
   const claims = reconcile(
-    extracted.claims.filter((c) => {
+    qualityClaims(source, extracted.claims).filter((c) => {
       const ok =
         c.evidence.length > 0 && c.evidence.every((s) => anchored(source, s));
       if (!ok)
@@ -316,6 +421,8 @@ export function analyse(
     c.id = "R" + String(i + 1).padStart(2, "0");
     if (c.status === "Confirmed") continue;
     c.question ||= "Could you clarify “" + c.value.slice(0, 100) + "”?";
+    if (work(c) && c.status === "Unclear")
+      c.affects ||= ["Scope", "Estimate", "Timeline"];
     c.affects ||=
       c.category === "Timeline"
         ? ["Schedule", "Staffing"]
@@ -387,7 +494,7 @@ export function unresolved(claims: Claim[]) {
         .filter((c) => c.status !== "Confirmed")
         .map(
           (c) =>
-            (c.status === "Missing" ? c.value : c.category + " clarification") +
+            (c.status === "Missing" ? c.value : c.category + " · " + c.value) +
             " — " +
             tbc,
         ),
