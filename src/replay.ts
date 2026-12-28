@@ -1,6 +1,6 @@
 import type { Claim } from "./types";
 import { tasks, sections, unresolved } from "./pipeline";
-import { negative, tentative } from "./extract";
+import { injection, negative, span, tentative } from "./extract";
 
 export const baseline =
   "Build a fitness app for Android. Add workout tracking. No online payments in the first release. Budget ₹1,20,000. Launch by 28 February 2027.";
@@ -53,11 +53,136 @@ export type Change = {
     | "Reversal"
     | "New request"
     | "Changed"
+    | "Design change"
+    | "New context"
     | "Uncertain"
     | "Repeated"
     | "Clarification";
   allow: boolean;
 };
+
+const styles =
+  /\b(modern|vintage|retro|classic|minimalist|minimal|contemporary|rustic|playful|industrial|futuristic|traditional|elegant|luxurious|bold)\b/i;
+function style(c: Claim) {
+  if (c.category !== "Design") return;
+  return (c.value.match(styles) ??
+    c.evidence[0]?.quote.match(styles))?.[1].toLowerCase();
+}
+
+// A follow-up can describe the client's business without requesting a feature.
+// Preserve such statements as quoted context even when the extractor omits them.
+export function replayFindings(
+  original: string,
+  source: string,
+  incoming: Claim[],
+) {
+  let findings = incoming.filter((c) => c.status !== "Missing");
+  for (const part of source.matchAll(/[^.!?;\n]+/g)) {
+    const s = part[0];
+    if (injection.test(s) || negative.test(s)) continue;
+    const visual = s.match(
+      new RegExp(
+        styles.source +
+          String.raw`\s+(?:look|style|design|aesthetic|theme|feel|vibe)\b`,
+        "i",
+      ),
+    );
+    const sale =
+      s.match(
+        /\b(?:the\s+)?([\p{L}][\p{L}-]*)\s+(?:i['’]?m|i am|we['’]?re|we are)\s+selling\b/iu,
+      ) ??
+      s.match(
+        /\b(?:we sell|i sell|i['’]?m selling|i am selling|we['’]?re selling|we are selling)\s+([\p{L}][\p{L}-]*)\b/iu,
+      );
+    const evidence = (m: RegExpMatchArray) =>
+      span(source, part.index! + m.index!, m[0]);
+    if (visual) {
+      const term = visual[0].match(styles)![1].toLowerCase();
+      const design = findings.find((c) => style(c) === term);
+      const generic = findings.find(
+        (c) =>
+          ["Scope", "Deliverable", "Feature", "Design"].includes(c.category) &&
+          c.evidence.some((e) => e.quote.includes(visual[0])) &&
+          c.value.toLowerCase().includes(term),
+      );
+      if (
+        !design &&
+        generic &&
+        !/\b(?:build|add|implement|include|deploy)\b/i.test(generic.value)
+      ) {
+        findings = findings.map((c) =>
+          c === generic
+            ? {
+                ...c,
+                status: "Unclear",
+                category: "Design",
+                value: visual[0],
+                reason: "The visual direction needs confirmation.",
+                evidence: [evidence(visual)],
+              }
+            : c,
+        );
+      } else if (!design) {
+        findings.push({
+          id: "D" + part.index,
+          category: "Design",
+          value: visual[0],
+          status: "Unclear",
+          reason: "The visual direction needs confirmation.",
+          evidence: [evidence(visual)],
+        });
+      }
+    }
+    if (
+      !sale ||
+      tentative.test(s) ||
+      /\b(?:not|never|stopped|may|might|wish|pretend)\b/i.test(s) ||
+      /^(?:a|the|my|our|some|this|that|it|them|to|online|what|products?|things?|items?)$/i.test(
+        sale[1],
+      )
+    )
+      continue;
+    const product = sale[1].toLowerCase();
+    const mentioned = (str: string) =>
+      str
+        .toLowerCase()
+        .split(/[^\p{L}-]+/u)
+        .includes(product);
+    findings = findings.filter(
+      (c) =>
+        !(
+          (c.category === "Context" ||
+            (c.category === "Scope" &&
+              c.status === "Unclear" &&
+              c.value.includes(sale[0]))) &&
+          mentioned(c.value) &&
+          c.evidence.some((e) => s.includes(e.quote))
+        ),
+    );
+    if (mentioned(original)) continue;
+    findings.push({
+      id: "P" + part.index,
+      category: "Context",
+      value: "Selling " + product,
+      status: "Unclear",
+      reason:
+        "The client sells " +
+        product +
+        ". How that affects the project is still open.",
+      question:
+        /\b(?:website|site|store|shop)\b/i.test(original) &&
+        !/\b(?:checkout|e-commerce|online sales|online purchases|payments?)\b/i.test(
+          original,
+        )
+          ? "Should the website showcase " +
+            product +
+            " only, or should customers also be able to buy them online?"
+          : "How should " + product + " be represented in this project?",
+      evidence: [evidence(sale)],
+    });
+  }
+  return findings;
+}
 
 function terms(s: string) {
   const parts =
@@ -105,6 +230,13 @@ function match(next: Claim, base: Claim[]) {
       b.status !== "Missing" &&
       (!release(b) || !release(next) || release(b) === release(next)),
   );
+  if (style(next)) {
+    const candidates = pool.filter((c) => style(c));
+    return (
+      candidates.find((c) => style(c) === style(next)) ??
+      (candidates.length === 1 ? candidates[0] : undefined)
+    );
+  }
   if (next.category === "Budget" || next.category === "Timeline") {
     const key = (c: Claim) =>
       c.value
@@ -151,23 +283,29 @@ export function compare(
       const blocked =
         next.category === "Context" ||
         (negative.test(text) && next.category !== "Exclusion");
-      const kind = uncertain
-        ? "Uncertain"
-        : !prior
-          ? "New request"
-          : prior.status !== "Confirmed"
-            ? "Clarification"
-            : (prior.category === "Exclusion") !==
-                (next.category === "Exclusion")
-              ? "Reversal"
-              : prior.value.toLowerCase() === next.value.toLowerCase()
-                ? "Repeated"
-                : "Changed";
+      const designChange =
+        prior && style(prior) && style(next) && style(prior) !== style(next);
+      const kind = designChange
+        ? "Design change"
+        : next.category === "Context" && !prior
+          ? "New context"
+          : uncertain
+            ? "Uncertain"
+            : !prior
+              ? "New request"
+              : prior.status !== "Confirmed"
+                ? "Clarification"
+                : (prior.category === "Exclusion") !==
+                    (next.category === "Exclusion")
+                  ? "Reversal"
+                  : prior.value.toLowerCase() === next.value.toLowerCase()
+                    ? "Repeated"
+                    : "Changed";
       return {
         prior,
         next,
         kind,
-        allow: !uncertain && !blocked && kind !== "Repeated",
+        allow: !designChange && !uncertain && !blocked && kind !== "Repeated",
       };
     });
 }
@@ -203,16 +341,26 @@ export function preview(
   const before = tasks(base),
     after = tasks(claims);
   const removed = before.filter((c) => replaced.has(c.id));
-  const questions = ask.map(({ prior, next }) =>
-    prior
-      ? "Should “" +
-        next.value +
-        "” replace “" +
-        prior.value +
-        "”, or should we keep the original scope?"
-      : "Should we include “" +
-        next.value.replace(/^maybe (?:add )?/i, "").replace(/ later$/i, "") +
-        "” in this release?",
+  const questions = ask.map(({ prior, next, kind }) =>
+    kind === "Design change" && prior
+      ? "Should the " +
+        style(next) +
+        " look replace the " +
+        style(prior) +
+        " direction, or should we combine both styles?"
+      : next.category === "Context" && next.question
+        ? next.question
+        : prior
+          ? "Should “" +
+            next.value +
+            "” replace “" +
+            prior.value +
+            "”, or should we keep the original scope?"
+          : "Should we include “" +
+            next.value
+              .replace(/^maybe (?:add )?/i, "")
+              .replace(/ later$/i, "") +
+            "” in this release?",
   );
   if (
     proposed.some(

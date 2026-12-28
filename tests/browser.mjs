@@ -19,6 +19,44 @@ try {
   await page.waitForSelector(".example");
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: "test-results/home.png" });
+  await click(/Brand website/);
+  if (process.env.LIVE_STYLE)
+    await page.getByRole("checkbox", { name: /Gemini review/ }).check();
+  await click(/Analyse request/);
+  await page.locator(".replay-link,.warn").first().waitFor({ timeout: 130000 });
+  if (!(await page.locator(".replay-link").count()))
+    throw Error(await page.locator(".warn").first().innerText());
+  await click(/Scope Replay/);
+  await page
+    .getByLabel("Client follow-up")
+    .fill(
+      "i kinda want a vintage look to it so that it suits the shoes im selling,",
+    );
+  if (process.env.LIVE_STYLE)
+    await page.getByRole("checkbox", { name: /Gemini review/ }).check();
+  await click(/Compare requests/);
+  await page
+    .locator(".delta,.composer .warn,.changes .warn")
+    .first()
+    .waitFor({ timeout: 130000 });
+  if (!(await page.locator(".delta").count()))
+    throw Error(await page.locator(".warn").first().innerText());
+  console.log(await page.locator(".changes").innerText());
+  assert.equal(await page.locator(".delta").count(), 2);
+  assert.match(
+    await page.locator(".delta h3").first().innerText(),
+    /modern.*→.*vintage/i,
+  );
+  assert.match(
+    await page.locator(".delta").last().innerText(),
+    /Selling shoes/i,
+  );
+  for (const item of await page.locator(".delta").all()) {
+    assert.ok(await item.getByText("Propose").isDisabled());
+    await item.getByText("Ask client").click();
+  }
+  assert.match(await page.locator(".impact").innerText(), /showcase shoes/i);
+  await page.reload();
   await click(/Try Scope Replay/);
   await page.locator(".delta").first().waitFor();
   const card = (i) => page.locator(".delta").nth(i);

@@ -3,6 +3,69 @@ import assert from "node:assert/strict";
 import { compare, preview, baseline, followup, shift } from "../src/replay";
 import { analyse } from "../src/pipeline";
 import { semantic } from "../gemini";
+import { sample } from "../src/types";
+import { replayFindings } from "../src/replay";
+import { anchored } from "../src/extract";
+
+const brand = analyse(sample).claims;
+const update =
+  "i kinda want a vintage look to it so that it suits the shoes im selling,";
+test("design direction changes even when neither preference is confirmed", () => {
+  const changes = compare(
+    brand,
+    replayFindings(sample, update, analyse(update).claims),
+  );
+  assert.deepEqual(
+    changes.map((c) => c.kind),
+    ["Design change", "New context"],
+  );
+  assert.equal(changes[0].prior?.value, "modern");
+  assert.match(changes[0].next.value, /vintage/);
+  assert.equal(changes[1].next.value, "Selling shoes");
+  assert.ok(
+    changes.every(
+      (c) => !c.allow && c.next.evidence.every((e) => anchored(update, e)),
+    ),
+  );
+  const plan = preview(
+    brand,
+    changes,
+    Object.fromEntries(changes.map((c) => [c.next.id, "ask"])),
+  );
+  assert.deepEqual(plan.before, plan.after);
+  assert.match(plan.reply, /vintage.*modern/);
+  assert.match(plan.reply, /showcase shoes/);
+});
+test("recover product context even if only the design was extracted", () => {
+  const style = brand.find((c) => c.category === "Design")!;
+  const changes = compare(
+    brand,
+    replayFindings(sample, update, [{ ...style, value: "Vintage aesthetic" }]),
+  );
+  assert.equal(changes[1].next.evidence[0].quote, "the shoes im selling");
+  assert.equal(changes[0].prior, style);
+});
+test("repeat, hypothetical and negated products do not become new context", () => {
+  for (const s of [
+    "I don't sell shoes.",
+    "Maybe we sell shoes.",
+    "We sell shoes.",
+  ]) {
+    const original =
+      s === "We sell shoes." ? "Build a site for my shoes." : sample;
+    assert.ok(
+      !replayFindings(original, s, []).some((c) => c.category === "Context"),
+    );
+  }
+});
+test("a different style and product can be detected without duplicating tasks", () => {
+  const s = "I want a retro theme. We sell boots.";
+  const changes = compare(brand, replayFindings(sample, s, analyse(s).claims));
+  assert.deepEqual(
+    changes.map((c) => c.kind),
+    ["Design change", "New context"],
+  );
+});
 const base = analyse(baseline).claims;
 const changes = compare(base, analyse(followup).claims);
 test("a later release can add payments without reversing the initial exclusion", async () => {

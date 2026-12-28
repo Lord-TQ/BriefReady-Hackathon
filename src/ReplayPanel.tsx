@@ -18,6 +18,7 @@ import type { Result, Claim } from "./types";
 import { analyse } from "./pipeline";
 import {
   compare,
+  replayFindings,
   preview,
   followup,
   baseline,
@@ -53,7 +54,13 @@ export function Replay({
   const [choices, setChoices] = useState<Record<string, Choice>>({}),
     [links, setLinks] = useState<Record<string, string>>({});
   const [view, setView] = useState(0);
-  const changes = compare(base, incoming?.claims || [], links);
+  const changes = compare(
+    base,
+    incoming
+      ? replayFindings(result.source, incoming.source, incoming.claims)
+      : [],
+    links,
+  );
   const plan = preview(base, changes, choices);
   const total = changes.filter((c) => c.kind !== "Repeated").length;
   const done = total - plan.pending.length;
@@ -245,7 +252,11 @@ export function Replay({
                         {next.category} · {String(i + 1).padStart(2, "0")}
                       </small>
                     </div>
-                    <h3>{next.value}</h3>
+                    <h3>
+                      {kind === "Design change"
+                        ? prior?.value + " → " + next.value
+                        : next.value}
+                    </h3>
                     {shift(changes[i]) && (
                       <p className="shift">
                         Requested date · {shift(changes[i])}
@@ -257,7 +268,11 @@ export function Replay({
                         {prior ? (
                           prior.evidence.map((e, i) => <q key={i}>{e.quote}</q>)
                         ) : (
-                          <em>No match found</em>
+                          <em>
+                            {kind === "New context"
+                              ? "Not previously mentioned"
+                              : "No match found"}
+                          </em>
                         )}
                       </div>
                       <ArrowRight />
