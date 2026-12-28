@@ -126,6 +126,7 @@
   border-radius: 6px;
   padding: 5px 9px;
 }
+.tag.Conflict,
 .tag.Scope,
 .tag.Reversal {
   color: #9c3f24;
@@ -393,4 +394,10 @@ aside.impact {
   color: #845111;
   font-weight: 600;
   font-size: 13px;
+}
+.pair q {
+  display: block;
+}
+.pair q + q {
+  margin-top: 8px;
 }

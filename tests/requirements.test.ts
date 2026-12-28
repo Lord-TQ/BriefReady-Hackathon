@@ -187,3 +187,18 @@ test("semantic reviewer veto", async () => {
 test("malformed model output", async () => {
   await assert.rejects(semantic(sample, async () => ({})));
 });
+test("a bare website request asks what the site must do", () => {
+  const asked = (s: string) =>
+    analyse(s)
+      .questions.map((q) => q.question)
+      .join(" ");
+  const bare = asked("Build a modern website quickly");
+  for (const topic of [/able to do/, /pages/, /delivery date/, /website copy/])
+    assert.match(bare, topic);
+  assert.doesNotMatch(
+    asked(
+      "Build a website for my bakery with an online ordering form and a blog.",
+    ),
+    /able to do/,
+  );
+});

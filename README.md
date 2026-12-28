@@ -17,7 +17,15 @@ Select **Try Scope Replay** on the blank request page. The fitness app demo runs
 3. Ask about the trainer dashboard, keep the original launch date and ask about the tentative diet plans. The proposed launch would move 13 calendar days earlier. BriefReady calculates the date difference only, without predicting effort or cost.
 4. Copy the draft reply or revision after reviewing every change. Return to the original brief to show that it is untouched.
 
-The comparison uses lexical overlap and category rules. Inspect both quotes and use **Change match** for errors. One follow-up is held in memory. The revision starts from source findings and excludes free-form edits. It is a proposal for review, never an approval or a message sent to a client. Refreshing clears the session.
+How follow-ups are treated:
+
+- **Repeated.** The same amount, date or item in other words needs no decision. “$2k” matches “$2,000” and “2027-02-28” matches “28 February 2027”. If everything repeats, the reply says nothing changes.
+- **Changed or reversed.** Explicit substitutions update the original item. Removing agreed work takes it out of the checklist. A shared word is not a match, so Google analytics never replaces Google login.
+- **Design change.** “Build a vintage website” after “Build a modern website” changes the style, not the website. The reply asks whether to replace or combine the styles. If the client names both (“vintage instead of modern”), the change can be proposed. References are still needed before the style is confirmed.
+- **Conflict.** A message that contradicts itself, or misremembers the original (“the budget stays at…” with a different figure), raises one question and cannot be proposed. So does a direction that contradicts its own figure, such as “increase the budget” to a lower amount.
+- **Uncertain.** Tentative, conditional, relative and second-hand requests (“my partner thinks…”) stay locked until the client confirms.
+
+The comparison uses English phrase rules, normalised amounts and dates, and noun matching. It does not understand every phrasing. Inspect both quotes and use **Change match** for errors. One follow-up is held in memory. The revision starts from source findings and excludes free-form edits. It is a proposal for review, never an approval or a message sent to a client. Refreshing clears the session.
 
 ## Two-minute demo
 
@@ -60,6 +68,6 @@ Passing fixtures are not a general accuracy benchmark. The [evaluation plan](Bri
 
 ## Credits and next steps
 
-Codex assisted with research, design, implementation and testing. Claude Code provided advisory critique and suggested edge cases. Google Gemini supplies optional inference. Dependencies include PDF.js, Lucide, Inter and Manrope. See the lockfile for exact versions. No client interviews or comparative accuracy claims are presented.
+Codex and Claude Code assisted with research, design, implementation and testing. Claude Code wrote much of the Scope Replay comparison, the shared style and fact matching, and their regression tests. Google Gemini supplies optional inference. Dependencies include PDF.js, Lucide, Inter and Manrope. See the lockfile for exact versions. No client interviews or comparative accuracy claims are presented.
 
 Next priorities are held-out evaluation with freelance developers, stronger cross-message revision tracking and better multilingual and document-region evidence.

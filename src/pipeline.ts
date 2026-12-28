@@ -1,3 +1,4 @@
+import { clashes, directions } from "./style";
 import type { Claim, Result, Category } from "./types";
 import {
   anchored,
@@ -7,6 +8,7 @@ import {
   negative,
   tentative,
 } from "./extract";
+import { excludes } from "./facts";
 export const tbc = "To be confirmed.";
 const work = (c: Claim) =>
   c.category === "Deliverable" || c.category === "Feature";
@@ -103,7 +105,23 @@ function qualityClaims(source: string, claims: Claim[]) {
   }
   return output;
 }
-function reconcile(claims: Claim[]) {
+const wanted = (c: Claim) => directions(c.value, true).wanted;
+// Evidence uses code points. Read the sentence around it, and what it styles.
+function sentence(source: string, c: Claim) {
+  const points = Array.from(source);
+  let from = c.evidence[0].start,
+    to = c.evidence[0].end;
+  while (from && !/[.!?;\n]/.test(points[from - 1])) from--;
+  while (to < points.length && !/[.!?;\n]/.test(points[to])) to++;
+  return { text: points.slice(from, to).join(""), at: from };
+}
+const applied = (source: string, c: Claim) => {
+  const target = directions(sentence(source, c).text, true).hits.find((h) =>
+    wanted(c).includes(h.word),
+  )?.target;
+  return target ?? "product";
+};
+function reconcile(claims: Claim[], source: string) {
   const out: Claim[] = [];
   for (const c of claims) {
     const prior = out.find(
@@ -131,7 +149,7 @@ function reconcile(claims: Claim[]) {
         c.status === "Unclear" &&
         /pending|not approved|hasn['’]t approved|unapproved/i.test(c.value),
     ) &&
-    !budgets.some((c) => /correction|now approved/i.test(c.value))
+    !budgets.some((c) => /correction|now approved/i.test(c.evidence[0].quote))
   ) {
     mark(
       budgets,
@@ -165,7 +183,7 @@ function reconcile(claims: Claim[]) {
       if (distinct.size < 2) continue;
       const last = group.at(-1)!;
       if (
-        /correction|revised|replaces|updated|instead/i.test(
+        /correction|revised|replaces|updated|instead|actually|sorry|scratch that|i mean/i.test(
           last.evidence[0].quote,
         )
       ) {
@@ -183,24 +201,48 @@ function reconcile(claims: Claim[]) {
         );
     }
   }
+  // "Modern" and "vintage" in one brief is an open choice unless corrected.
+  const styles = out
+    .filter((c) => c.category === "Design" && wanted(c).length)
+    .sort((a, b) => a.evidence[0].start - b.evidence[0].start);
+  for (const [i, later] of styles.entries())
+    for (const earlier of styles.slice(0, i)) {
+      if (
+        !out.includes(earlier) ||
+        !clashes(wanted(earlier), wanted(later)) ||
+        applied(source, earlier) !== applied(source, later)
+      )
+        continue;
+      if (
+        /\b(?:actually|correction|instead|sorry|scratch that|i mean)\b/i.test(
+          sentence(source, later).text,
+        ) &&
+        sentence(source, later).at > earlier.evidence[0].start
+      ) {
+        out.splice(out.indexOf(earlier), 1);
+        later.evidence.push(...earlier.evidence);
+      } else
+        mark(
+          [earlier, later],
+          "The brief names two different visual directions.",
+          "Should the design be “" +
+            wanted(earlier).join(" and ") +
+            "” or “" +
+            wanted(later).join(" and ") +
+            "”, or a mix of both?",
+        );
+    }
   for (const c of out.filter(work)) {
-    const words = norm(c.value)
-      .split(" ")
-      .filter(
-        (w) =>
-          w.length > 2 &&
-          !/^(add|implement|the|build|include|create|and|please|with|for|chahiye)$/.test(
-            w,
-          ),
-      );
     for (const e of out.filter((x) => x.category === "Exclusion")) {
       const payments = /payment|stripe|checkout|paypal|razorpay/i;
       const same =
-        words.some((w) => norm(e.value).split(" ").includes(w)) ||
+        excludes(e.value, c.value) ||
         (payments.test(c.value) && payments.test(e.value));
       if (
         same &&
-        /actually|correction|instead/i.test(e.value) &&
+        /actually|correction|instead|sorry|scratch that/i.test(
+          e.evidence[0].quote,
+        ) &&
         e.evidence[0].start > c.evidence[0].start
       ) {
         out.splice(out.indexOf(c), 1);
@@ -232,6 +274,7 @@ export function analyse(
         warnings.push("A claim with invalid source evidence was withheld.");
       return ok;
     }),
+    source,
   );
   const has = (cat: Category) => claims.some((c) => c.category === cat);
   const web =
@@ -342,6 +385,21 @@ export function analyse(
         "Selling online changes both effort and the checkout workflow.",
         "Should visitors be able to buy online or only browse?",
         ["Catalogue", "Checkout", "Estimate", "Timeline"],
+      );
+    // "Build a modern website" never says what the site is for.
+    if (
+      claims.filter(
+        (c) =>
+          ["Deliverable", "Feature", "Scope"].includes(c.category) &&
+          c.evidence.length,
+      ).length < 2
+    )
+      missing(
+        "Scope",
+        "Site features",
+        "The required functions decide most of the build effort.",
+        "What should visitors be able to do on the site?",
+        ["Features", "Design", "Testing", "Estimate"],
       );
     if (!/pages?\b|one[- ]page|single[- ]page|home,|about us/i.test(source))
       missing(

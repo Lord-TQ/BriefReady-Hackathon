@@ -218,12 +218,22 @@ export function Replay({
               <div className="row">
                 <h2>Review changes</h2>
                 <small>
-                  {done} of {total} reviewed
+                  {total
+                    ? done + " of " + total + " reviewed"
+                    : changes.length
+                      ? "No changes to review"
+                      : ""}
                 </small>
               </div>
               <div className="meter">
                 <i
-                  style={{ width: total ? (done / total) * 100 + "%" : "0%" }}
+                  style={{
+                    width: total
+                      ? (done / total) * 100 + "%"
+                      : changes.length
+                        ? "100%"
+                        : "0%",
+                  }}
                 />
               </div>
               <small>
@@ -235,11 +245,11 @@ export function Replay({
                   No comparable findings. Try a more specific request.
                 </p>
               )}
-              {changes.map(({ prior, next, allow, kind }, i) => {
+              {changes.map(({ prior, next, allow, kind, settles }, i) => {
                 const clash =
                   prior &&
                   plan.proposed.some(
-                    (c) => c.prior === prior && c.next !== next,
+                    (c) => c.prior?.id === prior.id && c.next.id !== next.id,
                   );
                 return (
                   <article
@@ -266,12 +276,19 @@ export function Replay({
                       <div>
                         <small>Original {prior && "· " + prior.id}</small>
                         {prior ? (
-                          prior.evidence.map((e, i) => <q key={i}>{e.quote}</q>)
+                          [
+                            prior,
+                            ...base.filter((c) => settles?.includes(c.id)),
+                          ]
+                            .flatMap((c) => c.evidence)
+                            .map((e, i) => <q key={i}>{e.quote}</q>)
                         ) : (
                           <em>
                             {kind === "New context"
                               ? "Not previously mentioned"
-                              : "No match found"}
+                              : kind === "Repeated"
+                                ? "The rest of the original scope"
+                                : "No match found"}
                           </em>
                         )}
                       </div>
@@ -309,6 +326,12 @@ export function Replay({
                       <small>
                         Another proposal already replaces this finding. Undo it
                         or change the match.
+                      </small>
+                    )}
+                    {kind === "Repeated" && (
+                      <small>
+                        Already covered. Nothing to decide unless the match is
+                        wrong.
                       </small>
                     )}
                     {!allow && kind !== "Repeated" && (
@@ -431,7 +454,11 @@ export function Replay({
                     {plan.questions.length ? (
                       plan.questions.map((q, i) => <p key={i}>{q}</p>)
                     ) : (
-                      <p>Choose “Ask client” to add a question.</p>
+                      <p>
+                        {total
+                          ? "Choose “Ask client” to add a question."
+                          : "Nothing to clarify."}
+                      </p>
                     )}
                     <button className="primary" onClick={() => setView(1)}>
                       Preview reply <ArrowRight />
@@ -444,7 +471,7 @@ export function Replay({
                     </div>
                     <button
                       className="primary"
-                      disabled={!total || !!plan.pending.length}
+                      disabled={!changes.length || !!plan.pending.length}
                       onClick={() => copy(view === 1 ? plan.reply : plan.draft)}
                     >
                       <Copy />
