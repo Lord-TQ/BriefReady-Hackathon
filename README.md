@@ -27,6 +27,16 @@ How follow-ups are treated:
 
 The comparison uses English phrase rules, normalised amounts and dates, and noun matching. It does not understand every phrasing. Inspect both quotes and use **Change match** for errors. One follow-up is held in memory. The revision starts from source findings and excludes free-form edits. It is a proposal for review, never an approval or a message sent to a client. Refreshing clears the session.
 
+## Client answers
+
+Questions appear one at a time beside the brief. Tap a choice or type an answer. The brief updates immediately and the next question appears. **Not sure yet** skips a question and **Undo** reverses the last answer.
+
+For a client who is elsewhere, open **Questions** and expand **Client answering from somewhere else?** to copy a link or paste their numbered reply.
+
+Exact answers become confirmed findings that quote the client. Vague, conditional or undecided answers stay open. The next most important questions then move up. The original request is never changed.
+
+The link carries the questions in its URL fragment, without the request or brief. Anyone with the link can read them. Nothing is stored or sent by the page. While the app runs on loopback, the link opens only on the same computer, so send **Copy questions** instead.
+
 ## Two-minute demo
 
 1. Select **Brand website**, optionally enable **Gemini review**, then **Analyse request**.

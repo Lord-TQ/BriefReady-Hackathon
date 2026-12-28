@@ -1,6 +1,15 @@
 import { Importer, label, type Origin } from "./import";
 import { Replay } from "./ReplayPanel";
 import { baseline } from "./replay";
+import { AnswerPanel, ClientPage, NextQuestion } from "./AnswerForm";
+import {
+  applyAnswers,
+  asks,
+  pack,
+  readReply,
+  unpack,
+  type Answers,
+} from "./answers";
 import { GitCompareArrows } from "lucide-react";
 import React, { useState, useRef, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -40,7 +49,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/manrope";
 import "./style.css";
 import { examples, type Result, type Claim, type Status } from "./types";
-import { analyse, tasks, sections, unresolved } from "./pipeline";
+import { analyse, prioritise, tasks, sections, unresolved } from "./pipeline";
 
 const steps = ["Request", "Analysis", "Brief"];
 const statuses: Status[] = ["Confirmed", "Unclear", "Missing"];
@@ -111,6 +120,16 @@ function App() {
   }
   const [version, setVersion] = useState(0);
   const [flagged, setFlagged] = useState<string[]>([]);
+  const [skipped, setSkipped] = useState<string[]>([]),
+    [fresh, setFresh] = useState<string[]>([]),
+    [past, setPast] = useState<
+      { result: Result; flagged: string[]; edits: Record<string, string> }[]
+    >([]);
+  function restart() {
+    setSkipped([]);
+    setFresh([]);
+    setPast([]);
+  }
   const [origin, setOrigin] = useState<Origin>(),
     [previousOrigin, setPreviousOrigin] = useState<Origin>();
   function location(c: Claim) {
@@ -152,7 +171,7 @@ function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [step]);
-  const current = result && result.source === source;
+  const current = result && (result.request ?? result.source) === source;
   function change(s: string, from?: Origin) {
     setOrigin(from);
     setSource(s);
@@ -169,6 +188,7 @@ function App() {
     change("");
     setPreviousOrigin(undefined);
     setResult(undefined);
+    restart();
     setDemo(false);
     setStep(0);
     setEdits({});
@@ -222,6 +242,7 @@ function App() {
       setReplayOpen(false);
       setDemo(false);
       setFlagged([]);
+      restart();
       setPreviousOrigin(origin);
       setResult(data);
       setFilter(undefined);
@@ -340,6 +361,49 @@ function App() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 500);
   }
+  const asked = asks(questions);
+  const queue = prioritise(claims, claims.length).filter(
+    (c) => !skipped.includes(c.id),
+  );
+  function answer(given: Answers, list = asked) {
+    if (
+      replayOpen &&
+      !confirm(
+        "Adding answers resets Scope Replay. Copy its draft before continuing.",
+      )
+    )
+      return;
+    const next = applyAnswers(result!, claims, list, given);
+    // Keep the user's edits and add the new lines to them.
+    const kept = { ...edits };
+    const changed: string[] = [];
+    for (const s of sections(next.claims)) {
+      const old = rows.find((r) => r.title === s.title)?.body.split("\n") ?? [];
+      const lines = s.body.split("\n").filter((l) => !old.includes(l));
+      if (!lines.length) continue;
+      changed.push(s.title);
+      if (s.title in kept) kept[s.title] += "\n" + lines.join("\n");
+    }
+    setPast([...past, { result: result!, flagged, edits }]);
+    setEdits(kept);
+    setFresh(changed);
+    setResult(next);
+    setFlagged(flagged.filter((id) => !given[id]?.trim()));
+    setVersion((v) => v + 1);
+    setReplayOpen(false);
+    setDemo(false);
+    setFocus(undefined);
+  }
+  function undo() {
+    const last = past.at(-1)!;
+    setResult(last.result);
+    setFlagged(last.flagged);
+    setEdits(last.edits);
+    setPast(past.slice(0, -1));
+    setFresh([]);
+    setVersion((v) => v + 1);
+    setReplayOpen(false);
+  }
   function inspect(c: Claim) {
     setFilter(undefined);
     setFocus(c);
@@ -414,6 +478,7 @@ function App() {
                   onClick={() => {
                     change(baseline);
                     setResult(analyse(baseline));
+                    restart();
                     setDemo(true);
                     setVersion((v) => v + 1);
                     openReplay();
@@ -541,7 +606,12 @@ function App() {
                     <p className="warn">
                       Previous results are out of date.{" "}
                       <button
-                        onClick={() => change(result.source, previousOrigin)}
+                        onClick={() =>
+                          change(
+                            result.request ?? result.source,
+                            previousOrigin,
+                          )
+                        }
                       >
                         Restore previous request
                       </button>
@@ -692,6 +762,7 @@ function App() {
                       <h2>
                         <Quote />
                         {previousOrigin ? "Reviewed text" : "Original request"}
+                        {result.request && " and client answers"}
                       </h2>
                       {previousOrigin && <small>{previousOrigin.name}</small>}
                       <div className="source">{highlight()}</div>
@@ -783,140 +854,194 @@ function App() {
                     </section>
                   </div>
                 ) : (
-                  <section className="panel output">
-                    <div className="row">
-                      <div className="tabs">
-                        {["Brief", "Checklist", "Questions"].map((t, i) => (
-                          <button
-                            key={t}
-                            className={i === tab ? "active" : ""}
-                            onClick={() => setTab(i)}
-                          >
-                            {t}
-                            {i > 0
-                              ? " (" +
-                                [0, list.length, questions.length][i] +
-                                ")"
-                              : ""}
-                          </button>
-                        ))}
-                      </div>
-                      <button
-                        className="primary"
-                        disabled={!outputs[tab]}
-                        onClick={() => copy(outputs[tab])}
-                      >
-                        <Copy />
-                        Copy {["brief", "checklist", "questions"][tab]}
-                      </button>
-                    </div>
-                    <div className={tab === 0 ? "" : "hidden"}>
-                      <p className="mode">
-                        <PencilLine />
-                        Edit any section. Changes are marked as yours and kept
-                        separate from confirmed work.
-                      </p>
-                      {rows.map((s) => (
-                        <div key={s.title} className="field">
-                          <div className="row">
-                            <strong>{s.title}</strong>
-                            <div>
-                              {s.title in edits ? (
-                                <button
-                                  className="edited"
-                                  onClick={() => {
-                                    const n = { ...edits };
-                                    delete n[s.title];
-                                    setEdits(n);
-                                  }}
-                                >
-                                  User edited · Restore <RotateCcw />
-                                </button>
-                              ) : (
-                                s.ids.map((id) => (
-                                  <button
-                                    className="ref"
-                                    key={id}
-                                    onClick={() =>
-                                      inspect(claims.find((c) => c.id === id)!)
-                                    }
-                                  >
-                                    {id}
-                                  </button>
-                                ))
-                              )}
-                            </div>
-                          </div>
-                          <textarea
-                            aria-label={s.title}
-                            rows={
-                              (edits[s.title] ?? s.body).split("\n").length + 1
-                            }
-                            value={edits[s.title] ?? s.body}
-                            onChange={(e) =>
-                              setEdits({ ...edits, [s.title]: e.target.value })
-                            }
-                          />
-                          <p className="print">{edits[s.title] ?? s.body}</p>
-                        </div>
-                      ))}
-                      {pending.length > 0 && (
-                        <>
-                          <h2>Unresolved decisions</h2>
-                          {pending.map((p) => (
-                            <p key={p}>{p}</p>
+                  <div className="workspace">
+                    <section className="panel output">
+                      <div className="row">
+                        <div className="tabs">
+                          {["Brief", "Checklist", "Questions"].map((t, i) => (
+                            <button
+                              key={t}
+                              className={i === tab ? "active" : ""}
+                              onClick={() => setTab(i)}
+                            >
+                              {t}
+                              {i > 0
+                                ? " (" +
+                                  [0, list.length, questions.length][i] +
+                                  ")"
+                                : ""}
+                            </button>
                           ))}
-                        </>
-                      )}
-                    </div>
-                    <div className={tab === 1 ? "" : "hidden"}>
-                      <h2>Confirmed deliverables</h2>
-                      {list.map((c) => (
-                        <div className="item" key={c.id}>
-                          <label>
-                            <input
-                              type="checkbox"
-                              checked={checked.includes(c.id)}
+                        </div>
+                        <button
+                          className="primary"
+                          disabled={!outputs[tab]}
+                          onClick={() => copy(outputs[tab])}
+                        >
+                          <Copy />
+                          Copy {["brief", "checklist", "questions"][tab]}
+                        </button>
+                      </div>
+                      <div className={tab === 0 ? "" : "hidden"}>
+                        <p className="mode">
+                          <PencilLine />
+                          Edit any section. Changes are marked as yours and kept
+                          separate from confirmed work.
+                        </p>
+                        {rows.map((s) => (
+                          <div
+                            key={
+                              s.title + (fresh.includes(s.title) ? version : "")
+                            }
+                            className={
+                              "field" +
+                              (fresh.includes(s.title) ? " fresh" : "")
+                            }
+                          >
+                            <div className="row">
+                              <strong>{s.title}</strong>
+                              <div>
+                                {s.title in edits ? (
+                                  <button
+                                    className="edited"
+                                    onClick={() => {
+                                      const n = { ...edits };
+                                      delete n[s.title];
+                                      setEdits(n);
+                                    }}
+                                  >
+                                    User edited · Restore <RotateCcw />
+                                  </button>
+                                ) : (
+                                  s.ids.map((id) => (
+                                    <button
+                                      className="ref"
+                                      key={id}
+                                      onClick={() =>
+                                        inspect(
+                                          claims.find((c) => c.id === id)!,
+                                        )
+                                      }
+                                    >
+                                      {id}
+                                    </button>
+                                  ))
+                                )}
+                              </div>
+                            </div>
+                            <textarea
+                              aria-label={s.title}
+                              rows={
+                                (edits[s.title] ?? s.body).split("\n").length +
+                                1
+                              }
+                              value={edits[s.title] ?? s.body}
                               onChange={(e) =>
-                                setChecked(
-                                  e.target.checked
-                                    ? [...checked, c.id]
-                                    : checked.filter((i) => i !== c.id),
-                                )
+                                setEdits({
+                                  ...edits,
+                                  [s.title]: e.target.value,
+                                })
                               }
                             />
-                            {c.value}
-                          </label>
-                          <button className="ref" onClick={() => inspect(c)}>
-                            {c.id}
-                          </button>
-                        </div>
-                      ))}
-                      {!list.length && (
-                        <p>No confirmed tasks. Clarify the scope first.</p>
-                      )}
-                    </div>
-                    <div className={tab === 2 ? "" : "hidden"}>
-                      <h2>Prioritised client questions</h2>
-                      {questions.map((c, i) => (
-                        <div key={c.id} className="question">
-                          <strong>
-                            {i + 1}. {c.question}
-                          </strong>
-                          <button className="ref" onClick={() => inspect(c)}>
-                            {c.id}
-                          </button>
-                          <small>
-                            <CornerDownRight />
-                            Affects {c.affects?.join(", ")}
-                          </small>
-                        </div>
-                      ))}
-                      {!questions.length && (
-                        <p>No open questions identified.</p>
-                      )}
-                    </div>
-                  </section>
+                            <p className="print">{edits[s.title] ?? s.body}</p>
+                          </div>
+                        ))}
+                        {pending.length > 0 && (
+                          <>
+                            <h2>Unresolved decisions</h2>
+                            {pending.map((p) => (
+                              <p key={p}>{p}</p>
+                            ))}
+                          </>
+                        )}
+                      </div>
+                      <div className={tab === 1 ? "" : "hidden"}>
+                        <h2>Confirmed deliverables</h2>
+                        {list.map((c) => (
+                          <div className="item" key={c.id}>
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={checked.includes(c.id)}
+                                onChange={(e) =>
+                                  setChecked(
+                                    e.target.checked
+                                      ? [...checked, c.id]
+                                      : checked.filter((i) => i !== c.id),
+                                  )
+                                }
+                              />
+                              {c.value}
+                            </label>
+                            <button className="ref" onClick={() => inspect(c)}>
+                              {c.id}
+                            </button>
+                          </div>
+                        ))}
+                        {!list.length && (
+                          <p>No confirmed tasks. Clarify the scope first.</p>
+                        )}
+                      </div>
+                      <div className={tab === 2 ? "" : "hidden"}>
+                        <h2>Prioritised client questions</h2>
+                        {questions.map((c, i) => (
+                          <div key={c.id} className="question">
+                            <strong>
+                              {i + 1}. {c.question}
+                            </strong>
+                            <button className="ref" onClick={() => inspect(c)}>
+                              {c.id}
+                            </button>
+                            <small>
+                              <CornerDownRight />
+                              Affects {c.affects?.join(", ")}
+                            </small>
+                          </div>
+                        ))}
+                        {!questions.length && (
+                          <p>No open questions identified.</p>
+                        )}
+                        {questions.length > 0 && (
+                          <AnswerPanel
+                            key={version}
+                            list={asked}
+                            link={
+                              window.location.href.split("#")[0] +
+                              "#answer=" +
+                              pack(asked)
+                            }
+                            copy={copy}
+                            read={(text) => readReply(text, asked)}
+                            onApply={answer}
+                          />
+                        )}
+                      </div>
+                    </section>
+                    <NextQuestion
+                      key={past.length + "-" + (queue[0]?.id ?? "")}
+                      ask={asks(queue.slice(0, 1))[0]}
+                      note={
+                        queue[0] &&
+                        past
+                          .at(-1)
+                          ?.result.claims.some(
+                            (c) =>
+                              c.id === queue[0].id &&
+                              c.evidence.length < queue[0].evidence.length,
+                          )
+                          ? queue[0].reason
+                          : undefined
+                      }
+                      left={queue.length}
+                      skipped={skipped.length}
+                      onAnswer={(text) =>
+                        answer({ [queue[0].id]: text }, asks(queue.slice(0, 1)))
+                      }
+                      onSkip={() => setSkipped([...skipped, queue[0].id])}
+                      onRevisit={() => setSkipped([])}
+                      onUndo={past.length ? undo : undefined}
+                    />
+                  </div>
                 )}
               </>
             )
@@ -976,4 +1101,8 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+const invite = window.location.hash.match(/^#answer=(.*)$/)?.[1];
+window.addEventListener("hashchange", () => window.location.reload());
+createRoot(document.getElementById("root")!).render(
+  invite === undefined ? <App /> : <ClientPage list={unpack(invite)} />,
+);

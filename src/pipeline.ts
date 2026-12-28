@@ -474,7 +474,6 @@ export function analyse(
       "How will you decide the work is complete?",
       ["Review"],
     );
-  const seen = new Set<string>();
   for (const [i, c] of claims.entries()) {
     c.id = "R" + String(i + 1).padStart(2, "0");
     if (c.status === "Confirmed") continue;
@@ -495,9 +494,21 @@ export function analyse(
       (/conflict|excluded/i.test(c.reason) ? 50 : 0) +
       (/asap|urgent/i.test(c.value) ? 10 : 0);
   }
-  const questions = claims
+  const questions = prioritise(claims);
+  return {
+    source,
+    claims,
+    labels,
+    questions,
+    mode,
+    warnings: [...new Set(warnings)],
+  };
+}
+export function prioritise(claims: Claim[], limit = 5) {
+  const seen = new Set<string>();
+  return claims
     .filter((c) => c.status !== "Confirmed")
-    .sort((a, b) => b.priority! - a.priority!)
+    .sort((a, b) => (b.priority ?? 26) - (a.priority ?? 26))
     .filter((c) => {
       const key = ["Timeline", "Design", "Budget", "Performance"].includes(
         c.category,
@@ -508,15 +519,7 @@ export function analyse(
       seen.add(key);
       return true;
     })
-    .slice(0, 5);
-  return {
-    source,
-    claims,
-    labels,
-    questions,
-    mode,
-    warnings: [...new Set(warnings)],
-  };
+    .slice(0, limit);
 }
 export function sections(claims: Claim[]) {
   const sections: Record<string, Category[]> = {

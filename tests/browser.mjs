@@ -64,6 +64,94 @@ try {
   await click(/^Revision$/);
   assert.match(await page.locator(".draft").innerText(), /dashboard/i);
   await page.reload();
+  // A client opens the link, answers, and the freelancer pastes the reply.
+  await page
+    .getByLabel("Client request")
+    .fill("Build a modern website quickly");
+  await click(/Analyse request/);
+  await click(/Open brief/);
+  // Answer beside the brief without leaving the page.
+  const next = page.getByRole("complementary", { name: "Client questions" });
+  const tap = (name) => next.getByRole("button", { name }).click();
+  const field = (name) => page.getByLabel(name, { exact: true }).inputValue();
+  await tap("Contact form");
+  await tap("Book online");
+  await tap(/Next/);
+  assert.match(await field("Scope of work"), /Contact form\nBook online/);
+  await tap("Not sure yet");
+  await next.getByLabel("Your answer").fill("Like our menu, navy and cream");
+  await next.getByLabel("Your answer").press("Enter");
+  await next.getByText(/exact delivery date/).waitFor();
+  await next.getByLabel("Your answer").fill("next month");
+  await tap(/Next/);
+  await next.getByText(/no exact calendar date/).waitFor();
+  assert.equal(await field("Timeline"), "To be confirmed.");
+  await next.getByLabel("Pick a date").fill("2027-03-12");
+  await tap(/Next/);
+  assert.equal(await field("Timeline"), "12 March 2027");
+  await page.screenshot({ path: "test-results/fluid.png", fullPage: true });
+  await tap("I will provide them");
+  assert.match(await field("Responsibilities"), /Client will provide them/);
+  await tap("Undo");
+  assert.equal(await field("Responsibilities"), "To be confirmed.");
+  await page.setViewportSize({ width: 375, height: 800 });
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  );
+  await page.screenshot({ path: "test-results/fluid-mobile.png" });
+  await page.setViewportSize({ width: 1400, height: 930 });
+  await page.reload();
+  await page
+    .getByLabel("Client request")
+    .fill("Build a modern website quickly");
+  await click(/Analyse request/);
+  await click(/Open brief/);
+  await click(/^Questions/);
+  await page.getByText("Client answering from somewhere else?").click();
+  await click(/Copy client link/);
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  const client = await browser.newPage({
+    permissions: ["clipboard-read", "clipboard-write"],
+  });
+  client.on("pageerror", (e) => errors.push(e.message));
+  await client.setViewportSize({ width: 375, height: 800 });
+  await client.goto(link);
+  await client.getByRole("button", { name: "Contact form" }).click();
+  await client.getByRole("button", { name: "Book online" }).click();
+  await client.locator("input[type=date]").fill("2027-03-12");
+  await client.getByLabel(/website copy/).fill("I will provide them");
+  assert.ok(
+    await client.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  );
+  await client.getByRole("button", { name: /Copy my answers/ }).click();
+  await client.getByText(/Copied\. Now paste/).waitFor();
+  await client.screenshot({ path: "test-results/client.png", fullPage: true });
+  const answered = await client.evaluate(() => navigator.clipboard.readText());
+  await client.close();
+  await click(/Paste client reply/);
+  await page.getByLabel("Client reply").fill(answered);
+  await click(/Read answers/);
+  await page.screenshot({ path: "test-results/answers.png", fullPage: true });
+  await click(/Add 3 answers to brief/);
+  await click(/^Brief$/);
+  assert.match(
+    await page.getByLabel("Scope of work").inputValue(),
+    /Contact form\nBook online/,
+  );
+  assert.equal(await page.getByLabel("Timeline").inputValue(), "12 March 2027");
+  await click(/Review analysis/);
+  await page.locator(".claim").filter({ hasText: "Book online" }).click();
+  assert.equal(await page.locator("mark").innerText(), "Book online");
+  await click(/Edit request/);
+  assert.equal(
+    await page.getByLabel("Client request").inputValue(),
+    "Build a modern website quickly",
+  );
+  await page.reload();
   await click(/Brand website/);
   if (process.env.LIVE_STYLE)
     await page.getByRole("checkbox", { name: /Gemini review/ }).check();

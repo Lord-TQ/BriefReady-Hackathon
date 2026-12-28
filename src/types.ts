@@ -35,7 +35,10 @@ export type Candidate = {
   question: string;
 };
 export type Result = {
+  // The request, followed by any client answers.
   source: string;
+  // The untouched request, set once answers have been added.
+  request?: string;
   labels: string[];
   claims: Claim[];
   questions: Claim[];
