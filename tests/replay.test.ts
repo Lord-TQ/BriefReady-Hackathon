@@ -3,11 +3,82 @@ import assert from "node:assert/strict";
 import { compare, preview, baseline, followup, shift } from "../src/replay";
 import { analyse } from "../src/pipeline";
 import { semantic } from "../gemini";
-import { sample } from "../src/types";
+import { examples, sample } from "../src/types";
 import { replayFindings } from "../src/replay";
 import { anchored } from "../src/extract";
 
 const brand = analyse(sample).claims;
+const mixed = examples[2][1];
+const mixedBase = analyse(mixed).claims;
+const mixedReply =
+  "my js  webite needs outlook login done and fix the slow checkout";
+test("a provider switch and an excluded repair must be clarified separately", () => {
+  const findings = replayFindings(
+    mixed,
+    mixedReply,
+    analyse(mixedReply).claims,
+  );
+  const changes = compare(mixedBase, findings);
+  assert.deepEqual(
+    changes.map((c) => c.kind),
+    ["Provider change", "Scope conflict"],
+  );
+  assert.deepEqual(
+    changes.map((c) => c.prior?.value),
+    ["Add Google login", "No checkout"],
+  );
+  assert.ok(
+    changes.every(
+      (c) => !c.allow && c.next.evidence.every((e) => anchored(mixedReply, e)),
+    ),
+  );
+  const p = preview(
+    mixedBase,
+    changes,
+    Object.fromEntries(changes.map((c) => [c.next.id, "ask"])),
+  );
+  assert.match(p.reply, /Outlook login replace Google login.*alongside/);
+  assert.match(p.reply, /excluded checkout/);
+  assert.deepEqual(p.before, p.after);
+  assert.match(p.draft, /dashboard/);
+});
+test("Gemini fragments link a performance problem to the excluded component rather than the same adjective", () => {
+  const pieces = [
+    ["Deliverable", "website", "my js  webite"],
+    ["Feature", "outlook login", "outlook login done"],
+    ["Performance", "slow checkout", "fix the slow checkout"],
+  ] as const;
+  const incoming = pieces.map(([category, value, quote], i) => ({
+    ...mixedBase[i],
+    category,
+    value,
+    evidence: [
+      {
+        start: mixedReply.indexOf(quote),
+        end: mixedReply.indexOf(quote) + quote.length,
+        quote,
+      },
+    ],
+  }));
+  const changes = compare(
+    mixedBase,
+    replayFindings(mixed, mixedReply, incoming),
+  );
+  assert.equal(changes.length, 2);
+  assert.equal(changes[1].prior?.category, "Exclusion");
+  assert.equal(changes[1].kind, "Scope conflict");
+});
+test("new website requests and unrelated repairs survive existing-site matching", () => {
+  for (const s of ["We need a new website.", "Fix the slow cart."]) {
+    const changes = compare(
+      mixedBase,
+      replayFindings(mixed, s, analyse(s).claims),
+    );
+    assert.equal(changes.length, 1);
+    assert.equal(changes[0].kind, "New request");
+    assert.equal(changes[0].prior, undefined);
+  }
+});
 const update =
   "i kinda want a vintage look to it so that it suits the shoes im selling,";
 test("design direction changes even when neither preference is confirmed", () => {

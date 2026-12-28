@@ -19,6 +19,51 @@ try {
   await page.waitForSelector(".example");
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: "test-results/home.png" });
+  await click(/Mixed tasks/);
+  if (process.env.LIVE_MIXED)
+    await page.getByRole("checkbox", { name: /Gemini review/ }).check();
+  await click(/Analyse request/);
+  await page.locator(".replay-link,.warn").first().waitFor({ timeout: 130000 });
+  if (!(await page.locator(".replay-link").count()))
+    throw Error(await page.locator(".warn").first().innerText());
+  await click(/Scope Replay/);
+  await page
+    .getByLabel("Client follow-up")
+    .fill("my js  webite needs outlook login done and fix the slow checkout");
+  if (process.env.LIVE_MIXED)
+    await page.getByRole("checkbox", { name: /Gemini review/ }).check();
+  await click(/Compare requests/);
+  await page
+    .locator(".delta,.composer .warn,.changes .warn")
+    .first()
+    .waitFor({ timeout: 130000 });
+  console.log(await page.locator(".replay").innerText());
+  const mixed = page.locator(".delta");
+  assert.equal(await mixed.count(), 2);
+  assert.match(
+    await mixed
+      .filter({ has: page.locator("h3", { hasText: /outlook/i }) })
+      .innerText(),
+    /Google/i,
+  );
+  assert.match(
+    await mixed
+      .filter({ has: page.locator("h3", { hasText: /checkout/i }) })
+      .innerText(),
+    /No checkout/i,
+  );
+  for (const item of await mixed.all()) {
+    assert.ok(await item.getByText("Propose").isDisabled());
+    await item.getByText("Ask client").click();
+  }
+  await click(/Preview reply/);
+  const reply = await page.locator(".draft").innerText();
+  console.log(reply);
+  assert.match(reply, /alongside/i);
+  assert.match(reply, /checkout/i);
+  await click(/^Revision$/);
+  assert.match(await page.locator(".draft").innerText(), /dashboard/i);
+  await page.reload();
   await click(/Brand website/);
   if (process.env.LIVE_STYLE)
     await page.getByRole("checkbox", { name: /Gemini review/ }).check();

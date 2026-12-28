@@ -54,12 +54,65 @@ export type Change = {
     | "New request"
     | "Changed"
     | "Design change"
+    | "Provider change"
+    | "Scope conflict"
     | "New context"
     | "Uncertain"
     | "Repeated"
     | "Clarification";
   allow: boolean;
+  clarification?: string;
 };
+
+const loginPattern =
+  /\b(google|outlook|microsoft|apple|github|facebook|linkedin|saml|email)\s+(?:log[- ]?in|sign[- ]?in|authentication|sso)\b/i;
+const loginProvider = (c: Claim) => {
+  const raw = (c.evidence
+    .map((e) => e.quote)
+    .join(" ")
+    .match(loginPattern) ?? c.value.match(loginPattern))?.[1];
+  return raw ? raw[0].toUpperCase() + raw.slice(1).toLowerCase() : undefined;
+};
+const surface =
+  /\b(checkout|dashboard|cart|registration|login|search|profile|catalogue|homepage)\b/i;
+function target(c: Claim) {
+  return (c.value.match(surface) ??
+    c.evidence[0]?.quote.match(surface))?.[1].toLowerCase();
+}
+
+// An adjective can have its own evidence span inside a larger repair request.
+// Compare that request once, using the component rather than the adjective.
+function taskFindings(original: string, source: string, incoming: Claim[]) {
+  let out = incoming.filter((c) => {
+    if (!/\b(?:website|site|web app)\b/i.test(original)) return true;
+    const quote = c.evidence[0]?.quote.trim() || "";
+    const existing =
+      /^(?:my|our|the|existing)\s+(?:existing\s+)?(?:(?:js|javascript|react|vue|angular)\s+)?(?:website|webite|site|web app)$/i;
+    return !(
+      existing.test(quote) &&
+      /^(?:(?:existing|js|javascript|react|my|our)\s+)*(?:website|webite|site|web app)$/i.test(
+        c.value.trim(),
+      )
+    );
+  });
+  for (const m of source.matchAll(
+    /\b(?:fix|repair|speed up|optimise|optimize)\s+(?:the\s+)?(?:slow(?:[- ]loading)?\s+)?(?:checkout|dashboard|cart|registration|login|search|profile|catalogue|homepage)\b/gi,
+  )) {
+    const ev = span(source, m.index!, m[0]);
+    const group = out.filter(
+      (c) =>
+        ["Feature", "Performance", "Scope", "Deliverable"].includes(
+          c.category,
+        ) && c.evidence.some((e) => e.start >= ev.start && e.end <= ev.end),
+    );
+    if (!group.length) continue;
+    const main = group.find((c) => c.category === "Feature") ?? group[0];
+    out = out
+      .filter((c) => !group.includes(c) || c === main)
+      .map((c) => (c === main ? { ...c, value: m[0], evidence: [ev] } : c));
+  }
+  return out;
+}
 
 const styles =
   /\b(modern|vintage|retro|classic|minimalist|minimal|contemporary|rustic|playful|industrial|futuristic|traditional|elegant|luxurious|bold)\b/i;
@@ -76,7 +129,11 @@ export function replayFindings(
   source: string,
   incoming: Claim[],
 ) {
-  let findings = incoming.filter((c) => c.status !== "Missing");
+  let findings = taskFindings(
+    original,
+    source,
+    incoming.filter((c) => c.status !== "Missing"),
+  );
   for (const part of source.matchAll(/[^.!?;\n]+/g)) {
     const s = part[0];
     if (injection.test(s) || negative.test(s)) continue;
@@ -188,7 +245,7 @@ function terms(s: string) {
   const parts =
     s
       .toLowerCase()
-      .replace(/\b(checkout|payments?|pay online)\b/g, "payment")
+      .replace(/\b(payments?|pay online)\b/g, "payment")
       .replace(/\b(sign in|log in)\b/g, "login")
       .match(/[\p{L}\p{N}]+/gu) || [];
   return new Set(
@@ -237,6 +294,34 @@ function match(next: Claim, base: Claim[]) {
       (candidates.length === 1 ? candidates[0] : undefined)
     );
   }
+  const component = target(next);
+  if (
+    component &&
+    ["Feature", "Deliverable", "Performance", "Scope"].includes(next.category)
+  ) {
+    const exclusion = pool.find(
+      (c) =>
+        c.category === "Exclusion" &&
+        c.status === "Confirmed" &&
+        target(c) === component,
+    );
+    if (exclusion) return exclusion;
+  }
+  if (loginProvider(next)) {
+    const providers = pool.filter(
+      (c) => c.category === "Feature" && loginProvider(c),
+    );
+    if (
+      /\b(?:also|alongside|as well|in addition|too)\b/i.test(
+        next.evidence[0].quote,
+      )
+    )
+      return;
+    return (
+      providers.find((c) => loginProvider(c) === loginProvider(next)) ??
+      (providers.length === 1 ? providers[0] : undefined)
+    );
+  }
   if (next.category === "Budget" || next.category === "Timeline") {
     const key = (c: Claim) =>
       c.value
@@ -250,6 +335,7 @@ function match(next: Claim, base: Claim[]) {
   }
   const work = ["Deliverable", "Feature", "Exclusion", "Scope"];
   const scored = pool
+    .filter((c) => !component || !target(c) || target(c) === component)
     .filter(
       (c) =>
         c.category === next.category ||
@@ -274,6 +360,52 @@ export function compare(
           ? base.find((c) => c.id === links[next.id])
           : match(next, base);
       const text = next.evidence.map((e) => e.quote).join(" ");
+      if (
+        prior?.category === "Exclusion" &&
+        next.category !== "Exclusion" &&
+        /\b(?:fix|repair|speed up|optimise|optimize)\b/i.test(text) &&
+        target(next) &&
+        target(next) === target(prior)
+      ) {
+        const item = target(next)!;
+        const clarification =
+          "The original scope excluded " +
+          item +
+          ". Should we now include the " +
+          item +
+          " fix, and what performance target should it meet?";
+        return {
+          prior,
+          next: { ...next, reason: clarification },
+          kind: "Scope conflict",
+          allow: false,
+          clarification,
+        };
+      }
+      const oldLogin = prior && loginProvider(prior),
+        newLogin = loginProvider(next);
+      if (
+        oldLogin &&
+        newLogin &&
+        oldLogin !== newLogin &&
+        next.category !== "Exclusion" &&
+        prior?.category === "Feature" &&
+        !/\b(?:instead|replace|switch from)\b/i.test(text)
+      ) {
+        const clarification =
+          "Should " +
+          newLogin +
+          " login replace " +
+          oldLogin +
+          " login, or work alongside it?";
+        return {
+          prior,
+          next: { ...next, value: newLogin + " login", reason: clarification },
+          kind: "Provider change",
+          allow: false,
+          clarification,
+        };
+      }
       const uncertain =
         next.status !== "Confirmed" ||
         tentative.test(text) ||
@@ -341,26 +473,28 @@ export function preview(
   const before = tasks(base),
     after = tasks(claims);
   const removed = before.filter((c) => replaced.has(c.id));
-  const questions = ask.map(({ prior, next, kind }) =>
-    kind === "Design change" && prior
-      ? "Should the " +
-        style(next) +
-        " look replace the " +
-        style(prior) +
-        " direction, or should we combine both styles?"
-      : next.category === "Context" && next.question
-        ? next.question
-        : prior
-          ? "Should “" +
-            next.value +
-            "” replace “" +
-            prior.value +
-            "”, or should we keep the original scope?"
-          : "Should we include “" +
-            next.value
-              .replace(/^maybe (?:add )?/i, "")
-              .replace(/ later$/i, "") +
-            "” in this release?",
+  const questions = ask.map(({ prior, next, kind, clarification }) =>
+    clarification
+      ? clarification
+      : kind === "Design change" && prior
+        ? "Should the " +
+          style(next) +
+          " look replace the " +
+          style(prior) +
+          " direction, or should we combine both styles?"
+        : next.category === "Context" && next.question
+          ? next.question
+          : prior
+            ? "Should “" +
+              next.value +
+              "” replace “" +
+              prior.value +
+              "”, or should we keep the original scope?"
+            : "Should we include “" +
+              next.value
+                .replace(/^maybe (?:add )?/i, "")
+                .replace(/ later$/i, "") +
+              "” in this release?",
   );
   if (
     proposed.some(

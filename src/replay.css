@@ -126,6 +126,7 @@
   border-radius: 6px;
   padding: 5px 9px;
 }
+.tag.Scope,
 .tag.Reversal {
   color: #9c3f24;
   background: #ffe6dc;
@@ -134,6 +135,7 @@
   color: #8c5b10;
   background: #fff0d0;
 }
+.tag.Provider,
 .tag.Changed {
   color: #48549b;
   background: #eceeff;
