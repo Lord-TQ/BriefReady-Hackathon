@@ -1,0 +1,281 @@
+import type { Claim, Result } from "./types";
+import { injection, negative, span, tentative, vague } from "./extract";
+import { calendar, money } from "./facts";
+import { prioritise } from "./pipeline";
+
+export type Ask = {
+  id: string;
+  category: string;
+  question: string;
+  affects: string[];
+};
+export type Answers = Record<string, string>;
+export const unsure = "Not sure yet";
+
+export const asks = (claims: Claim[]): Ask[] =>
+  claims.map((c) => ({
+    id: c.id,
+    category: c.category,
+    question: c.question ?? "",
+    affects: c.affects ?? [],
+  }));
+
+// The link holds only the questions. A URL fragment is never sent to a server.
+export function pack(list: Ask[]) {
+  const bytes = new TextEncoder().encode(
+    JSON.stringify(list.map((a) => [a.id, a.category, a.question, a.affects])),
+  );
+  return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+export function unpack(code: string): Ask[] | undefined {
+  try {
+    if (code.length > 12000) return;
+    const raw = atob(code.replace(/-/g, "+").replace(/_/g, "/"));
+    const data = JSON.parse(
+      new TextDecoder().decode(Uint8Array.from(raw, (c) => c.charCodeAt(0))),
+    );
+    const text = (s: unknown) => typeof s === "string" && s.length < 600;
+    if (
+      !Array.isArray(data) ||
+      !data.length ||
+      data.length > 5 ||
+      !data.every(
+        (r) =>
+          Array.isArray(r) &&
+          r.slice(0, 3).every(text) &&
+          r[2] &&
+          Array.isArray(r[3]) &&
+          r[3].length < 9 &&
+          r[3].every(text),
+      )
+    )
+      return;
+    return data.map(([id, category, question, affects]) => ({
+      id,
+      category,
+      question,
+      affects,
+    }));
+  } catch {
+    return;
+  }
+}
+
+const closed = (q: string) =>
+  /^(?:should|can|could|is|are|do|does|will)\b/i.test(q) &&
+  !/\bor\b/i.test(q) &&
+  !/^could you clarify/i.test(q);
+// Quick replies. `many` lets several be combined.
+export function choices(a: Ask): { options: string[]; many?: boolean } {
+  const q = a.question;
+  if (/able to do on the site/i.test(q))
+    return {
+      options: ["Read about us", "Contact form", "Buy online", "Book online"],
+      many: true,
+    };
+  if (/which pages/i.test(q))
+    return { options: ["Home", "About", "Services", "Contact"], many: true };
+  if (/buy online or only browse/i.test(q))
+    return { options: ["Buy online", "Browse only"] };
+  if (/^who will provide/i.test(q))
+    return { options: ["I will provide them", "You will provide them"] };
+  if (/file formats/i.test(q))
+    return { options: ["SVG", "PNG", "PDF"], many: true };
+  if (/payment provider/i.test(q))
+    return { options: ["Stripe", "Razorpay", "PayPal"] };
+  if (closed(q)) return { options: ["Yes", "No"] };
+  return { options: [] };
+}
+
+export const reply = (list: Ask[], answers: Answers) =>
+  list
+    .filter((a) => answers[a.id]?.trim())
+    .map(
+      (a) =>
+        list.indexOf(a) + 1 + ". " + a.question + "\n" + answers[a.id].trim(),
+    )
+    .join("\n\n");
+
+// Read a pasted reply: the questions with answers beneath, or numbered answers.
+export function readReply(text: string, list: Ask[]): Answers {
+  const out: Answers = {};
+  const clean = text.replace(/\r/g, "").replace(/^[ \t]*>[ \t]?/gm, "");
+  const found = list
+    .map((a) => ({ a, at: clean.indexOf(a.question) }))
+    .filter((f) => f.at >= 0)
+    .sort((x, y) => x.at - y.at);
+  const tidy = (s: string) =>
+    s.replace(/^[\s:–-]*(?:(?:answer|a|ans)\s*:\s*)?/i, "").trim();
+  if (found.length) {
+    found.forEach(({ a, at }, i) => {
+      const value = tidy(
+        clean
+          .slice(at + a.question.length, found[i + 1]?.at)
+          .replace(found[i + 1] ? /\n\s*\d{1,2}[.)]?\s*$/ : /$^/, ""),
+      );
+      if (value) out[a.id] = value;
+    });
+    return out;
+  }
+  const marks = [...clean.matchAll(/^[ \t]*(\d{1,2})[.):][ \t]*/gm)];
+  marks.forEach((m, i) => {
+    const a = list[+m[1] - 1];
+    const value = tidy(
+      clean.slice(m.index! + m[0].length, marks[i + 1]?.index),
+    );
+    if (a && value) out[a.id] ??= value;
+  });
+  return out;
+}
+
+const voice = (s: string) =>
+  s
+    .replace(/^(?:i|we)(?:['’]ll| will| can)\b/i, "Client will")
+    .replace(/^you(?:['’]ll| will| can)?\b/i, "Freelancer will");
+const yes =
+  /^(?:yes|yep|yeah|sure|correct|confirmed|please do)(?:,? please)?[.!\s]*$/i;
+const no = /^(?:no|nope|not needed|no thanks?)[.!\s]*$/i;
+
+// Why an answer cannot be confirmed yet, with the question that would settle it.
+function doubt(c: Claim, answer: string): [string, string?] | undefined {
+  if (injection.test(answer))
+    return ["The answer contains instruction-like text."];
+  if (
+    tentative.test(answer) ||
+    /\b(?:not sure|don['’]?t know|no idea|you (?:decide|choose)|whatever|anything)\b/i.test(
+      answer,
+    )
+  )
+    return ["The client has not decided yet."];
+  if (c.category === "Timeline" && calendar(answer) === undefined)
+    return [
+      "The answer has no exact calendar date.",
+      "What exact date, including the year, should we plan for?",
+    ];
+  if (c.category === "Budget" && !money(answer).some((m) => m.currency))
+    return [
+      "The answer has no exact amount and currency.",
+      "What amount and currency are approved?",
+    ];
+  if ((yes.test(answer) || no.test(answer)) && !closed(c.question ?? ""))
+    return ["The answer does not settle the question."];
+  const left = answer.replace(new RegExp(vague.source, "gi"), "");
+  if (!/[\p{L}\p{N}]{3}/u.test(left) && left !== answer)
+    return ["“" + answer + "” still needs a more precise definition."];
+}
+
+// Client answers join the evidence below the untouched request, so existing
+// offsets stay valid and every answer can be traced to its own words.
+export function applyAnswers(
+  result: Result,
+  claims: Claim[],
+  list: Ask[],
+  answers: Answers,
+): Result {
+  let source = result.source;
+  let next = claims;
+  for (const ask of list) {
+    const answer = answers[ask.id]?.trim();
+    const target = next.find((c) => c.id === ask.id);
+    if (!answer || !target || target.status === "Confirmed") continue;
+    source += "\n\nClient answer · " + ask.question + "\n";
+    const at = source.length;
+    source += answer;
+    const quote = (text = answer, from = 0) => span(source, at + from, text);
+    const problem = doubt(target, answer);
+    const base = {
+      ...target,
+      status: "Confirmed" as Claim["status"],
+      reason: "",
+      question: "",
+    };
+    const label = target.status === "Missing" ? target.value + ": " : "";
+    const siblings = next.filter(
+      (c) => c.status !== "Confirmed" && c.question === target.question,
+    );
+    let made: Claim[];
+    if (problem)
+      made = [
+        {
+          ...target,
+          status: "Unclear",
+          value: target.status === "Missing" ? label + answer : target.value,
+          reason: problem[0],
+          question: problem[1] ?? target.question,
+          evidence: [...target.evidence, quote()],
+        },
+      ];
+    else if (closed(ask.question) && (yes.test(answer) || no.test(answer))) {
+      const wanted = siblings.find((c) => c.category !== "Exclusion") ?? target;
+      const refused = siblings.find((c) => c.category === "Exclusion");
+      const keep = yes.test(answer) ? wanted : (refused ?? wanted);
+      made = [
+        {
+          ...base,
+          id: target.id,
+          category: yes.test(answer) ? keep.category : "Exclusion",
+          value:
+            yes.test(answer) || refused
+              ? keep.value
+              : "Not included: " + keep.value,
+          evidence: [...siblings.flatMap((c) => c.evidence), quote()],
+        },
+      ];
+    } else if (
+      target.value === "Site features" ||
+      target.value === "File formats"
+    ) {
+      made = [...answer.matchAll(/[^,;\n]+/g)].flatMap((m, i) => {
+        const text = m[0].trim().replace(/^(?:and|[-•*])\s+/i, "");
+        if (!text) return [];
+        return [
+          {
+            ...base,
+            id: i ? target.id + "-" + (i + 1) : target.id,
+            category: negative.test(text)
+              ? ("Exclusion" as const)
+              : target.value === "Site features"
+                ? ("Feature" as const)
+                : ("Deliverable" as const),
+            value: text,
+            evidence: [quote(text, m.index! + m[0].indexOf(text))],
+          },
+        ];
+      });
+    } else
+      made = [
+        {
+          ...base,
+          category:
+            target.value === "Online sales"
+              ? /\bonly browse|browse only|no\b|not\b/i.test(answer)
+                ? "Exclusion"
+                : "Feature"
+              : target.category,
+          value: ["Timeline", "Budget"].includes(target.category)
+            ? answer
+            : (label ||
+                (target.category === "Design"
+                  ? target.value + ": "
+                  : target.value + " — ")) +
+              (target.category === "Responsibility" ? voice(answer) : answer),
+          evidence: [...target.evidence, quote()],
+        },
+      ];
+    if (!made.length) continue;
+    const drop = problem ? [target] : siblings;
+    next = next.flatMap((c) =>
+      c === target ? made : drop.includes(c) ? [] : [c],
+    );
+  }
+  return {
+    ...result,
+    request: result.request ?? result.source,
+    source,
+    claims: next,
+    questions: prioritise(next),
+  };
+}
