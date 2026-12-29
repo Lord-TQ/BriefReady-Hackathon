@@ -1681,3 +1681,173 @@ function doubtful(prior: Claim, text: string) {
 }
 
 // Quote the item being discussed, without the conversation around it.
+function phrase(c: Claim) {
+  const s = c.value
+    .replace(reported, "")
+    .trim()
+    .replace(
+      /^(?:(?:hey|hi|so|also|and|or|please|maybe|perhaps|possibly|probably|actually|again|then|yes)[,\s]+|(?:can|could|would|will|should|do|might) (?:you|we|i)\s+(?:really\s+|still\s+)?|(?:we|i|you)\s+(?:should|could|can|might|may|want|need)\s+(?:to\s+)?|we changed our minds? (?:about|on)\s+|(?:i['’]?m|i am|we['’]?re|we are)\s+(?:thinking (?:about|of)|considering)\s+|(?:what|how) about\s+|it (?:would|might) be (?:nice|good|great) to\s+|if\s+[^,]*,\s*|also\s+|(?:add|adding|include|including|keep|keeping|have|having|get|need|implement|implementing|remove|removing|drop|dropping|skip|no)\s+)+/i,
+      "",
+    )
+    .replace(/[\s?.!,]+$/, "")
+    .replace(
+      /,\s*(?:please\s+)?(?:add|include|drop|remove|skip)\s+(?:it|them|that|this)$/i,
+      "",
+    )
+    .replace(
+      /\s+(?:is|are)\s+(?:still\s+)?(?:a must|needed|required|essential|important|fine|ok(?:ay)?|enough)$/i,
+      "",
+    )
+    .replace(
+      /(?:[\s,]+(?:later|as well|too|shayad|maybe|perhaps|anymore|bhi|chahiye|if (?:needed|possible|necessary)|would be (?:nice|great|good|cool|helpful|lovely)))+$/i,
+      "",
+    );
+  return s || c.value;
+}
+
+function lowers({ prior, next }: Change) {
+  if (prior?.category !== "Budget" || next.category !== "Budget") return false;
+  const [a, ...more] = money(prior.value),
+    [b, ...others] = money(next.value);
+  return (
+    !!a &&
+    !!b &&
+    !more.length &&
+    !others.length &&
+    (!a.currency || !b.currency || a.currency === b.currency) &&
+    b.amount < a.amount
+  );
+}
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const generic = /^Could you clarify “/;
+// Ask one answerable question, specific to what is unresolved.
+function question({ prior, next, clarification }: Change) {
+  if (clarification) return clarification;
+  if (next.category === "Context" && next.question) return next.question;
+  if (dated.includes(next.category)) {
+    const what =
+      next.category === "Budget"
+        ? "total budget"
+        : "exact date, with the year,";
+    if (next.status !== "Confirmed" && !concrete(next))
+      return prior
+        ? "You mentioned “" +
+            next.value +
+            "”. What " +
+            what +
+            " should replace “" +
+            prior.value +
+            "”, if any?"
+        : "You mentioned “" +
+            next.value +
+            "”. What " +
+            what +
+            " should we plan for?";
+    if (prior && same(prior, next))
+      return (
+        "You mentioned “" +
+        quoted(next) +
+        "”. Should we still plan for “" +
+        prior.value +
+        "”?"
+      );
+    if (next.status !== "Confirmed" && several(next))
+      return (
+        "“" +
+        next.value +
+        "” gives more than one " +
+        (next.category === "Budget" ? "amount" : "date") +
+        ". Which one should we use?"
+      );
+    if (next.category === "Timeline" && calendar(next.value) === undefined)
+      return (
+        "Which exact date, including the year, does “" +
+        next.value +
+        "” mean" +
+        (prior ? ", and does it replace “" + prior.value + "”?" : "?")
+      );
+    return prior
+      ? "Should “" + next.value + "” replace “" + prior.value + "”?"
+      : "Can you confirm “" + next.value + "”?";
+  }
+  const out = removes(next);
+  if (prior) {
+    if (prior.category === "Exclusion" && out)
+      return (
+        "You mentioned “" +
+        next.value +
+        "”. Should “" +
+        prior.value +
+        "” still apply?"
+      );
+    if (prior.category === "Exclusion" && !out)
+      return (
+        "The original scope says “" +
+        prior.value +
+        "”. Your message mentions “" +
+        phrase(next) +
+        "”. Should we now include it?"
+      );
+    if (prior.category !== "Exclusion" && out)
+      return "Should we take “" + prior.value + "” out of the scope?";
+    if (prior.category === "Responsibility")
+      return (
+        "The original says “" +
+        prior.value +
+        "”. Should someone else take this on?"
+      );
+    if (same(prior, next))
+      return "Should “" + prior.value + "” stay in the scope?";
+    if (
+      next.status !== "Confirmed" &&
+      !item(next.value).act &&
+      remark.test(next.value)
+    )
+      return (
+        "You mentioned “" +
+        next.value +
+        "”. Should “" +
+        prior.value +
+        "” stay in the scope?"
+      );
+    return (
+      "Should “" +
+      next.value +
+      "” replace “" +
+      prior.value +
+      "”, or should we keep the original scope?"
+    );
+  }
+  if (
+    !item(next.value).terms.size &&
+    /\b(?:it|them|that|this)\b/i.test(next.value)
+  )
+    return "What does “" + next.value + "” refer to?";
+  if (out) return "Can you confirm “" + next.value + "”?";
+  if (next.question && !generic.test(next.question)) return next.question;
+  if (reference.test(next.value))
+    return (
+      "Which parts of the reference in “" + next.value + "” should we follow?"
+    );
+  if (
+    /\b(?:a few|some|several|a couple of|more|extra)\b[^.]*\w+s\b/i.test(
+      next.value,
+    ) &&
+    !/\d/.test(next.value)
+  )
+    return (
+      "“" + phrase(next) + "”: how many, and what should each one contain?"
+    );
+  if (/\b(?:is|are|was|were|seems?)\b|['’]s\b/i.test(next.value))
+    return "What should we do about “" + next.value + "”?";
+  if (
+    ["Feature", "Deliverable"].includes(next.category) ||
+    tentative.test(next.value.replace(/\?/g, ""))
+  )
+    return "Should we include “" + phrase(next) + "” in this release?";
+  if (next.status === "Confirmed")
+    return "Can you confirm “" + next.value + "”?";
+  return "What should change, specifically, for “" + phrase(next) + "”?";
+}
+
