@@ -1851,3 +1851,212 @@ function question({ prior, next, clarification }: Change) {
   return "What should change, specifically, for “" + phrase(next) + "”?";
 }
 
+export function preview(
+  base: Claim[],
+  changes: Change[],
+  choices: Record<string, Choice>,
+) {
+  const proposed = changes.filter(
+    (c) => c.allow && choices[c.next.id] === "propose",
+  );
+  // Approving "vintage" restyles "Modern website". It must not remove it.
+  const restyled = proposed.filter((c) => styled(c.next));
+  const redressed = (c: Claim) => {
+    if (!["Deliverable", "Feature"].includes(c.category)) return c;
+    let value = c.value;
+    for (const { next } of restyled) {
+      const { wanted, rejected } = look(next);
+      if (apart(dressed(c, base), dressed(next, [next]))) continue;
+      for (const h of directions(value).hits.toReversed())
+        if (rejected.includes(h.word))
+          value =
+            value.slice(0, h.index) +
+            (h.index ? wanted.join(" and ") : capital(wanted.join(" and "))) +
+            value.slice(h.index + h.text.length);
+    }
+    return value === c.value ? c : { ...c, value };
+  };
+  const replaced = new Set(
+    proposed.flatMap((c) => [
+      ...(styled(c.next) && c.prior?.category !== "Design"
+        ? []
+        : [c.prior?.id]),
+      ...(c.settles ?? []),
+    ]),
+  );
+  const keep = changes.filter(
+    (c) => choices[c.next.id] === "keep" && c.kind !== "Repeated",
+  );
+  const ask = changes.filter((c) => choices[c.next.id] === "ask");
+  const pending = changes.filter(
+    (c) => c.kind !== "Repeated" && !choices[c.next.id],
+  );
+  const added = proposed.map((c) => ({ ...c.next, id: "F" + c.next.id }));
+  // Put each replacement where the original finding was.
+  const placed = new Set<Claim>();
+  const claims = base
+    .flatMap((c) => {
+      if (!replaced.has(c.id)) return [redressed(c)];
+      const swaps = added.filter((_, i) => proposed[i].prior?.id === c.id);
+      swaps.forEach((d) => placed.add(d));
+      return swaps;
+    })
+    .filter(
+      (c) =>
+        !(
+          c.status === "Missing" &&
+          ["Budget", "Timeline"].includes(c.category) &&
+          added.some((d) => d.category === c.category)
+        ),
+    );
+  claims.push(...added.filter((c) => !placed.has(c)));
+  const before = tasks(base),
+    after = tasks(claims);
+  const removed = before.filter((c) => replaced.has(c.id));
+  const questions = [...new Set(ask.map(question))];
+  if (
+    proposed.some(
+      (c) =>
+        /payments?|checkout/i.test(c.next.value) &&
+        c.next.category !== "Exclusion",
+    ) &&
+    !claims.some(
+      (c) =>
+        c.status === "Confirmed" &&
+        c.category !== "Exclusion" &&
+        /stripe|paypal|razorpay|gateway|provider/i.test(c.value),
+    )
+  )
+    questions.push("Which payment provider should we plan for?");
+  const extra = proposed.some(
+    (c) =>
+      ["Feature", "Deliverable"].includes(c.next.category) &&
+      c.kind !== "Clarification",
+  );
+  const grows = proposed.some(
+    (c) =>
+      ["Feature", "Deliverable"].includes(c.next.category) &&
+      ["New request", "Reversal", "Changed"].includes(c.kind) &&
+      !traded(quoted(c.next)) &&
+      !deferral.test(quoted(c.next)),
+  );
+  // State the squeeze the client created. Never estimate its cost or effort.
+  const squeeze = [
+    proposed.some((c) => lowers(c)) ? "a smaller budget" : "",
+    proposed.some((c) => shift(c)?.endsWith("earlier"))
+      ? "an earlier date"
+      : "",
+  ].filter(Boolean);
+  if (extra && squeeze.length)
+    questions.push(
+      "The update changes the work and asks for " +
+        squeeze.join(" and ") +
+        ". Which should we protect first: scope, budget or date?",
+    );
+  else if (
+    grows &&
+    base.some((c) => c.category === "Budget" || c.category === "Timeline")
+  )
+    questions.push(
+      "If the extra work affects cost or timing, which priorities should we preserve?",
+    );
+  // Tell the client which points were already agreed instead of ignoring them.
+  const settled = changes.filter((c) => c.kind === "Repeated" && c.prior);
+  const bullets = (s: string[]) => s.map((x) => "- " + x).join("\n");
+  const active = changes.some((c) => c.kind !== "Repeated");
+  const reply = [
+    active
+      ? "Thanks for the update. Here’s my understanding before we change the scope."
+      : "Thanks for the update. It matches the original scope, so nothing changes.",
+    settled.length
+      ? "Already covered, no change needed\n" +
+        bullets([...new Set(settled.map((c) => c.prior!.value))])
+      : "",
+    proposed.length
+      ? "Proposed changes for your approval\n" +
+        bullets(
+          proposed.map((c) =>
+            c.prior && c.kind === "Clarification"
+              ? c.next.value +
+                " (settles " +
+                [
+                  ...new Set(
+                    [
+                      c.prior,
+                      ...base.filter((b) => c.settles?.includes(b.id)),
+                    ].map((b) => "“" + b.value + "”"),
+                  ),
+                ].join(" or ") +
+                ")"
+              : c.prior &&
+                  c.prior.category !== "Exclusion" &&
+                  c.next.category === "Exclusion"
+                ? "Remove from the scope: " + c.prior.value
+                : c.prior
+                  ? (styled(c.next) ? "Design direction: " : "") +
+                    c.prior.value +
+                    " → " +
+                    c.next.value
+                  : c.next.value,
+          ),
+        )
+      : "",
+    keep.length
+      ? "I suggest keeping the original scope\n" +
+        bullets(
+          keep.map((c) =>
+            c.prior
+              ? "Keep “" +
+                c.prior.value +
+                "” instead of “" +
+                c.next.value +
+                "”."
+              : "Leave “" + c.next.value + "” out of this revision.",
+          ),
+        )
+      : "",
+    questions.length
+      ? "Could you clarify the following?\n" +
+        questions.map((q, i) => i + 1 + ". " + q).join("\n")
+      : "",
+    active
+      ? "Please confirm before I revise the brief."
+      : "Let me know if you meant something different.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const record = changes
+    .map((c) =>
+      [
+        "### " +
+          c.kind +
+          " · " +
+          (choices[c.next.id] ||
+            (c.kind === "Repeated" ? "unchanged" : "unreviewed")),
+        ...(c.prior?.evidence || []).map((e) => "Original — “" + e.quote + "”"),
+        ...c.next.evidence.map((e) => "Follow-up — “" + e.quote + "”"),
+      ].join("\n"),
+    )
+    .join("\n\n");
+  const draft = [
+    "# Proposed revision · awaiting client approval",
+    ...sections(claims).map((s) => "## " + s.title + "\n" + s.body),
+    "## Checklist\n" + bullets(after.map((c) => "[ ] " + c.value)),
+    "## Open decisions\n" + bullets([...unresolved(claims), ...questions]),
+    "## Review history\n" + record,
+    "## Draft reply\n" + reply,
+  ].join("\n\n");
+  return {
+    claims,
+    proposed,
+    keep,
+    ask,
+    pending,
+    before,
+    after,
+    removed,
+    questions,
+    reply,
+    draft,
+  };
+}
