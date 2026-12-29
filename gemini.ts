@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { categories, type Candidate, type Claim } from "./src/types";
-import { injection, negative, span, tentative, vague } from "./src/extract";
+import {
+  approximate,
+  ceiling,
+  compared,
+  injection,
+  negative,
+  span,
+  tentative,
+  vague,
+} from "./src/extract";
 import { analyse, conflicting } from "./src/pipeline";
 
 const candidate = z.object({
@@ -89,9 +98,19 @@ async function send(
   const body = await response.json();
   return JSON.parse(body.candidates[0].content.parts.at(-1).text);
 }
+const measurable =
+  /speed|fast|quick|slow|load|scal|perform|latenc|respons|traffic|concurren|users?\b|visitors|uptime|availab|reliab|stab(?:le|ility)|robust|optimi[sz]|smooth|\blag|seconds?\b|\bms\b|secur|safe|usab|user[- ]friendly|intuitive|easy|efficien|crash/i;
 // A model can return only "by 5 March 2028" and discard which delivery it belongs to.
 // Recover the literal clause without crossing another date, sentence or conjunction.
 function withContext(source: string, c: Candidate): Candidate {
+  // "A proper end-to-end website" says nothing about speed or load. Asking the
+  // model to file it elsewhere also changes how it words unrelated claims.
+  if (
+    c.category === "Performance" &&
+    c.status === "Unclear" &&
+    !measurable.test(c.value + " " + c.quote)
+  )
+    c = { ...c, category: "Scope" };
   // "1,20,000" quoted from "approved ₹1,20,000" only lost its currency sign.
   if (c.category === "Budget")
     c = {
@@ -108,11 +127,32 @@ function withContext(source: string, c: Candidate): Candidate {
     };
   if (
     c.status !== "Confirmed" ||
-    !["Timeline", "Exclusion", "Feature", "Deliverable"].includes(c.category)
+    !["Budget", "Timeline", "Exclusion", "Feature", "Deliverable"].includes(
+      c.category,
+    )
   )
     return c;
   const pos = source.indexOf(c.quote);
   if (pos < 0 || pos !== source.lastIndexOf(c.quote)) return c;
+  if (c.category === "Budget") {
+    // The model reports "around 2500 rupees" as an approved 2500 rupees.
+    const from = Math.max(0, pos - 20);
+    const near = source.slice(from, pos + c.quote.length);
+    const rough = near.match(approximate);
+    const end = rough && from + rough.index! + rough[0].length;
+    if (!rough || end! < pos) return c;
+    const start = Math.min(pos, from + rough.index!);
+    return {
+      ...c,
+      status: "Unclear",
+      value: approximate.test(c.value)
+        ? c.value
+        : c.value.replace(/(?:[₹$€£]\s*)?\d/, (n) => rough[0] + n),
+      quote: source.slice(start, pos + c.quote.length),
+      reason: "The amount is approximate.",
+      question: ceiling,
+    };
+  }
   const left = source
     .slice(0, pos)
     .split(/[.!?;\n]|\s+(?:and|but|then)\s+/i)
@@ -219,6 +259,22 @@ function withConflicts(source: string, claims: Claim[]) {
   }
   return claims;
 }
+// The model skips "like Amazon", although it can multiply the work. Keep it open.
+function withExamples(source: string, claims: Claim[]) {
+  return claims.concat(
+    analyse(source).claims.filter(
+      (e) =>
+        e.reason === compared &&
+        !claims.some(
+          (c) =>
+            c.status === "Unclear" &&
+            c.evidence.some(
+              (x) => x.start < e.evidence[0].end && x.end > e.evidence[0].start,
+            ),
+        ),
+    ),
+  );
+}
 export async function semantic(source: string, call = requestGemini) {
   const parse = (data: unknown) =>
     z
@@ -247,8 +303,9 @@ export async function semantic(source: string, call = requestGemini) {
     );
   // The reviewer sees every side of a conflict. With one missing, it rejects an
   // unrelated claim instead.
-  const claims = withConflicts(
-    source,
+  const restore = (claims: Claim[]) =>
+    withExamples(source, withConflicts(source, claims));
+  const claims = restore(
     candidates.map((c) => ({
       ...c,
       id: "",
@@ -295,10 +352,7 @@ export async function semantic(source: string, call = requestGemini) {
       "A targeted correction was attempted before the final review.",
     );
   // Rejecting one side would settle the conflict, so restore it again.
-  const kept = withConflicts(
-    source,
-    claims.filter((_, i) => !reject.includes(i)),
-  );
+  const kept = restore(claims.filter((_, i) => !reject.includes(i)));
   if (!kept.length)
     warnings.push(
       "No claims passed both checks. Review or rephrase the request.",

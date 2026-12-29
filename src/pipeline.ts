@@ -424,7 +424,9 @@ export function analyse(
     tasks(claims).some((c) =>
       /payments?|checkout|online store|e-?commerce/i.test(c.value),
     ) &&
-    !/stripe|razorpay|paypal|gateway|provider/i.test(source)
+    !/stripe|razorpay|paypal|paytm|phonepe|cashfree|payu\b|ccavenue|adyen|braintree|\bsquare\b|provider/i.test(
+      source,
+    )
   )
     missing(
       "Constraint",

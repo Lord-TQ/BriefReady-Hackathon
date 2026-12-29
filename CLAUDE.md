@@ -52,6 +52,7 @@ Preserve the Understand → Analyse → Generate → Verify workflow. Verificati
 ## Regression cases worth keeping
 
 - “Modern” → “vintage” is a design change. “Shoes I’m selling” adds business context without establishing online checkout.
+- “Around 2500 rupees” is an estimate, and “a website like Amazon” names an example. Neither is confirmed scope. “Payment gateway” does not name a provider.
 - “My JS website” can refer to the existing React website. Ask whether Outlook login replaces Google or works alongside it. Match “fix the slow checkout” against “No checkout” before considering “slow dashboard”.
 - A prototype deadline and a final delivery date can coexist. Two incompatible dates for the same milestone require clarification. A second-release feature need not reverse a first-release exclusion.
 

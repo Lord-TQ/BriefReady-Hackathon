@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { semantic } from "../gemini";
 import { anchored, span } from "../src/extract";
 import { analyse, sections, tasks } from "../src/pipeline";
+import { join, locate, typed, type Part } from "../src/origin";
 import { compare, preview, replayFindings } from "../src/replay";
 
 // A real pair of voice notes, as transcribed.
@@ -248,4 +249,209 @@ test("the same product in other words is not a product change", () => {
       !replay(original, s).changes.some((c) => c.kind === "Changed"),
       s,
     );
+});
+
+// A real voice note. Transcription split its first sentence across two lines.
+const shop: Part = {
+  name: "note.ogg",
+  kind: "audio/ogg",
+  segments: [
+    { location: 0, text: "Okay, so I want to make a" },
+    { location: 5, text: "online shopping website like Amazon or Myntra." },
+    { location: 9, text: "The budget is around 2500 rupees." },
+    {
+      location: 12,
+      text: "I want it to be stylish looking and also a proper end-to-end website with proper payment gateways, so kindly build.",
+    },
+  ],
+};
+const asked = (s: string) =>
+  analyse(s)
+    .questions.map((q) => q.question)
+    .join("\n");
+
+test("a spoken sentence split across transcript lines is read whole", () => {
+  const source = join([typed("Hello"), shop]);
+  assert.match(source, /^Hello\nOkay, so I want to make a online shopping/);
+  const website = found(source).find((c) => c.category === "Deliverable")!;
+  assert.equal(website.value, "I want to make a online shopping website");
+  assert.ok(anchored(source, website.evidence[0]));
+  assert.match(locate([typed("Hello"), shop], website.evidence), /0:00.*0:05/);
+  const budget = found(source).find((c) => c.category === "Budget")!;
+  assert.equal(
+    locate(
+      [shop],
+      analyse(join([shop])).claims.find((c) => c.category === "Budget")!
+        .evidence,
+    ),
+    "0:09",
+  );
+  assert.ok(anchored(source, budget.evidence[0]));
+  // Separate remarks and other files keep their own lines.
+  const lines = (kind: string, ...text: string[]) =>
+    join([
+      { name: "", kind, segments: text.map((t) => ({ location: 0, text: t })) },
+    ]);
+  assert.equal(
+    lines("audio/ogg", "add chat", "also need login"),
+    "add chat\nalso need login",
+  );
+  assert.equal(lines("image/png", "I want a", "website"), "I want a\nwebsite");
+});
+test("the shopping voice note yields only real work and the right questions", () => {
+  const { claims, questions } = analyse(join([shop]));
+  assert.deepEqual(
+    tasks(claims).map((c) => c.value),
+    ["I want to make a online shopping website", "payment gateways"],
+  );
+  const text = questions.map((q) => q.question).join("\n");
+  assert.match(questions[0].question!, /Which parts of Amazon or Myntra/);
+  assert.match(text, /maximum/);
+  assert.match(text, /Which payment provider/);
+  assert.ok(
+    claims.some(
+      (c) =>
+        c.category === "Scope" &&
+        c.status === "Unclear" &&
+        /end-to-end/.test(c.value),
+    ),
+  );
+});
+test("a pasted sentence broken after an article is read whole", () => {
+  const source = shop.segments.map((s) => s.text).join("\n");
+  const { claims } = analyse(source);
+  assert.deepEqual(
+    tasks(claims).map((c) => c.value),
+    ["I want to make a online shopping website", "payment gateways"],
+  );
+  assert.ok(claims.every((c) => c.evidence.every((e) => anchored(source, e))));
+  assert.equal(tasks(analyse("Add a gallery\nadd a form").claims).length, 2);
+});
+test("a named example becomes a question and leaves the work confirmed", () => {
+  for (const [s, names] of [
+    ["Build a site like Amazon.", "Amazon"],
+    ["I want an app similar to Uber.", "Uber"],
+    ["Build a website like amazon or flipkart.", "amazon or flipkart"],
+    [
+      "Make a store like Urban Outfitters and Zara, with a wishlist.",
+      "Urban Outfitters and Zara",
+    ],
+    ["Make it look like Apple's site.", "Apple's site"],
+  ]) {
+    assert.ok(
+      asked(s).includes("Which parts of " + names + " "),
+      s + "\n" + asked(s),
+    );
+    assert.ok(
+      !tasks(analyse(s).claims).some((c) => /like|similar/.test(c.value)),
+      s,
+    );
+  }
+  for (const s of [
+    "I'd like a logo.",
+    "Build a website like I said.",
+    "Build a site like this one.",
+    "Add social logins like Google and Facebook.",
+    "Connect it to an app like Slack.",
+    "Don't make it a site like Amazon.",
+  ])
+    assert.doesNotMatch(asked(s), /Which parts of/, s);
+});
+test("Gemini files only measurable qualities under performance", async () => {
+  const source = "Build a proper end-to-end website. It must be fast.";
+  const { claims } = await semantic(source, async (_, input) =>
+    "claims" in (input as object)
+      ? { reject: [], omitted: false }
+      : ["proper end-to-end website", "fast"].map((quote) => ({
+          category: "Performance",
+          value: quote,
+          quote,
+          status: "Unclear",
+          reason: "Subjective.",
+          question: "What does it mean?",
+        })),
+  );
+  assert.deepEqual(
+    claims.filter((c) => c.evidence.length).map((c) => c.category),
+    ["Scope", "Performance"],
+  );
+});
+test("an example with a twist keeps the twist", () => {
+  assert.deepEqual(
+    tasks(analyse("I want an app like Uber but for laundry.").claims).map(
+      (c) => c.value,
+    ),
+    ["I want an app for laundry"],
+  );
+});
+test("a payment gateway without a name still needs a provider", () => {
+  const q = /Which payment provider/;
+  assert.match(asked("Build a website with a payment gateway."), q);
+  assert.doesNotMatch(
+    asked("Build a website with a Razorpay payment gateway."),
+    q,
+  );
+  assert.doesNotMatch(asked("Build a website with PhonePe payments."), q);
+});
+test("Gemini keeps approximate amounts and named examples open", async () => {
+  const source = join([shop]);
+  const claim = (category: string, value: string, quote: string) => ({
+    category,
+    value,
+    quote,
+    status: "Confirmed",
+    reason: "",
+    question: "",
+  });
+  const run = (
+    s: string,
+    reject: number[],
+    ...claims: ReturnType<typeof claim>[]
+  ) =>
+    semantic(s, async (_, input) =>
+      "claims" in (input as object) ? { reject, omitted: false } : claims,
+    );
+  // As returned by the live model, which dropped "around" and both names.
+  for (const quote of ["budget is around 2500 rupees", "2500 rupees"]) {
+    const { claims, questions } = await run(
+      source,
+      [],
+      claim(
+        "Deliverable",
+        "Online shopping website",
+        "online shopping website",
+      ),
+      claim("Budget", "2500 rupees", quote),
+      claim("Feature", "Payment gateways", "proper payment gateways"),
+    );
+    const budget = claims.find((c) => c.category === "Budget")!;
+    assert.equal(budget.status, "Unclear");
+    assert.equal(budget.value, "around 2500 rupees");
+    assert.ok(
+      claims.every((c) => c.evidence.every((e) => anchored(source, e))),
+    );
+    assert.match(questions[0].question!, /Which parts of Amazon or Myntra/);
+    assert.deepEqual(
+      tasks(claims).map((c) => c.value),
+      ["Online shopping website", "Payment gateways"],
+    );
+  }
+  // The review cannot settle the example by rejecting it.
+  const rejected = await run(
+    source,
+    [1],
+    claim("Deliverable", "Online shopping website", "online shopping website"),
+  );
+  assert.match(rejected.questions[0].question!, /Amazon or Myntra/);
+  // Another number's "about" says nothing about the budget.
+  const exact = "We are about 5 people and the budget is $2,000.";
+  const { claims } = await run(
+    exact,
+    [],
+    claim("Budget", "$2,000", "the budget is $2,000"),
+  );
+  assert.equal(
+    claims.find((c) => c.category === "Budget")!.status,
+    "Confirmed",
+  );
 });
