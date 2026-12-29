@@ -1,11 +1,15 @@
 import { chromium } from "playwright";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 const executablePath =
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
-const browser = await chromium.launch(
-  existsSync(executablePath) ? { executablePath } : {},
-);
+const browser = await chromium.launch({
+  ...(existsSync(executablePath) && { executablePath }),
+  args: [
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+  ],
+});
 try {
   const page = await browser.newPage({
     permissions: ["clipboard-read", "clipboard-write"],
@@ -247,29 +251,182 @@ try {
   const pdf = await fixture.pdf();
   const png = await fixture.screenshot();
   await fixture.close();
-  await click(/Import file/);
-  const choose = page.getByLabel("Choose file");
+  await click(/^Attach/);
+  const choose = page.getByLabel("Choose files");
   await choose.setInputFiles({
     name: "request.pdf",
     mimeType: "application/pdf",
     buffer: pdf,
   });
-  await page.getByLabel("Review segment 1").waitFor({ timeout: 15000 });
+  await page
+    .getByLabel("Review request.pdf segment 1")
+    .waitFor({ timeout: 15000 });
   await click(/I reviewed/);
   assert.match(
     await page.getByLabel("Client request").inputValue(),
     /portfolio/,
   );
+  // Typed text, a Word brief, a voice note and a screenshot in one request.
+  // Transcription is mocked, so this runs without a key.
+  const brief = {
+    name: "brief.docx",
+    mimeType: "",
+    buffer: readFileSync(new URL("fixtures/brief.docx", import.meta.url)),
+  };
+  const mixedPage = await browser.newPage({
+    viewport: { width: 1400, height: 930 },
+  });
+  mixedPage.setDefaultTimeout(8000);
+  mixedPage.on("pageerror", (e) => errors.push(e.message));
+  const sent = [];
+  await mixedPage.route("**/api/config", (route) =>
+    route.fulfill({ json: { gemini: true } }),
+  );
+  await mixedPage.route("**/api/transcribe", (route) => {
+    const type = route.request().headers()["content-type"];
+    sent.push(type);
+    if (type === "image/webp")
+      return route.fulfill({
+        status: 422,
+        json: { error: "No words found in this file." },
+      });
+    return route.fulfill({
+      json:
+        type === "audio/mp4"
+          ? [
+              { location: 0, text: "Hi 👋 it's Priya." },
+              { location: 65, text: "Please add a photo gallery." },
+            ]
+          : [{ location: 40, text: "I will supply the photos." }],
+    });
+  });
+  await mixedPage.goto(page.url());
+  const press = (name) =>
+    mixedPage.getByRole("button", { name }).first().click();
+  await mixedPage
+    .getByLabel("Client request")
+    .fill("Build a website for my salon.");
+  await press("Attach audio, image or document");
+  const picker = mixedPage.getByLabel("Choose files");
+  await picker.setInputFiles([
+    brief,
+    { name: "memo.m4a", mimeType: "audio/x-m4a", buffer: Buffer.from("a") },
+    { name: "chat.png", mimeType: "image/png", buffer: png },
+    { name: "mood.webp", mimeType: "image/webp", buffer: Buffer.from("a") },
+  ]);
+  const word = mixedPage.getByLabel("Review brief.docx segment 1");
+  await word.waitFor();
+  assert.match(await word.inputValue(), /\nLaunch 12 March 2027$/);
+  assert.deepEqual(sent, []);
+  // A full list blocks recording, so a voice note is never thrown away.
+  assert.ok(
+    await mixedPage.getByRole("button", { name: /Record/ }).isDisabled(),
+  );
+  const addButton = mixedPage.getByRole("button", { name: /I reviewed/ });
+  assert.ok(await addButton.isDisabled());
+  await press("Send 3 files to Gemini for transcription");
+  await mixedPage.getByText("No words found in this file.").waitFor();
+  assert.deepEqual(sent, ["audio/mp4", "image/png", "image/webp"]);
+  // One sentence takes one line, not a tall box.
+  const line = mixedPage.getByLabel("Review memo.m4a segment 1");
+  assert.ok((await line.boundingBox()).height < 50);
+  await line.fill("A longer correction. ".repeat(12).trim());
+  assert.ok((await line.boundingBox()).height > 60);
+  await line.fill("Hi 👋 it's Priya.");
+  // A file that failed is never dropped silently.
+  assert.ok(await addButton.isDisabled());
+  await press("Remove mood.webp");
+  await mixedPage.screenshot({ path: "test-results/attachments.png" });
+  await addButton.click();
+  assert.match(
+    await mixedPage.getByLabel("Client request").inputValue(),
+    /^Build a website for my salon\.\nWebsite brief\n[^]*gallery\.\nI will supply the photos\.$/,
+  );
+  await press(/Analyse request/);
+  const found = (text) =>
+    mixedPage.locator(".claim").filter({ hasText: text }).first().innerText();
+  assert.match(await found("photo gallery"), /memo\.m4a · 1:05/);
+  assert.match(await found("contact form"), /brief\.docx/);
+  assert.match(await found("supply the photos"), /chat\.png · Image · ~40%/);
+  await mixedPage
+    .locator(".claim")
+    .filter({ hasText: "photo gallery" })
+    .first()
+    .click();
+  assert.match(await mixedPage.locator("mark").innerText(), /photo gallery/);
+  await mixedPage.screenshot({ path: "test-results/attachments-analysis.png" });
+  // The follow-up accepts attachments too.
+  await press(/Scope Replay/);
+  await press(/^Attach/);
+  await mixedPage.getByLabel("Choose files").setInputFiles({
+    name: "follow-up.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Please include online payments."),
+  });
+  await press(/I reviewed/);
+  await press(/Compare requests/);
+  assert.match(
+    await mixedPage.locator(".delta").first().innerText(),
+    /online payments/i,
+  );
+  // Firefox clears the recorder's type when it stops. Recording still works.
+  await mixedPage.addInitScript(() => {
+    const { get } = Object.getOwnPropertyDescriptor(
+      MediaRecorder.prototype,
+      "mimeType",
+    );
+    Object.defineProperty(MediaRecorder.prototype, "mimeType", {
+      get() {
+        return this.state === "inactive" ? "" : get.call(this);
+      },
+    });
+  });
+  await mixedPage.reload();
+  await press(/^Attach/);
+  await press(/Record/);
+  await mixedPage.waitForTimeout(800);
+  await press(/Stop recording/);
+  await press("Send to Gemini for transcription");
+  await mixedPage.getByLabel("Review Voice note segment 1").waitFor();
+  assert.equal(sent.at(-1), "audio/webm");
+  await mixedPage.close();
+  // Without a key, only documents are offered.
+  const offline = await browser.newPage({
+    viewport: { width: 375, height: 800 },
+  });
+  offline.setDefaultTimeout(8000);
+  offline.on("pageerror", (e) => errors.push(e.message));
+  await offline.route("**/api/config", (route) =>
+    route.fulfill({ json: { gemini: false } }),
+  );
+  await offline.goto(page.url());
+  await offline.getByRole("button", { name: "Attach document" }).click();
+  await offline
+    .getByLabel("Choose files")
+    .setInputFiles([brief, { name: "chat.png", mimeType: "", buffer: png }]);
+  await offline.getByLabel("Review brief.docx segment 1").waitFor();
+  await offline.getByText("need a Gemini key on the server").last().waitFor();
+  assert.equal(await offline.getByText(/Send to Gemini/).count(), 0);
+  assert.ok(
+    await offline.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  );
+  await offline.screenshot({ path: "test-results/attachments-mobile.png" });
+  await offline.close();
   if (process.env.LIVE_GEMINI) {
     page.setDefaultTimeout(130000);
-    await click(/Import file/);
+    await click(/^Clear$/);
+    await click(/^Attach/);
     await choose.setInputFiles({
       name: "test.png",
       mimeType: "image/png",
       buffer: png,
     });
     await click(/Send to Gemini/);
-    await page.getByLabel("Review segment 1").waitFor({ timeout: 48000 });
+    await page
+      .getByLabel("Review test.png segment 1")
+      .waitFor({ timeout: 48000 });
     await click(/I reviewed/);
     assert.match(
       await page.getByLabel("Client request").inputValue(),

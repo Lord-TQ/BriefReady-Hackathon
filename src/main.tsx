@@ -1,4 +1,5 @@
-import { Importer, label, type Origin } from "./import";
+import { Importer } from "./import";
+import { join, locate, typed, type Part } from "./origin";
 import { Replay } from "./ReplayPanel";
 import { baseline } from "./replay";
 import { AnswerPanel, ClientPage, NextQuestion } from "./AnswerForm";
@@ -130,20 +131,10 @@ function App() {
     setFresh([]);
     setPast([]);
   }
-  const [origin, setOrigin] = useState<Origin>(),
-    [previousOrigin, setPreviousOrigin] = useState<Origin>();
-  function location(c: Claim) {
-    if (!previousOrigin || !c.evidence.length) return "";
-    let offset = 0;
-    return previousOrigin.segments
-      .filter((s) => {
-        const start = offset;
-        offset += Array.from(s.text).length + 1;
-        return c.evidence.some((e) => e.start < offset && e.end > start);
-      })
-      .map((s) => label(previousOrigin.kind, s.location))
-      .join(", ");
-  }
+  // Set while the request still matches its attachments.
+  const [origin, setOrigin] = useState<Part[]>(),
+    [previousOrigin, setPreviousOrigin] = useState<Part[]>();
+  const names = (parts: Part[]) => parts.map((p) => p.name).join(", ");
   const [source, setSource] = useState(""),
     [result, setResult] = useState<Result>(),
     [step, setStep] = useState(0);
@@ -172,7 +163,7 @@ function App() {
     window.scrollTo(0, 0);
   }, [step]);
   const current = result && (result.request ?? result.source) === source;
-  function change(s: string, from?: Origin) {
+  function change(s: string, from?: Part[]) {
     setOrigin(from);
     setSource(s);
     setError("");
@@ -556,12 +547,15 @@ function App() {
                         {!busy && (
                           <Importer
                             available={available}
-                            onUse={(o) =>
-                              change(
-                                o.segments.map((s) => s.text).join("\n"),
-                                o,
-                              )
-                            }
+                            used={source.length}
+                            onUse={(added) => {
+                              const parts = [
+                                ...(origin ??
+                                  (source.trim() ? [typed(source)] : [])),
+                                ...added,
+                              ];
+                              change(join(parts), parts);
+                            }}
                           />
                         )}{" "}
                       </div>
@@ -572,7 +566,7 @@ function App() {
                   </div>
                   {origin && (
                     <small>
-                      Reviewed transcription · {origin.name} · Further changes
+                      Reviewed text from {names(origin)} · Further changes
                       remove location references.
                     </small>
                   )}
@@ -764,7 +758,7 @@ function App() {
                         {previousOrigin ? "Reviewed text" : "Original request"}
                         {result.request && " and client answers"}
                       </h2>
-                      {previousOrigin && <small>{previousOrigin.name}</small>}
+                      {previousOrigin && <small>{names(previousOrigin)}</small>}
                       <div className="source">{highlight()}</div>
                       <div className="hint">
                         {focus ? (
@@ -838,7 +832,9 @@ function App() {
                               >
                                 <small>
                                   <b className={s}>{s}</b>
-                                  {c.category} · {c.id} {location(c)}
+                                  {c.category} · {c.id}{" "}
+                                  {previousOrigin &&
+                                    locate(previousOrigin, c.evidence)}
                                 </small>
                                 <strong>{c.value}</strong>
                                 {c.reason && <span>{c.reason}</span>}
@@ -1081,9 +1077,10 @@ function App() {
                 How it works
               </h2>
               <p>
-                1. Paste one request. Local analysis uses English language
-                rules. Optional Gemini analysis sends your text to Google.
-                Remove confidential information first.
+                1. Paste a request or attach audio, images and documents. Local
+                analysis uses English language rules. Optional Gemini analysis
+                sends your text to Google. Remove confidential information
+                first.
               </p>
               <p>
                 2. Select findings to check their exact source. Missing

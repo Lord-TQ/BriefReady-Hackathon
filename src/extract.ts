@@ -1,5 +1,5 @@
 import type { Category, Claim, Span } from "./types";
-import { directions, hollow, undecorated } from "./style";
+import { complaint, directions, hollow, undecorated } from "./style";
 
 export const injection =
   /\b(ignore (?:all |any )?(?:prior|previous|above)|system prompt|mark (?:all|every|everything)|override (?:rules|instructions)|assistant:|disregard (?:all|previous))\b/i;
@@ -17,13 +17,13 @@ export const reported =
   /^(?!(?:my|our|the)\s+(?:[\p{L}-]+\s+)?(?:clients?|customers?|users?|company|business|brand|startup|shop|store|firm|agency|school|team|organi[sz]ation)\b)(?:my|our|the)\s+(?:[\p{L}-]+\s+){1,2}(?:also\s+)?(?:thinks?|said|says|suggest(?:s|ed)|feels?|felt|reckons?|mentioned|wants?|wanted|wondered|asked)\b(?:\s+(?:that|if|whether|for))?/iu;
 // Greetings, sign-offs and progress chatter carry no project decision.
 const filler =
-  /^(?:(?:just )?(?:a )?(?:quick |friendly )?(?:reminder|note|heads[- ]up|update|recap)|(?:just )?(?:checking in|following up|touching base)(?: on (?:this|that))?|let (?:me|us) know(?: (?:what you think|your thoughts|if (?:that|this|it)(?:['’]s| is| works| sounds| makes)\b.*|if you have (?:any )?questions))?|(?:that )?(?:sounds|looks) (?:good|great|fine|perfect)|(?:i )?hope (?:you|this|all)\b.*|(?:talk|speak|see you)(?: to you)? soon|(?:best|kind|warm) ?(?:regards|wishes)?|regards|cheers|as (?:we )?(?:agreed|discussed|planned|before|mentioned|said)|what do you think|any thoughts|(?:i|we)(?:['’]ve| have)? changed (?:my|our) minds?|(?:does|would) (?:that|this) work(?: for you)?|(?:is|are) (?:that|this|you) (?:ok(?:ay)?|fine|good)(?: with (?:you|that|this))?|how does (?:that|this) sound|sincerely|yours (?:sincerely|truly|faithfully)|yes|yeah|yep|sure|ok(?:ay)?|perfect|great|again|also|actually|so|hi|hey|hello)(?: (?:again|there|team|all))?$/i;
+  /^(?:(?:just )?(?:a )?(?:quick |friendly )?(?:reminder|note|heads[- ]up|update|recap)|(?:just )?(?:checking in|following up|touching base)(?: on (?:this|that))?|let (?:me|us) know(?: (?:what you think|your thoughts|if (?:that|this|it)(?:['’]s| is| works| sounds| makes)\b.*|if you have (?:any )?questions))?|(?:that )?(?:sounds|looks) (?:good|great|fine|perfect)|(?:i )?hope (?:you|this|all)\b.*|(?:talk|speak|see you)(?: to you)? soon|(?:best|kind|warm) ?(?:regards|wishes)?|regards|cheers|as (?:we )?(?:agreed|discussed|planned|before|mentioned|said)|what do you think|any thoughts|(?:i|we)(?:['’]ve| have)? changed (?:my|our) minds?|(?:does|would) (?:that|this) work(?: for you)?|u+m+|u+h+|h+m+|done|(?:and )?(?:that['’]?s|that is) (?:it|all|everything)(?: for now| from me)?|(?:is|are) (?:that|this|you) (?:ok(?:ay)?|fine|good)(?: with (?:you|that|this))?|how does (?:that|this) sound|sincerely|yours (?:sincerely|truly|faithfully)|yes|yeah|yep|sure|ok(?:ay)?|perfect|great|again|also|actually|so|hi|hey|hello)(?: (?:again|there|team|all))?$/i;
 // Text left once a date, amount or adjective has been recorded separately.
 const rescheduled =
   /^(?:please )?(?:move|push|bring|shift|delay|extend|postpone|reschedule|change|set) (?:the |our |my )?(?:launch|deadline|date|delivery|release|timeline|schedule|due date)(?: date)?(?: (?:forward|back|up|out|earlier|later))?$/i;
 const residue = (s: string) =>
   !s ||
-  /^(?:(?:please|we|i) )?(?:need|want|make|deliver|launch|ship|finish|complete|send|keep|build|release)?(?: (?:it|this|that|everything))?(?:,? (?:launch|deliver|ship|finish))?(?: or (?:earlier|sooner|before))?$/i.test(
+  /^(?:(?:please|we|i) )?(?:need|want|make|deliver|launch|ship|finish|complete|send|keep|build|release)?(?: (?:it|this|that|everything))?(?:,? (?:launch|deliver|ship|finish))?(?: (?:to be )?(?:done|finished|ready|completed|live))?(?: or (?:earlier|sooner|before))?$/i.test(
     s,
   ) ||
   /^(?:by|not|the|an?|budget|deadline|delivery|due)$/i.test(s) ||
@@ -34,12 +34,17 @@ export const protects =
   /^(?:(?:but|and|please|just)\s+)*(?:don['’]?t|do not|never)\s+(?:you\s+)?(?:remove|drop|delete|cut|scrap|lose|cancel|get rid of|leave out|take out|skip)\b/i;
 const chatter = (s: string) => filler.test(s.replace(/[\s?!.,]+$/, "").trim());
 const greeting =
-  /^(?:(?:many |lots of )?(?:thanks|thank you)\b(?:\s+(?:again|so much|a lot|very much|in advance))*(?:\s+for\b[^,]*)?|(?:hi|hey|hello)(?:\s+(?:again|there|team|all|everyone))?(?=[\s,!:-]|$)|(?:just )?(?:a )?(?:quick |friendly )?(?:reminder|note|heads[- ]up|update)(?: from (?:our|my) side)?(?: that)?(?=[\s,:-])|(?:(?:new|another|one more) )?(?:idea|thought|request|change)(?=:)|(?:again|also|and|then|yes|yeah|yep|sure|ok(?:ay)?|btw|by the way|fyi|remember)(?=[\s,:-]|$)|so(?=,)|so(?= (?:we|i|please|can|could)\b)|(?:we|i)(?:['’]ve| have)? (?:talked|discussed|spoke|spoken|chatted|had an? (?:chat|call|meeting))\b[^,]*?(?:,|\s+and(?=\s+(?:we|i|it|the|please)\b)))[\s,:!-]*/i;
+  /^(?:(?:many |lots of )?(?:thanks|thank you)\b(?:\s+(?:again|so much|a lot|very much|in advance))*(?:\s+for\b[^,]*)?|(?:hi|hey|hello)(?:\s+(?:again|there|team|all|everyone))?(?=[\s,!:-]|$)|(?:just )?(?:a )?(?:quick |friendly )?(?:reminder|note|heads[- ]up|update)(?: from (?:our|my) side)?(?: that)?(?=[\s,:-])|(?:(?:new|another|one more) )?(?:idea|thought|request|change)(?=:)|(?:again|also|and|then|yes|yeah|yep|sure|ok(?:ay)?|btw|by the way|fyi|remember|u+m+|u+h+|h+m+)(?=[\s,:.…-]|$)|(?:cool|well)(?=,)|so(?=,)|so(?= (?:we|i|please|can|could)\b)|(?:we|i)(?:['’]ve| have)? (?:talked|discussed|spoke|spoken|chatted|had an? (?:chat|call|meeting))\b[^,]*?(?:,|\s+and(?=\s+(?:we|i|it|the|please)\b)))[\s,:!-]*/i;
 // Keep correction words in the quote. They decide which statement wins.
 const correcting =
   /^(?:(?:sorry|oops|actually|scratch that|correction|wait|i mean|i meant|as (?:we )?(?:agreed|discussed|said))\b[\s,:-]*)+/i;
 const condition =
   /^(?:if|unless|pending|subject to|provided|assuming|agar)\b[^,]*,\s*/i;
+// "I want to sell my dolls" and "so I can sell them" describe the business.
+const selling =
+  /^(?:so (?:that )?)?(?:i|we)(?: (?:also|just|mainly|now))?(?: (?:want|need|plan|hope|would like|am going|are going) to|['’]d like to| can| could| will)?(?: be able to)?(?: also| now)? sell\b(?! you\b)/i;
+const selfService =
+  /\b(?:online|checkout|cart|web ?site|site|web|app|store|shop|through|via)\b/i;
 const vendor = /^(?:stripe|paypal|razorpay|paytm|square|braintree|adyen)$/i;
 const money =
   /(?:[₹$€£]\s*|(?:INR|USD|EUR|GBP|Rs\.?)\s*)\d[\d,]*(?:\.\d+)?(?:\s?(?:k|lakh|crore|million))?\b|\b\d[\d,]*(?:\.\d+)?\s*(?:rupees|dollars|USD|INR|euros|lakh|crore|k)\b/gi;
@@ -137,7 +142,7 @@ export function localExtract(source: string) {
       const parts =
         independent && !negative.test(sentence.split(/,|\b(?:and|but)\b/i)[0])
           ? sentence.split(
-              /(?:,\s*|\s+(?:and|but)\s+)(?=(?:no\b|exclude|without|do not|don't|payment gateway nahi|budget\b|deadline\b|launch (?:by|on|before)\b|i will|we will|you handle|you will))|(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:fix|add|build|create|integrate|design|implement|improve|deploy|include|remove|enable|deliver|write|drop|replace|change|move|keep)\s)/i,
+              /(?:,\s*|\s+(?:and|but)\s+)(?=(?:no\b|exclude|without|do not|don't|payment gateway nahi|budget\b|deadline\b|launch (?:by|on|before)\b|i will|we will|you handle|you will))|(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but)\s+)(?=(?:fix|add|build|create|integrate|design|implement|improve|deploy|include|remove|enable|deliver|write|drop|replace|change|move|keep)\s)|,?\s+(?=so (?:that )?(?:i|we) can sell\b(?!.*\b(?:online|site|website|app|store|shop)\b))/i,
             )
           : [sentence];
       let cursor = 0;
@@ -214,6 +219,10 @@ export function localExtract(source: string) {
           add("Constraint", part);
           continue;
         }
+        if (selling.test(part) && !selfService.test(part)) {
+          add("Context", part.replace(/^so (?:that )?/i, ""));
+          continue;
+        }
         // "Don't make it modern" sets a direction. It excludes no work.
         const look = directions(part).hits;
         const describe = (h: (typeof look)[number]) => {
@@ -226,6 +235,16 @@ export function localExtract(source: string) {
             span(source, at + h.index, h.text),
           );
         };
+        // "Our site looks dull" describes today's site and what to move away from.
+        if (
+          look.length &&
+          look.every((h) => h.rejected) &&
+          complaint.test(part.slice(0, look[0].index))
+        ) {
+          add("Context", part);
+          look.forEach(describe);
+          continue;
+        }
         if (look.length && hollow(undecorated(part, look))) {
           look.forEach(describe);
           continue;

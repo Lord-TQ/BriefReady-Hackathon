@@ -295,3 +295,37 @@ export const several = (c: Claim) =>
   c.category === "Timeline"
     ? days(c.value).length > 1
     : c.category === "Budget" && money(c.value).length > 1;
+
+// What a client says they sell, such as "wooden dolls". Selling does not by
+// itself ask for an online store.
+const beyond =
+  /^(?:that|which|who|i|we|it|them|on|in|at|to|for|from|with|through|via|by|of|and|or|so|because|but|online|here|there|now|made|products?|things?|items?|stuff)$/i;
+export function wares(text: string) {
+  const m = text.match(
+    /\bsell(?:s|ing)?\s+(?:(?:my|our|some|the|these|own)\s+)*(\p{L}[\p{L}-]*(?:[^\S\n]+\p{L}[\p{L}-]*){0,4})/iu,
+  );
+  if (!m) return;
+  const words = m[1].split(/\s+/);
+  const end = words.findIndex((w) => beyond.test(w));
+  const kept = end < 0 ? words : words.slice(0, end);
+  if (!kept.length) return;
+  const phrase = kept.join(" ");
+  return {
+    phrase,
+    noun: kept.at(-1)!.toLowerCase(),
+    traits: kept.slice(0, -1).map((w) => w.toLowerCase()),
+    end: text.indexOf(m[1], m.index) + phrase.length,
+  };
+}
+// "Wooden dolls" and "steel dolls" differ. "Handmade wooden dolls" may not.
+export function resold(before: string, after: string) {
+  const a = wares(before),
+    b = wares(after);
+  return (
+    !!a &&
+    !!b &&
+    a.noun === b.noun &&
+    a.traits.some((t) => !b.traits.includes(t)) &&
+    b.traits.some((t) => !a.traits.includes(t))
+  );
+}

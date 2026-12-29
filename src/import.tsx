@@ -1,16 +1,28 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Paperclip, Mic, Square, X, Loader2 } from "lucide-react";
-type Segment = { location: number; text: string };
-export type Origin = { name: string; segments: Segment[]; kind: string };
-export function label(kind: string, n: number) {
-  if (kind.startsWith("audio"))
-    return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
-  return kind === "application/pdf"
-    ? "Page " + n
-    : kind.startsWith("image")
-      ? "Image · ~" + n + "% from top"
-      : "Text";
-}
+import {
+  Paperclip,
+  Mic,
+  Square,
+  X,
+  Loader2,
+  AudioLines,
+  Image,
+  FileText,
+} from "lucide-react";
+import {
+  accept,
+  join,
+  kindOf,
+  label,
+  word,
+  type Part,
+  type Segment,
+} from "./origin";
+
+// Leaves room for retries within the server's ten transcriptions per minute.
+const most = 4;
+type Item = Part & { id: number; file: File; cloud: boolean; error: string };
+
 async function pdfText(file: File) {
   const pdf = await import("pdfjs-dist");
   const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
@@ -38,97 +50,238 @@ async function pdfText(file: File) {
     await task.destroy();
   }
 }
+async function wordText(file: File) {
+  const { default: mammoth } = await import("mammoth");
+  const { value } = await mammoth.convertToHtml({
+    arrayBuffer: await file.arrayBuffer(),
+  });
+  const { body } = new DOMParser().parseFromString(value, "text/html");
+  const blocks = "p,h1,h2,h3,h4,h5,h6,li,br";
+  for (const el of body.querySelectorAll(blocks + ",tr,td,th")) {
+    // A table row stays on one line, so "Launch" keeps its date.
+    const cell = el.closest("td,th");
+    const inline =
+      cell && (el === cell || cell.querySelectorAll(blocks).length < 2);
+    el.before(inline ? " " : "\n");
+    el.after(inline ? " " : "\n");
+  }
+  return body
+    .textContent!.replace(/[^\S\n]+/g, " ")
+    .replace(/\s*\n\s*/g, "\n")
+    .trim();
+}
+async function read(
+  file: File,
+  kind: string,
+  available: boolean,
+): Promise<Partial<Item>> {
+  if (file.size > 8 * 1024 * 1024 || !file.size)
+    return { error: "Choose a non-empty file up to 8 MB." };
+  if (!kind)
+    return {
+      error:
+        "Unsupported format. Save documents as DOCX or PDF, images as PNG or JPG, and audio as MP3 or M4A.",
+    };
+  try {
+    if (kind === "text/plain") {
+      if (file.size > 50000) return { error: "Choose a shorter text file." };
+      const text = await file.text();
+      return text.trim()
+        ? { segments: [{ location: 0, text }] }
+        : { error: "This file has no text." };
+    }
+    if (kind === word) {
+      const text = await wordText(file);
+      return text
+        ? { segments: [{ location: 0, text }] }
+        : { error: "No text in this document. Attach its images instead." };
+    }
+    if (kind === "application/pdf") {
+      const segments = await pdfText(file);
+      if (segments.length) return { segments };
+      return {
+        cloud: available,
+        error:
+          "One or more pages lack a text layer. " +
+          (available
+            ? "Send the whole document to Gemini or choose a text PDF."
+            : "Choose a text PDF."),
+      };
+    }
+  } catch {
+    return {
+      error:
+        "Cannot read this file. Check its format and password. PDFs can have up to 30 pages.",
+    };
+  }
+  return available
+    ? { cloud: true }
+    : { error: "Audio and images need a Gemini key on the server." };
+}
+async function transcribe(item: Item): Promise<Partial<Item>> {
+  const failed = "Could not transcribe. Check the file and connection.";
+  try {
+    const r = await fetch("/api/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": item.kind, "X-Upload-Consent": "yes" },
+      body: item.file,
+    });
+    if (r.ok) return { segments: await r.json(), error: "" };
+    if (r.status === 429)
+      return { error: "Transcription limit reached. Retry in a minute." };
+    return { error: (await r.json().catch(() => null))?.error || failed };
+  } catch {
+    return { error: failed };
+  }
+}
+
+function Attachment({
+  item,
+  locked,
+  onChange,
+  onRemove,
+}: {
+  item: Item;
+  locked: boolean;
+  onChange: (segments: Segment[]) => void;
+  onRemove: () => void;
+}) {
+  const [url, setUrl] = useState("");
+  const audio = useRef<HTMLAudioElement>(null);
+  const isAudio = item.kind.startsWith("audio"),
+    isImage = item.kind.startsWith("image");
+  const Icon = isAudio ? AudioLines : isImage ? Image : FileText;
+  useEffect(() => {
+    const next = URL.createObjectURL(item.file);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [item.file]);
+  return (
+    <section className="attachment" aria-label={item.name}>
+      <div className="row">
+        <strong>
+          <Icon />
+          {item.name}
+        </strong>
+        <button
+          className="quiet"
+          aria-label={"Remove " + item.name}
+          disabled={locked}
+          onClick={onRemove}
+        >
+          Remove
+        </button>
+      </div>
+      {isImage && url && <img src={url} alt={item.name} />}
+      {isAudio && url && <audio ref={audio} controls src={url} />}
+      {item.error && <p className="warn">{item.error}</p>}
+      <div className="segments">
+        {item.segments.map((s, i) => {
+          const place = label(item.kind, s.location);
+          return (
+            <React.Fragment key={i}>
+              {isAudio ? (
+                <button
+                  className="ref"
+                  aria-label={"Play from " + place}
+                  onClick={() => {
+                    if (!audio.current) return;
+                    audio.current.currentTime = s.location;
+                    audio.current.play();
+                  }}
+                >
+                  {place}
+                </button>
+              ) : (
+                <small>{place.replace("Image · ", "")}</small>
+              )}
+              {/* The wrapper holds a copy of the text so the box fits it. */}
+              <div className="grow" data-text={s.text}>
+                <textarea
+                  aria-label={"Review " + item.name + " segment " + (i + 1)}
+                  rows={1}
+                  value={s.text}
+                  onChange={(e) =>
+                    onChange(
+                      item.segments.map((x, j) =>
+                        j === i ? { ...x, text: e.target.value } : x,
+                      ),
+                    )
+                  }
+                />
+              </div>
+            </React.Fragment>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export function Importer({
   available,
+  used,
   onUse,
 }: {
   available: boolean;
-  onUse: (origin: Origin) => void;
+  // Length of the text these attachments are added to.
+  used: number;
+  onUse: (parts: Part[]) => void;
 }) {
   const [open, setOpen] = useState(false),
-    [file, setFile] = useState<File>(),
-    [error, setError] = useState("");
-  const [segments, setSegments] = useState<Segment[]>([]),
-    [working, setWorking] = useState(false);
-  const [media, setMedia] = useState(""),
-    [recording, setRecording] = useState(false),
-    [cloud, setCloud] = useState(false);
+    [items, setItems] = useState<Item[]>([]),
+    [error, setError] = useState(""),
+    [working, setWorking] = useState(""),
+    [recording, setRecording] = useState(false);
   const recorder = useRef<MediaRecorder | null>(null),
-    audio = useRef<HTMLAudioElement>(null);
-  const modal = useRef<HTMLDialogElement>(null);
-  const kind =
-    file?.type.split(";")[0].replace("audio/x-wav", "audio/wav") || "";
-  useEffect(() => {
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    setMedia(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+    modal = useRef<HTMLDialogElement>(null),
+    ids = useRef(0);
+  const locked = !!working || recording;
   useEffect(
     () => () => {
       recorder.current?.stream.getTracks().forEach((t) => t.stop());
     },
     [],
   );
-  function clear() {
-    setSegments([]);
-    setFile(undefined);
+  function patch(id: number, change: Partial<Item>) {
+    setItems((list) =>
+      list.map((i) => (i.id === id ? { ...i, ...change } : i)),
+    );
+  }
+  async function add(files: File[]) {
     setError("");
-    setCloud(false);
-    setMedia("");
-  }
-  async function select(f: File) {
-    clear();
-    if (f.size > 8 * 1024 * 1024 || !f.size)
-      return setError("Choose a non-empty file up to 8 MB.");
-    setFile(f);
-    setWorking(true);
-    try {
-      if (/\.(md|txt)$/i.test(f.name)) {
-        if (f.size > 50000) throw Error("Choose a shorter text file.");
-        setSegments([{ location: 0, text: await f.text() }]);
-      } else if (f.type === "application/pdf") {
-        if ((await f.slice(0, 5).text()) !== "%PDF-")
-          throw Error("Invalid PDF header.");
-        const s = await pdfText(f);
-        if (!s.length) {
-          setError(
-            "One or more pages lack a text layer. Scan the whole document with Gemini or choose a text PDF.",
-          );
-          setCloud(true);
-        } else setSegments(s);
-      } else setCloud(true);
-    } catch {
-      setError(
-        "Cannot read this file. Check its format, size or PDF password.",
-      );
-    } finally {
-      setWorking(false);
+    if (items.length + files.length > most)
+      return setError("Attach up to " + most + " files at a time.");
+    for (const file of files) {
+      const id = ids.current++,
+        kind = kindOf(file.name, file.type);
+      setWorking(file.name);
+      setItems((list) => [
+        ...list,
+        {
+          id,
+          file,
+          kind,
+          name: file.name,
+          segments: [],
+          cloud: false,
+          error: "",
+        },
+      ]);
+      patch(id, await read(file, kind, available));
     }
+    setWorking("");
   }
+  const waiting = items.filter((i) => i.cloud && !i.segments.length);
   async function send() {
-    if (!file) return;
-    setWorking(true);
-    setError("");
-    try {
-      const r = await fetch("/api/transcribe", {
-        method: "POST",
-        headers: { "Content-Type": kind, "X-Upload-Consent": "yes" },
-        body: file,
-      });
-      if (!r.ok) throw Error();
-      setSegments(await r.json());
-    } catch {
-      setError(
-        "Could not transcribe. Check the file, service quota and format.",
-      );
-    } finally {
-      setWorking(false);
+    for (const item of waiting) {
+      setWorking(item.name);
+      patch(item.id, await transcribe(item));
     }
+    setWorking("");
   }
   async function record() {
-    clear();
-    setWorking(true);
+    setError("");
     let stream: MediaStream | undefined;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -143,9 +296,8 @@ export function Importer({
         clearTimeout(timer);
         r.stream.getTracks().forEach((t) => t.stop());
         setRecording(false);
-        select(
-          new File(chunks, "Voice note", { type: r.mimeType.split(";")[0] }),
-        );
+        // Firefox has already cleared r.mimeType here, so use the audio's own type.
+        add([new File(chunks, "Voice note", { type: chunks[0]?.type })]);
       };
       r.start();
       setRecording(true);
@@ -154,14 +306,21 @@ export function Importer({
       setError(
         "Microphone unavailable. Check permission or upload a recording.",
       );
-    } finally {
-      setWorking(false);
     }
   }
-  const length = segments.map((s) => s.text).join("\n").length;
+  const parts = items
+    .map(({ name, kind, segments }) => ({
+      name,
+      kind,
+      segments: segments.filter((s) => s.text.trim()),
+    }))
+    .filter((p) => p.segments.length);
+  const length = (used && used + 1) + join(parts).length;
+  const unread = items.some((i) => !i.segments.length);
   function close() {
     modal.current?.close();
-    clear();
+    setItems([]);
+    setError("");
     setOpen(false);
   }
   return (
@@ -174,13 +333,13 @@ export function Importer({
         }}
       >
         <Paperclip />
-        Import file{available ? " or voice" : ""}
+        {available ? "Attach audio, image or document" : "Attach document"}
       </button>
       <dialog
         ref={modal}
         onCancel={(e) => {
           e.preventDefault();
-          if (!working && !recording) close();
+          if (!locked) close();
         }}
         className="import"
       >
@@ -189,37 +348,41 @@ export function Importer({
             <button
               className="close"
               aria-label="Close"
-              disabled={working || recording}
+              disabled={locked}
               onClick={close}
             >
               <X />
             </button>
-            <h2>Import a request</h2>
+            <h2>Add attachments</h2>
             <p>
-              Choose one text file or PDF
-              {available ? ", screenshot or audio recording" : ""} up to 8 MB.
-              Text PDFs are read locally.
+              {available
+                ? "Attach voice notes, screenshots and documents, up to " +
+                  most +
+                  " files of 8 MB each."
+                : "Attach up to " +
+                  most +
+                  " documents of 8 MB each. Audio and images need a Gemini key on the server."}{" "}
+              Word, text and text-layer PDF files are read in your browser.
             </p>
             <div className="tools">
-              <input
-                aria-label="Choose file"
-                type="file"
-                disabled={working || recording}
-                accept={
-                  ".txt,.md,.pdf" +
-                  (available
-                    ? ",.png,.jpg,.jpeg,.mp3,.m4a,.wav,.ogg,.webm"
-                    : "")
-                }
-                onChange={(e) => {
-                  const f = e.currentTarget.files?.[0];
-                  e.currentTarget.value = "";
-                  if (f) select(f);
-                }}
-              />
+              <label className="pick">
+                <Paperclip />
+                Choose files
+                <input
+                  type="file"
+                  multiple
+                  disabled={locked}
+                  accept={accept(available)}
+                  onChange={(e) => {
+                    const files = [...(e.currentTarget.files ?? [])];
+                    e.currentTarget.value = "";
+                    if (files.length) add(files);
+                  }}
+                />
+              </label>
               {available && (
                 <button
-                  disabled={working}
+                  disabled={!!working || items.length >= most}
                   onClick={() =>
                     recording ? recorder.current?.stop() : record()
                   }
@@ -238,81 +401,64 @@ export function Importer({
                 </button>
               )}
             </div>
-            {file && <p>{file.name}</p>}
-            {kind.startsWith("image") && media && (
-              <img src={media} alt="Uploaded request" />
-            )}
-            {kind.startsWith("audio") && media && (
-              <audio ref={audio} controls src={media} />
-            )}
+            {error && <p className="warn">{error}</p>}
+            {items.map((item) => (
+              <Attachment
+                key={item.id}
+                item={item}
+                locked={locked}
+                onChange={(segments) => patch(item.id, { segments })}
+                onRemove={() =>
+                  setItems((list) => list.filter((i) => i.id !== item.id))
+                }
+              />
+            ))}
             {working && (
-              <p className="mode">
+              <p className="mode" role="status">
                 <Loader2 className="spin" />
-                Reading file…
+                Reading {working}…
               </p>
             )}
-            {error && <p className="warn">{error}</p>}
-            {cloud && available && !segments.length && (
+            {waiting.length > 0 && (
               <>
                 <p>
-                  Transcription sends this file to Google Gemini. Only share
-                  material you have permission to process. Obtain consent before
-                  recording others.
+                  Transcription sends {waiting.map((i) => i.name).join(", ")} to
+                  Google Gemini. Only share material you have permission to
+                  process. Obtain consent before recording others.
                 </p>
-                <button className="primary" disabled={working} onClick={send}>
-                  Send to Gemini for transcription
+                <button className="primary" disabled={locked} onClick={send}>
+                  Send {waiting.length > 1 ? waiting.length + " files " : ""}to
+                  Gemini for transcription
                 </button>
               </>
             )}
-            {segments.length > 0 && (
+            {parts.length > 0 && (
               <>
                 <p>
-                  Compare the text with the source. Correct any mistakes.
-                  Approximate locations come from the extractor. The reviewed
-                  text replaces your current request.
+                  Compare the text with each source. Select a line to correct
+                  it. Approximate locations come from the extractor. The text is
+                  added below anything already written.
                 </p>
-                {segments.map((s, i) => (
-                  <div key={i}>
-                    <button
-                      className="ref"
-                      onClick={() => {
-                        if (audio.current) {
-                          audio.current.currentTime = s.location;
-                          audio.current.play();
-                        }
-                      }}
-                    >
-                      {label(kind, s.location)}
-                    </button>
-                    <textarea
-                      aria-label={"Review segment " + (i + 1)}
-                      value={s.text}
-                      onChange={(e) =>
-                        setSegments(
-                          segments.map((x, j) =>
-                            j === i ? { ...x, text: e.target.value } : x,
-                          ),
-                        )
-                      }
-                    />
-                  </div>
-                ))}
-                <small>
-                  {length} / 12,000 · Resolve any [unclear] markers first.
+                <small className={length > 12000 ? "red" : ""}>
+                  {length.toLocaleString()} / 12,000 in total.
+                  {unread
+                    ? " Transcribe or remove the remaining files."
+                    : " Resolve any [unclear] markers first."}
                 </small>
                 <button
                   className="primary"
                   disabled={
+                    locked ||
+                    unread ||
                     length > 12000 ||
-                    !length ||
-                    segments.some((s) => /\[unclear\]/i.test(s.text))
+                    parts.some((p) => /\[unclear\]/i.test(join([p])))
                   }
                   onClick={() => {
-                    onUse({ name: file!.name, kind, segments });
+                    onUse(parts);
                     close();
                   }}
                 >
-                  I reviewed this text · Use request
+                  I reviewed this text · Add it
                 </button>
               </>
             )}

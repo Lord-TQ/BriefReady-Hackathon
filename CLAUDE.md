@@ -33,9 +33,9 @@ Preserve the Understand → Analyse → Generate → Verify workflow. Verificati
 
 | Area | Entry points |
 | --- | --- |
-| Intake | `src/import.tsx` reads text and selectable PDFs locally. `media.ts` validates signatures and transcribes supported media. Users review the transcript before analysis. |
+| Intake | `src/import.tsx` reads text, Word and selectable PDFs locally and combines several attachments with typed text. `src/origin.ts` maps file types, joins the parts and traces findings back to a file. `media.ts` validates signatures and transcribes supported media. Users review the transcript before analysis. |
 | HTTP | `server.ts` exposes `GET /api/config`, `POST /api/analyse` and `POST /api/transcribe`. Keep consent, size checks, rate limits and error handling here. |
-| Extraction | `src/extract.ts` implements browser rules and source spans. `gemini.ts` handles structured extraction, Zod validation, deterministic checks, at most one targeted repair and a separate review call to the same model. |
+| Extraction | `src/extract.ts` implements browser rules and source spans. `gemini.ts` handles structured extraction, Zod validation, deterministic checks, at most one targeted repair and a separate review call to the same model. `requestGemini()` retries a passing provider failure once, never a 4xx. |
 | Shared reasoning | `src/types.ts` defines the data contracts. Both extraction paths feed `analyse()` in `src/pipeline.ts` for reconciliation, quality terms, contextual gaps and question ranking. Keep this module usable in the browser and Node. |
 | Outputs | `sections()`, `tasks()` and `unresolved()` in `src/pipeline.ts` drive `src/main.tsx`. Check evidence highlighting, manual flags, copy, Markdown and print when changing these. |
 | Scope Replay | `src/replay.ts` handles follow-up findings, matching, date differences and draft generation. `src/ReplayPanel.tsx` handles review decisions and manual matching. Styles live in `src/style.css` and `src/replay.css`. |
