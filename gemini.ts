@@ -202,3 +202,76 @@ function withContext(source: string, c: Candidate): Candidate {
 const store =
   /\be-?commerce|\bonline (?:store|shop|sales?|purchas\w*|payments?|orders?|ordering)|\bcheckout|\bcart\b|\bpayments?\b/i;
 const buying = /\b(?:buy|order|purchase|pay|shop|store|sell online)\w*/i;
+function valid(source: string, c: Candidate) {
+  const i = source.indexOf(c.quote);
+  if (
+    i < 0 ||
+    i !== source.lastIndexOf(c.quote) ||
+    injection.test(c.quote) ||
+    injection.test(c.value)
+  )
+    return false;
+  if (
+    c.category !== "Exclusion" &&
+    store.test(c.value) &&
+    !store.test(c.quote) &&
+    !buying.test(c.quote)
+  )
+    return false;
+  if (c.status === "Unclear") return !!c.reason.trim();
+  if (
+    c.value.match(vague) ||
+    tentative.test(c.quote) ||
+    (negative.test(c.quote) && c.category !== "Exclusion")
+  )
+    return false;
+  const tokens = (s: string): string[] =>
+    s.match(/[\d]+(?:[.,]\d+)*|[€₹£$]/g) || [];
+  if (tokens(c.value).some((n) => !tokens(c.quote).includes(n))) return false;
+  if (
+    ["Timeline", "Budget"].includes(c.category) &&
+    tokens(c.quote).some((n) => !tokens(c.value).includes(n))
+  )
+    return false;
+  return true;
+}
+// A model can settle a contradiction by itself, reporting one budget or date and
+// never mentioning the other. If it left out a value the local rules found in
+// conflict, put every side back as an open question.
+function withConflicts(source: string, claims: Claim[]) {
+  const overlaps = (a: Claim, b: Claim) =>
+    a.evidence.some((x) =>
+      b.evidence.some((y) => x.start < y.end && x.end > y.start),
+    );
+  const disputed = analyse(source).claims.filter(
+    (c) => c.reason === conflicting,
+  );
+  for (const question of new Set(disputed.map((c) => c.question))) {
+    const sides = disputed.filter((c) => c.question === question);
+    if (sides.every((s) => claims.some((c) => overlaps(c, s)))) continue;
+    claims = claims
+      .filter(
+        (c) =>
+          c.category !== sides[0].category ||
+          !sides.some((s) => overlaps(c, s)),
+      )
+      .concat(sides);
+  }
+  return claims;
+}
+// The model skips "like Amazon", although it can multiply the work. Keep it open.
+function withExamples(source: string, claims: Claim[]) {
+  return claims.concat(
+    analyse(source).claims.filter(
+      (e) =>
+        e.reason === compared &&
+        !claims.some(
+          (c) =>
+            c.status === "Unclear" &&
+            c.evidence.some(
+              (x) => x.start < e.evidence[0].end && x.end > e.evidence[0].start,
+            ),
+        ),
+    ),
+  );
+}
