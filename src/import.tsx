@@ -1,3 +1,14 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  Paperclip,
+  Mic,
+  Square,
+  X,
+  Loader2,
+  AudioLines,
+  Image,
+  FileText,
+} from "lucide-react";
 import {
   accept,
   join,
@@ -124,3 +135,336 @@ async function transcribe(item: Item): Promise<Partial<Item>> {
   }
 }
 
+function Attachment({
+  item,
+  locked,
+  onChange,
+  onRemove,
+}: {
+  item: Item;
+  locked: boolean;
+  onChange: (segments: Segment[]) => void;
+  onRemove: () => void;
+}) {
+  const [url, setUrl] = useState("");
+  const audio = useRef<HTMLAudioElement>(null);
+  const isAudio = item.kind.startsWith("audio"),
+    isImage = item.kind.startsWith("image");
+  const Icon = isAudio ? AudioLines : isImage ? Image : FileText;
+  useEffect(() => {
+    const next = URL.createObjectURL(item.file);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [item.file]);
+  return (
+    <section className="attachment" aria-label={item.name}>
+      <div className="row">
+        <strong>
+          <Icon />
+          {item.name}
+        </strong>
+        <button
+          className="quiet"
+          aria-label={"Remove " + item.name}
+          disabled={locked}
+          onClick={onRemove}
+        >
+          Remove
+        </button>
+      </div>
+      {isImage && url && <img src={url} alt={item.name} />}
+      {isAudio && url && <audio ref={audio} controls src={url} />}
+      {item.error && <p className="warn">{item.error}</p>}
+      <div className="segments">
+        {item.segments.map((s, i) => {
+          const place = label(item.kind, s.location);
+          return (
+            <React.Fragment key={i}>
+              {isAudio ? (
+                <button
+                  className="ref"
+                  aria-label={"Play from " + place}
+                  onClick={() => {
+                    if (!audio.current) return;
+                    audio.current.currentTime = s.location;
+                    audio.current.play();
+                  }}
+                >
+                  {place}
+                </button>
+              ) : (
+                <small>{place.replace("Image · ", "")}</small>
+              )}
+              {/* The wrapper holds a copy of the text so the box fits it. */}
+              <div className="grow" data-text={s.text}>
+                <textarea
+                  aria-label={"Review " + item.name + " segment " + (i + 1)}
+                  rows={1}
+                  value={s.text}
+                  onChange={(e) =>
+                    onChange(
+                      item.segments.map((x, j) =>
+                        j === i ? { ...x, text: e.target.value } : x,
+                      ),
+                    )
+                  }
+                />
+              </div>
+            </React.Fragment>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function Importer({
+  available,
+  used,
+  onUse,
+}: {
+  available: boolean;
+  // Length of the text these attachments are added to.
+  used: number;
+  onUse: (parts: Part[]) => void;
+}) {
+  const [open, setOpen] = useState(false),
+    [items, setItems] = useState<Item[]>([]),
+    [error, setError] = useState(""),
+    [working, setWorking] = useState(""),
+    [recording, setRecording] = useState(false);
+  const recorder = useRef<MediaRecorder | null>(null),
+    modal = useRef<HTMLDialogElement>(null),
+    ids = useRef(0);
+  const locked = !!working || recording;
+  useEffect(
+    () => () => {
+      recorder.current?.stream.getTracks().forEach((t) => t.stop());
+    },
+    [],
+  );
+  function patch(id: number, change: Partial<Item>) {
+    setItems((list) =>
+      list.map((i) => (i.id === id ? { ...i, ...change } : i)),
+    );
+  }
+  async function add(files: File[]) {
+    setError("");
+    if (items.length + files.length > most)
+      return setError("Attach up to " + most + " files at a time.");
+    for (const file of files) {
+      const id = ids.current++,
+        kind = kindOf(file.name, file.type);
+      setWorking(file.name);
+      setItems((list) => [
+        ...list,
+        {
+          id,
+          file,
+          kind,
+          name: file.name,
+          segments: [],
+          cloud: false,
+          error: "",
+        },
+      ]);
+      patch(id, await read(file, kind, available));
+    }
+    setWorking("");
+  }
+  const waiting = items.filter((i) => i.cloud && !i.segments.length);
+  async function send() {
+    for (const item of waiting) {
+      setWorking(item.name);
+      patch(item.id, await transcribe(item));
+    }
+    setWorking("");
+  }
+  async function record() {
+    setError("");
+    let stream: MediaStream | undefined;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const r = new MediaRecorder(stream);
+      recorder.current = r;
+      const chunks: Blob[] = [];
+      r.ondataavailable = (e) => chunks.push(e.data);
+      const timer = setTimeout(() => {
+        if (r.state === "recording") r.stop();
+      }, 60000);
+      r.onstop = () => {
+        clearTimeout(timer);
+        r.stream.getTracks().forEach((t) => t.stop());
+        setRecording(false);
+        // Firefox has already cleared r.mimeType here, so use the audio's own type.
+        add([new File(chunks, "Voice note", { type: chunks[0]?.type })]);
+      };
+      r.start();
+      setRecording(true);
+    } catch {
+      stream?.getTracks().forEach((t) => t.stop());
+      setError(
+        "Microphone unavailable. Check permission or upload a recording.",
+      );
+    }
+  }
+  const parts = items
+    .map(({ name, kind, segments }) => ({
+      name,
+      kind,
+      segments: segments.filter((s) => s.text.trim()),
+    }))
+    .filter((p) => p.segments.length);
+  const length = (used && used + 1) + join(parts).length;
+  const unread = items.some((i) => !i.segments.length);
+  function close() {
+    modal.current?.close();
+    setItems([]);
+    setError("");
+    setOpen(false);
+  }
+  return (
+    <>
+      <button
+        className="quiet"
+        onClick={() => {
+          setOpen(true);
+          modal.current?.showModal();
+        }}
+      >
+        <Paperclip />
+        {available ? "Attach audio, image or document" : "Attach document"}
+      </button>
+      <dialog
+        ref={modal}
+        onCancel={(e) => {
+          e.preventDefault();
+          if (!locked) close();
+        }}
+        className="import"
+      >
+        {open && (
+          <>
+            <button
+              className="close"
+              aria-label="Close"
+              disabled={locked}
+              onClick={close}
+            >
+              <X />
+            </button>
+            <h2>Add attachments</h2>
+            <p>
+              {available
+                ? "Attach voice notes, screenshots and documents, up to " +
+                  most +
+                  " files of 8 MB each."
+                : "Attach up to " +
+                  most +
+                  " documents of 8 MB each. Audio and images need a Gemini key on the server."}{" "}
+              Word, text and text-layer PDF files are read in your browser.
+            </p>
+            <div className="tools">
+              <label className="pick">
+                <Paperclip />
+                Choose files
+                <input
+                  type="file"
+                  multiple
+                  disabled={locked}
+                  accept={accept(available)}
+                  onChange={(e) => {
+                    const files = [...(e.currentTarget.files ?? [])];
+                    e.currentTarget.value = "";
+                    if (files.length) add(files);
+                  }}
+                />
+              </label>
+              {available && (
+                <button
+                  disabled={!!working || items.length >= most}
+                  onClick={() =>
+                    recording ? recorder.current?.stop() : record()
+                  }
+                >
+                  {recording ? (
+                    <>
+                      <Square />
+                      Stop recording
+                    </>
+                  ) : (
+                    <>
+                      <Mic />
+                      Record up to 60s
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+            {error && <p className="warn">{error}</p>}
+            {items.map((item) => (
+              <Attachment
+                key={item.id}
+                item={item}
+                locked={locked}
+                onChange={(segments) => patch(item.id, { segments })}
+                onRemove={() =>
+                  setItems((list) => list.filter((i) => i.id !== item.id))
+                }
+              />
+            ))}
+            {working && (
+              <p className="mode" role="status">
+                <Loader2 className="spin" />
+                Reading {working}…
+              </p>
+            )}
+            {waiting.length > 0 && (
+              <>
+                <p>
+                  Transcription sends {waiting.map((i) => i.name).join(", ")} to
+                  Google Gemini. Only share material you have permission to
+                  process. Obtain consent before recording others.
+                </p>
+                <button className="primary" disabled={locked} onClick={send}>
+                  Send {waiting.length > 1 ? waiting.length + " files " : ""}to
+                  Gemini for transcription
+                </button>
+              </>
+            )}
+            {parts.length > 0 && (
+              <>
+                <p>
+                  Compare the text with each source. Select a line to correct
+                  it. Approximate locations come from the extractor. The text is
+                  added below anything already written.
+                </p>
+                <small className={length > 12000 ? "red" : ""}>
+                  {length.toLocaleString()} / 12,000 in total.
+                  {unread
+                    ? " Transcribe or remove the remaining files."
+                    : " Resolve any [unclear] markers first."}
+                </small>
+                <button
+                  className="primary"
+                  disabled={
+                    locked ||
+                    unread ||
+                    length > 12000 ||
+                    parts.some((p) => /\[unclear\]/i.test(join([p])))
+                  }
+                  onClick={() => {
+                    onUse(parts);
+                    close();
+                  }}
+                >
+                  I reviewed this text · Add it
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </dialog>
+    </>
+  );
+}
