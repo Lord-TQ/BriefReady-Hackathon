@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { transcribe, validateFile } from "../media";
+import { accept, join, kindOf, locate, typed, type Part } from "../src/origin";
+import { semantic } from "../gemini";
+import { analyse, sections } from "../src/pipeline";
+
+const voice: Part = {
+  name: "voice.m4a",
+  kind: "audio/mp4",
+  segments: [
+    { location: 0, text: "Hi 👋 it's Priya." },
+    { location: 65, text: "Our budget is ₹40,000." },
+  ],
+};
+const doc: Part = {
+  name: "brief.docx",
+  kind: kindOf("brief.docx", ""),
+  segments: [{ location: 0, text: "Add a contact form." }],
+};
+test("browser file types map to what the server accepts", () => {
+  // The types Edge reports for these files.
+  assert.equal(kindOf("memo.m4a", "audio/x-m4a"), "audio/mp4");
+  assert.equal(kindOf("clip.WEBM", "video/webm"), "audio/webm");
+  assert.equal(kindOf("PTT-1.opus", "audio/ogg"), "audio/ogg");
+  assert.match(kindOf("brief.docx", ""), /wordprocessingml/);
+  // Recordings have no extension.
+  assert.equal(kindOf("Voice note", "audio/webm;codecs=opus"), "audio/webm");
+  for (const [name, type] of [
+    ["old.doc", "application/msword"],
+    ["page.html", "text/html"],
+    ["constructor", ""],
+  ])
+    assert.equal(kindOf(name, type), "");
+});
+test("audio and images are offered only when Gemini is available", () => {
+  assert.equal(accept(false), ".txt,.md,.docx,.pdf");
+  assert.match(accept(true), /\.webp.*\.m4a/);
+});
+test("webp is accepted and another RIFF file is not mistaken for it", () => {
+  const riff = (s: string) => Buffer.from("RIFF\0\0\0\0" + s + "VP8 ");
+  assert.ok(validateFile("image/webp", riff("WEBP")));
+  assert.ok(!validateFile("image/webp", riff("WAVE")));
+  assert.ok(validateFile("audio/wav", riff("WAVE")));
+});
+test("image positions become percentages and audio stays in seconds", async () => {
+  const reply = async () => [{ location: 160, text: "Hello" }];
+  const at = async (mime: string) =>
+    (await transcribe(mime, Buffer.from("x"), reply))[0].location;
+  assert.equal(await at("image/png"), 16);
+  assert.equal(await at("audio/mp4"), 160);
+  // A photo without words is an empty transcript, not a provider failure.
+  assert.deepEqual(
+    await transcribe("image/png", Buffer.from("x"), async () => []),
+    [],
+  );
+});
+test("findings point to the attachment they came from", () => {
+  const parts = [typed("Build a website for my salon."), voice, doc];
+  const source = join(parts);
+  const { claims } = analyse(source);
+  const from = (category: string) => {
+    const claim = claims.find(
+      (c) => c.category === category && c.status === "Confirmed",
+    )!;
+    for (const e of claim.evidence)
+      assert.equal(Array.from(source).slice(e.start, e.end).join(""), e.quote);
+    return locate(parts, claim.evidence);
+  };
+  assert.equal(from("Deliverable"), "Typed message");
+  assert.equal(from("Budget"), "voice.m4a · 1:05");
+  assert.equal(from("Feature"), "brief.docx");
+  // One attachment on its own does not repeat its name.
+  assert.equal(locate([voice], [{ quote: "Hi", start: 0, end: 2 }]), "0:00");
+});
+test("attachments that disagree stay open", () => {
+  const { claims } = analyse(
+    join([typed("Build a website. My budget is ₹25,000."), voice]),
+  );
+  const budget = claims.filter((c) => c.category === "Budget");
+  assert.ok(budget.length && budget.every((c) => c.status === "Unclear"));
+  assert.doesNotMatch(
+    sections(claims).find((s) => s.title === "Budget")!.body,
+    /\d/,
+  );
+});
+// Replies with these claims, then a review that rejects nothing.
+const model = (
+  ...claims: [category: string, value: string, quote: string][]
+) => {
+  let calls = 0;
+  return async () =>
+    calls++
+      ? { reject: [], omitted: false }
+      : claims.map(([category, value, quote]) => ({
+          category,
+          value,
+          quote,
+          status: "Confirmed",
+          reason: "",
+          question: "",
+        }));
+};
+test("a budget Gemini leaves out still counts as a conflict", async () => {
+  const source =
+    "Build a website 👋.\nMy budget is $2,000.\nBudget $2,500\nLaunch 12 March 2027";
+  const { claims, questions } = await semantic(
+    source,
+    model(
+      ["Budget", "$2,500", "Budget $2,500"],
+      ["Timeline", "Launch 12 March 2027", "Launch 12 March 2027"],
+    ),
+  );
+  const budgets = claims.filter((c) => c.category === "Budget");
+  assert.deepEqual(
+    budgets.map((c) => c.status),
+    ["Unclear", "Unclear"],
+  );
+  for (const { evidence } of budgets)
+    for (const e of evidence)
+      assert.equal(Array.from(source).slice(e.start, e.end).join(""), e.quote);
+  assert.match(questions[0].question!, /Which budget/);
+  // Unrelated findings are untouched.
+  assert.equal(
+    claims.find((c) => c.category === "Timeline")!.status,
+    "Confirmed",
+  );
+});
+test("the review cannot settle a conflict by rejecting one side", async () => {
+  const source = "My budget is $2,000.\nBudget $2,500";
+  let seen: { quote: string }[] = [];
+  let calls = 0;
+  const { claims } = await semantic(source, async (_, input) => {
+    if (!calls++)
+      return [
+        {
+          category: "Budget",
+          value: "$2,500",
+          quote: "Budget $2,500",
+          status: "Confirmed",
+          reason: "",
+          question: "",
+        },
+      ];
+    seen = (input as { claims: typeof seen }).claims;
+    return {
+      reject: [seen.findIndex((c) => c.quote.includes("2,000"))],
+      omitted: false,
+    };
+  });
+  assert.equal(seen.length, 2);
+  assert.deepEqual(
+    claims.filter((c) => c.category === "Budget").map((c) => c.status),
+    ["Unclear", "Unclear"],
+  );
+});
+test("Gemini's reading stands when it accounts for both values", async () => {
+  const replaced = await semantic(
+    "Our budget was $2,000. Finance has now approved $2,500 instead.",
+    model(["Budget", "$2,500", "Finance has now approved $2,500 instead"]),
+  );
+  assert.equal(
+    replaced.claims.find((c) => c.category === "Budget")!.status,
+    "Confirmed",
+  );
+  const { claims } = await semantic(
+    "Photos arrive by 1 March 2027.\nLaunch by 12 March 2027.",
+    model(
+      [
+        "Responsibility",
+        "Photos by 1 March 2027",
+        "Photos arrive by 1 March 2027",
+      ],
+      ["Timeline", "Launch by 12 March 2027", "Launch by 12 March 2027"],
+    ),
+  );
+  assert.equal(
+    claims.find((c) => c.category === "Timeline")!.status,
+    "Confirmed",
+  );
+});
