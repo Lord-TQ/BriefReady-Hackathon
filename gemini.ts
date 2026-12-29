@@ -275,3 +275,40 @@ function withExamples(source: string, claims: Claim[]) {
     ),
   );
 }
+export async function semantic(source: string, call = requestGemini) {
+  const parse = (data: unknown) =>
+    z
+      .array(candidate)
+      .max(100)
+      .parse(data)
+      .map((c) => withContext(source, c));
+  let proposed = parse(await call(instruction, { source }, extraction));
+  let repaired = false;
+  if (proposed.some((c) => !valid(source, c))) {
+    proposed = parse(
+      await call(
+        instruction +
+          " Repair these invalid items only. Omit any unsupported item.",
+        { source, invalid: proposed.filter((c) => !valid(source, c)) },
+        extraction,
+      ),
+    ).concat(proposed.filter((c) => valid(source, c)));
+    repaired = true;
+  }
+  const candidates = proposed.filter((c) => valid(source, c));
+  const warnings: string[] = [];
+  if (candidates.length < proposed.length)
+    warnings.push(
+      "Some proposed claims failed evidence checks and were withheld.",
+    );
+  // The reviewer sees every side of a conflict. With one missing, it rejects an
+  // unrelated claim instead.
+  const restore = (claims: Claim[]) =>
+    withExamples(source, withConflicts(source, claims));
+  const claims = restore(
+    candidates.map((c) => ({
+      ...c,
+      id: "",
+      evidence: [span(source, source.indexOf(c.quote), c.quote)],
+    })),
+  );
