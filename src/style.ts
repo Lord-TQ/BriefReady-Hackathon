@@ -2,9 +2,9 @@
 // Separate word lists let "modern" become a design finding while "vintage"
 // stayed inside "vintage website", so the two were never compared.
 const vocabulary =
-  "modern|vintage|retro|classic|classy|minimalist(?:ic)?|minimal|contemporary|rustic|playful|industrial|futuristic|traditional|elegant|luxurious|luxury|bold|colou?rful|vibrant|bright|pastel|monochrome|black[- ]and[- ]white|professional|corporate|formal|casual|fun|funky|quirky|sleek|edgy|grunge|gothic|bohemian|boho|art[- ]deco|old[- ]school|old[- ]fashioned|trendy|chic|sophisticated|artistic|hand[- ]drawn|brutalist|flat|nostalgic|cozy|cosy|cute|dark|moody|fancy|whimsical|earthy|victorian|scandinavian|cyberpunk|steampunk|maximalist|y2k|serious|feminine|masculine|loud|calm|techy|high-tech|gritty|clean|simple|premium";
+  "modern|vintage|retro|classic|classy|minimalist(?:ic)?|minimal|contemporary|rustic|playful|industrial|futuristic|traditional|elegant|luxurious|luxury|bold|colou?rful|vibrant|bright|pastel|monochrome|black[- ]and[- ]white|professional|corporate|formal|casual|fun|funky|quirky|sleek|edgy|grunge|gothic|bohemian|boho|art[- ]deco|old[- ]school|old[- ]fashioned|trendy|chic|sophisticated|artistic|hand[- ]drawn|brutalist|flat|nostalgic|cozy|cosy|cute|dark|moody|fancy|whimsical|earthy|victorian|scandinavian|cyberpunk|steampunk|maximalist|y2k|serious|feminine|masculine|loud|calm|techy|high-tech|gritty|clean|simple|premium|stylish|cool|attractive|eye[- ]catching|dull|boring|plain";
 const manner =
-  "look(?:ing|s)?|colou?rs?|palettes?|styled?|styling|designs?|aesthetics?|themed?|feel(?:ing)?|vibes?|direction|approach|inspired|ish|tone|mood|touch(?:es)?|elements?|accents?|twist|flair|influences?|shades?|tones?|ideas?|concepts?|routes?";
+  "look(?:ing|s)?|colou?rs?|palettes?|styled?|styling|designs?|aesthetics?|themed?|feel(?:ing)?|vibes?|direction|approach|inspired|ish|tone|mood|touch(?:es)?|elements?|accents?|twist|flair|influences?|shades?|tones?|ideas?|concepts?|routes?|types?(?: of)?";
 const surface =
   "web ?sites?|webite|sites?|web ?pages?|pages?|landing pages?|home ?pages?|apps?|applications?|logos?|posters?|brochures?|flyers?|banners?|interface|ui|layouts?|templates?|portfolio|videos?|packaging|illustrations?|presentations?|menus?|invitations?|business cards?|leaflets?|book covers?|covers?|labels?|stickers?|t-?shirts?|thumbnails?|trailers?|animations?|infographics?|slides?|slide decks?|icons?|dashboards?|headers?|ones?|version";
 const business =
@@ -35,6 +35,9 @@ const dismissed = new RegExp(
   `^(?:[\\s-]+(?:${manner}|${surface}))?\\s+(?:is out|isn['’]?t|is not|doesn['’]?t|does not|won['’]?t|no longer|(?:is|feels?|looks?) (?:too|wrong|boring|dated|cold)|was a mistake|is gone)\\b`,
   "iu",
 );
+// "The site is boring" complains. "I want it to be boring" asks.
+export const complaint =
+  /(?:\b(?:is|are|was|were|seems?|looks|feels|sounds)|['’]s)\s+(?:(?:so|very|really|quite|a bit|kind of|pretty|just)\s+)*$/i;
 const recalled = new RegExp(
   `\\b(?:was|were|used to be|originally|earlier|previously|initially|before|said|says|asked for|told you|wanted|mentioned|agreed on)(?:\\s+(?:${filling}|we|i|you|wanted|asked))*\\s+$`,
   "iu",
@@ -65,6 +68,10 @@ const poles: [RegExp, RegExp][] = [
   [
     /^(?:professional|corporate|formal|serious|elegant|luxurious|sophisticated|premium|classy)$/,
     /^(?:playful|fun|casual|quirky|cute|funky|whimsical|grunge)$/,
+  ],
+  [
+    /^(?:dull|boring|plain)$/,
+    /^(?:stylish|cool|attractive|eye-catching|bold|colourful|vibrant|bright|loud|playful|fun|funky|quirky|edgy|trendy)$/,
   ],
 ];
 export const clashes = (a: string[], b: string[]) =>
@@ -161,6 +168,14 @@ export function directions(text: string, loose = false): Directions {
       !new RegExp(`^\\s+(?:${after})\\b`, "iu").test(rest)
     )
       return !!maybe.add(m.index!);
+    // "It would be cool to add chat" and "That's cool" describe no design.
+    if (
+      /^cool$/i.test(m[0]) &&
+      /(?:^\s*|\b(?:would be|that is|sounds)\s+(?:(?:really|very|so|pretty)\s+)?|['’]s\s+(?:(?:really|very|so|pretty)\s+)?)$/i.test(
+        before,
+      )
+    )
+      return false;
     const alone =
       /^\s*(?:$|[^\p{L}\p{N}\s-])/u.test(rest) ||
       /^\s*(?:->|=>|→)/.test(rest) ||
@@ -214,6 +229,7 @@ export function directions(text: string, loose = false): Directions {
         // "From the 70s" is an origin, not a move away from it.
         against.test(/^\d/.test(m[0]) ? before.replace(origin, " ") : before) ||
         dismissed.test(rest) ||
+        (/^(?:dull|boring|plain)$/i.test(m[0]) && complaint.test(before)) ||
         (chained && hits[i - 1].rejected),
     });
     const ahead = rest.match(

@@ -21,9 +21,11 @@ import {
   item,
   money,
   quoted,
+  resold,
   sameTerm,
   slot,
   swap,
+  wares,
 } from "./facts";
 import { clashes, directions, hollow, undecorated } from "./style";
 
@@ -171,6 +173,8 @@ function dressed(c: Claim, all: Claim[]) {
   )?.target;
 }
 const apart = (a?: string, b?: string) => !!a && !!b && a !== b;
+const listed = (words: string[], join = "and") =>
+  words.join(", ").replace(/, (?=[^,]*$)/, " " + join + " ");
 const names = (words: string[], join = "and") =>
   words
     .map((w) => "“" + w + "”")
@@ -300,7 +304,7 @@ function restyle(source: string, findings: Claim[]) {
         id,
         category: "Design" as const,
         value: l.wanted.length
-          ? l.wanted.join(l.open ? " or " : " and ")
+          ? listed(l.wanted, l.open ? "or" : "and")
           : "not " + l.rejected.join(" or "),
         status: "Unclear" as const,
         reason: l.loose ? goods : "The visual direction needs confirmation.",
@@ -513,6 +517,44 @@ export function replayFindings(
       );
     const evidence = (m: RegExpMatchArray) =>
       span(source, part.index! + m.index!, m[0]);
+    // "So I can sell my steel dolls" matters when the original sells wooden ones.
+    const sold = wares(s);
+    const lines = original.match(/[^.!?;\n]+/g) ?? [];
+    const earlier = lines.find((t) => resold(t, s));
+    const about = (c: Claim) =>
+      (c.category === "Context" ||
+        (c.category === "Scope" && c.status === "Unclear")) &&
+      wares(c.value)?.noun === sold?.noun &&
+      c.evidence.some((e) => s.includes(e.quote) || e.quote.includes(s.trim()));
+    // The original already says they sell this.
+    if (
+      sold &&
+      !earlier &&
+      !tentative.test(s) &&
+      lines.some((t) => wares(t)?.noun === sold.noun)
+    ) {
+      findings = findings.filter((c) => !about(c));
+      continue;
+    }
+    if (earlier && !tentative.test(s)) {
+      const from = s.search(/\b(?:(?:i|we)\b[^,]{0,30}?\s)?sell(?:ing)?\b/i);
+      findings = findings.filter((c) => !about(c));
+      findings.push({
+        id: "P" + part.index,
+        category: "Context",
+        value: "Selling " + sold!.phrase,
+        status: "Unclear",
+        reason: "The product differs from the original request.",
+        question:
+          "The original mentions “" +
+          wares(earlier)!.phrase +
+          "” and this message says “" +
+          sold!.phrase +
+          "”. Are you switching products, or selling both?",
+        evidence: [span(source, part.index! + from, s.slice(from, sold!.end))],
+      });
+      continue;
+    }
     if (
       !sale ||
       tentative.test(s) ||
@@ -1038,6 +1080,13 @@ export function compare(
       allow: false,
       clarification,
     });
+
+    const goods =
+      !manual &&
+      next.category === "Context" &&
+      base.find((c) => c.evidence.some((e) => resold(e.quote, next.value)));
+    if (goods && next.question)
+      return { ...hold("Changed", next.question), prior: goods };
 
     if (rivals.length) {
       const all = [next, ...rivals];
@@ -1611,9 +1660,9 @@ function redesign(
   return ask(
     "Design change",
     "Should the " +
-      wanted.join(" and ") +
+      listed(wanted) +
       " look replace the " +
-      old.join(" and ") +
+      listed(old) +
       " direction, or should we combine both styles?",
   );
 }

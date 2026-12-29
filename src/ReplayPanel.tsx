@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import type { Result, Claim } from "./types";
 import { analyse } from "./pipeline";
+import { Importer } from "./import";
+import { join, typed } from "./origin";
 import {
   compare,
   replayFindings,
@@ -167,6 +169,17 @@ export function Replay({
               placeholder="Paste the new client message here…"
               onChange={(e) => setText(e.target.value)}
             />
+            {!busy && (
+              <Importer
+                available={available}
+                used={text.length}
+                onUse={(added) =>
+                  setText(
+                    join([...(text.trim() ? [typed(text)] : []), ...added]),
+                  )
+                }
+              />
+            )}
             {available && (
               <label className="toggle">
                 <input

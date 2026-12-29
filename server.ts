@@ -16,7 +16,7 @@ app.get("/api/config", (_, res) =>
 );
 app.post(
   "/api/transcribe",
-  rateLimit({ windowMs: 60000, limit: 4 }),
+  rateLimit({ windowMs: 60000, limit: 10 }),
   express.raw({ type: () => true, limit: "8mb" }),
   async (req, res) => {
     const mime = req.get("content-type")?.split(";")[0] || "";
@@ -28,7 +28,13 @@ app.post(
     )
       return res.sendStatus(400);
     try {
-      res.json(await transcribe(mime, req.body));
+      const segments = await transcribe(mime, req.body);
+      if (!segments.length)
+        return res.status(422).json({
+          error:
+            "No words found in this file. Describe what it shows in the request instead.",
+        });
+      res.json(segments);
     } catch {
       res
         .status(502)

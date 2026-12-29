@@ -10,6 +10,8 @@ import {
 } from "./extract";
 import { excludes } from "./facts";
 export const tbc = "To be confirmed.";
+export const conflicting =
+  "Conflicting values. No explicit replacement was identified.";
 const work = (c: Claim) =>
   c.category === "Deliverable" || c.category === "Feature";
 export const tasks = (claims: Claim[]) =>
@@ -194,7 +196,7 @@ function reconcile(claims: Claim[], source: string) {
       } else
         mark(
           group,
-          "Conflicting values. No explicit replacement was identified.",
+          conflicting,
           cat === "Budget"
             ? "Which budget should we use?"
             : "Which " + key + " date should we use?",
@@ -372,7 +374,7 @@ export function analyse(
   }
   if (web && !bug && !adding && (!existing || create)) {
     if (
-      /brand|shop|clothing|product|fashion|catalog|bakery|retail/i.test(
+      /brand|shop|clothing|product|fashion|catalog|bakery|retail|\bsell(?:s|ing)?\b/i.test(
         source,
       ) &&
       !/checkout|purchase|buy online|payments?|online store|e-?commerce|sell online|showcase only|browse only/i.test(

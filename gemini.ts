@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { categories, type Candidate, type Claim } from "./src/types";
 import { injection, negative, span, tentative, vague } from "./src/extract";
-import { analyse } from "./src/pipeline";
+import { analyse, conflicting } from "./src/pipeline";
 
 const candidate = z.object({
   category: z.enum(categories),
@@ -37,8 +37,21 @@ Preserve the following distinctions:
 - For an explicit budget replacement, include only the approved current amount. Quote its approval clause without the old number. Keep revision history out of scope.
 - Use Exclusion for prohibited work. Retain the negation and release/version limits verbatim.
 - Each unquantified quality adjective (including speed, scale, security and usability) is individually Unclear. Quote the actual words. Never mark a vague quality Confirmed or omit it just because it lacks criteria.
+- Selling a product is Context, such as "Client sells wooden dolls". It is not a request for an online store, checkout or payments unless the source says so.
+- Subjective looks such as modern, cool, stylish or boring are Unclear Design, never features.
 - Undecided features each need a distinct named Unclear claim. Use concise noun phrases as values. Group a speaker's related responsibilities and quote the complete assignment including the speaker.`;
-export async function requestGemini(
+// Overload, timeouts and garbled answers often pass on a second try. A used-up
+// quota or a refused request does not.
+export async function requestGemini(...args: Parameters<typeof send>) {
+  try {
+    return await send(...args);
+  } catch (error) {
+    if (/^Provider status 4/.test((error as Error).message)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return send(...args);
+  }
+}
+async function send(
   prompt: string,
   input: unknown,
   responseSchema: unknown,
@@ -79,6 +92,20 @@ export async function requestGemini(
 // A model can return only "by 5 March 2028" and discard which delivery it belongs to.
 // Recover the literal clause without crossing another date, sentence or conjunction.
 function withContext(source: string, c: Candidate): Candidate {
+  // "1,20,000" quoted from "approved ₹1,20,000" only lost its currency sign.
+  if (c.category === "Budget")
+    c = {
+      ...c,
+      value: c.value.replace(
+        /(?<![\d.,₹$€£]|[₹$€£]\s)\d(?:[\d.,]*\d)?/g,
+        (n) =>
+          c.quote.match(
+            new RegExp(
+              "[₹$€£]\\s?" + n.replace(/\./g, "\\.") + "(?![\\d,.]*\\d)",
+            ),
+          )?.[0] ?? n,
+      ),
+    };
   if (
     c.status !== "Confirmed" ||
     !["Timeline", "Exclusion", "Feature", "Deliverable"].includes(c.category)
@@ -131,6 +158,10 @@ function withContext(source: string, c: Candidate): Candidate {
   }
   return c;
 }
+// "I want to sell my dolls" does not ask for a checkout. The quote has to.
+const store =
+  /\be-?commerce|\bonline (?:store|shop|sales?|purchas\w*|payments?|orders?|ordering)|\bcheckout|\bcart\b|\bpayments?\b/i;
+const buying = /\b(?:buy|order|purchase|pay|shop|store|sell online)\w*/i;
 function valid(source: string, c: Candidate) {
   const i = source.indexOf(c.quote);
   if (
@@ -138,6 +169,13 @@ function valid(source: string, c: Candidate) {
     i !== source.lastIndexOf(c.quote) ||
     injection.test(c.quote) ||
     injection.test(c.value)
+  )
+    return false;
+  if (
+    c.category !== "Exclusion" &&
+    store.test(c.value) &&
+    !store.test(c.quote) &&
+    !buying.test(c.quote)
   )
     return false;
   if (c.status === "Unclear") return !!c.reason.trim();
@@ -156,6 +194,30 @@ function valid(source: string, c: Candidate) {
   )
     return false;
   return true;
+}
+// A model can settle a contradiction by itself, reporting one budget or date and
+// never mentioning the other. If it left out a value the local rules found in
+// conflict, put every side back as an open question.
+function withConflicts(source: string, claims: Claim[]) {
+  const overlaps = (a: Claim, b: Claim) =>
+    a.evidence.some((x) =>
+      b.evidence.some((y) => x.start < y.end && x.end > y.start),
+    );
+  const disputed = analyse(source).claims.filter(
+    (c) => c.reason === conflicting,
+  );
+  for (const question of new Set(disputed.map((c) => c.question))) {
+    const sides = disputed.filter((c) => c.question === question);
+    if (sides.every((s) => claims.some((c) => overlaps(c, s)))) continue;
+    claims = claims
+      .filter(
+        (c) =>
+          c.category !== sides[0].category ||
+          !sides.some((s) => overlaps(c, s)),
+      )
+      .concat(sides);
+  }
+  return claims;
 }
 export async function semantic(source: string, call = requestGemini) {
   const parse = (data: unknown) =>
@@ -183,12 +245,31 @@ export async function semantic(source: string, call = requestGemini) {
     warnings.push(
       "Some proposed claims failed evidence checks and were withheld.",
     );
+  // The reviewer sees every side of a conflict. With one missing, it rejects an
+  // unrelated claim instead.
+  const claims = withConflicts(
+    source,
+    candidates.map((c) => ({
+      ...c,
+      id: "",
+      evidence: [span(source, source.indexOf(c.quote), c.quote)],
+    })),
+  );
   const review = await call(
     policy +
       "Independently read the original. Return indices (0-based) of claims to REJECT when the exact quote and surrounding context do not support the value, category or status. Check revisions, numeric consistency, approvals, existing vs requested work, conditions, speaker, uncertainty, exclusions and all client tasks. A vague word can coexist with a clear task. Unmeasured quality goals belong in Unclear. A deliverable and its deadline are separate facts. Reject fabricated or already answered questions. Set omitted true if any material work was missed.",
     {
       source,
-      claims: candidates.map(({ reason, ...c }, index) => ({ ...c, index })),
+      claims: claims.map(
+        ({ category, value, status, question, evidence }, index) => ({
+          category,
+          value,
+          quote: evidence[0].quote,
+          status,
+          question,
+          index,
+        }),
+      ),
     },
     {
       type: "OBJECT",
@@ -213,20 +294,18 @@ export async function semantic(source: string, call = requestGemini) {
     warnings.push(
       "A targeted correction was attempted before the final review.",
     );
-  const claims: Claim[] = candidates.flatMap((c, i) =>
-    reject.includes(i)
-      ? []
-      : [
-          {
-            ...c,
-            id: "",
-            evidence: [span(source, source.indexOf(c.quote), c.quote)],
-          },
-        ],
+  // Rejecting one side would settle the conflict, so restore it again.
+  const kept = withConflicts(
+    source,
+    claims.filter((_, i) => !reject.includes(i)),
   );
-  if (!claims.length)
+  if (!kept.length)
     warnings.push(
       "No claims passed both checks. Review or rephrase the request.",
     );
-  return analyse(source, { claims, warnings }, "Gemini + evidence checks");
+  return analyse(
+    source,
+    { claims: kept, warnings },
+    "Gemini + evidence checks",
+  );
 }

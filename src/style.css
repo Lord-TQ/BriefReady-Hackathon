@@ -748,16 +748,98 @@ dialog.import::backdrop {
   max-height: 28vh;
   object-fit: contain;
 }
-.import textarea {
-  margin: 8px 0 16px;
-  height: 120px;
+.attachment {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 16px;
+}
+.attachment strong {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.attachment strong svg {
+  color: var(--green);
+}
+.attachment img,
+.attachment audio {
+  margin: 12px 0;
+}
+.segments {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 10px;
+  align-items: start;
+}
+.segments .ref,
+.segments small {
+  margin-top: 5px;
+}
+.segments small {
+  padding: 4px 0;
+}
+.grow {
+  display: grid;
+}
+.grow::after,
+.import .grow textarea {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  line-height: 1.6;
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.grow::after {
+  content: attr(data-text) " ";
+  visibility: hidden;
+}
+.import .grow textarea {
+  resize: none;
+  overflow: hidden;
+}
+.import .grow textarea:hover {
+  border-color: #cddad3;
+}
+.import .grow textarea:focus {
+  border-color: #45967e;
+  outline: 3px solid #e0f2ea;
 }
 .import .tools,
 .import .primary {
   margin-top: 14px;
 }
-.import input {
-  max-width: 100%;
+.pick {
+  position: relative;
+  color: var(--green);
+  border: 1px solid var(--line);
+  padding: 11px 15px;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+.pick:has(:disabled),
+.import .tools button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+.pick input::file-selector-button {
+  cursor: inherit;
 }
 .imports {
   min-width: 0;
