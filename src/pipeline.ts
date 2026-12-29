@@ -14,6 +14,8 @@ export const conflicting =
   "Conflicting values. No explicit replacement was identified.";
 const work = (c: Claim) =>
   c.category === "Deliverable" || c.category === "Feature";
+export const tasks = (claims: Claim[]) =>
+  claims.filter((c) => work(c) && c.status === "Confirmed");
 const norm = (s: string) =>
   s
     .trim()
@@ -478,3 +480,89 @@ export function analyse(
     );
   for (const [i, c] of claims.entries()) {
     c.id = "R" + String(i + 1).padStart(2, "0");
+    if (c.status === "Confirmed") continue;
+    c.question ||= "Could you clarify “" + c.value.slice(0, 100) + "”?";
+    if (work(c) && c.status === "Unclear")
+      c.affects ||= ["Scope", "Estimate", "Timeline"];
+    c.affects ||=
+      c.category === "Timeline"
+        ? ["Schedule", "Staffing"]
+        : c.category === "Budget"
+          ? ["Estimate", "Scope"]
+          : c.category === "Design"
+            ? ["Design", "Approval"]
+            : ["Scope", "Review"];
+    c.priority =
+      c.affects.length * 10 +
+      (c.status === "Unclear" ? 6 : 0) +
+      (/conflict|excluded/i.test(c.reason) ? 50 : 0) +
+      (/asap|urgent/i.test(c.value) ? 10 : 0);
+  }
+  const questions = prioritise(claims);
+  return {
+    source,
+    claims,
+    labels,
+    questions,
+    mode,
+    warnings: [...new Set(warnings)],
+  };
+}
+export function prioritise(claims: Claim[], limit = 5) {
+  const seen = new Set<string>();
+  return claims
+    .filter((c) => c.status !== "Confirmed")
+    .sort((a, b) => (b.priority ?? 26) - (a.priority ?? 26))
+    .filter((c) => {
+      const key = ["Timeline", "Design", "Budget", "Performance"].includes(
+        c.category,
+      )
+        ? c.category
+        : norm(c.question!);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, limit);
+}
+export function sections(claims: Claim[]) {
+  const sections: Record<string, Category[]> = {
+    "Scope of work": ["Deliverable", "Feature"],
+    "Existing context": ["Context"],
+    "Constraints & exclusions": ["Constraint", "Exclusion"],
+    Budget: ["Budget"],
+    Timeline: ["Timeline"],
+    Responsibilities: ["Responsibility"],
+    "Acceptance criteria": ["Acceptance"],
+    "Design & performance": ["Design", "Performance"],
+    "Other scope": ["Scope"],
+  };
+  return Object.entries(sections)
+    .map(([title, cats]) => {
+      const list = claims.filter((c) => cats.includes(c.category));
+      const confirmed = list.filter((c) => c.status === "Confirmed");
+      return {
+        title,
+        body: confirmed.map((c) => c.value).join("\n") || tbc,
+        ids: confirmed.map((c) => c.id),
+      };
+    })
+    .filter(
+      (s) =>
+        s.ids.length || !["Existing context", "Other scope"].includes(s.title),
+    );
+}
+export function unresolved(claims: Claim[]) {
+  return [
+    ...new Set(
+      claims
+        .filter((c) => c.status !== "Confirmed")
+        .map(
+          (c) =>
+            (c.status === "Missing" ? c.value : c.category + " · " + c.value) +
+            " — " +
+            tbc,
+        ),
+    ),
+  ];
+}
