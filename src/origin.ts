@@ -69,3 +69,22 @@ export const join = (parts: Part[]) =>
     .map(flow)
     .join("\n");
 
+// Where each quote came from. Offsets are code points into join(parts).
+export function locate(parts: Part[], evidence: Span[]) {
+  let offset = 0;
+  return parts
+    .flatMap((p) =>
+      p.segments
+        .filter((s) => {
+          const start = offset;
+          offset += Array.from(s.text).length + 1;
+          return evidence.some((e) => e.start < offset && e.end > start);
+        })
+        .map((s) => {
+          const place = label(p.kind, s.location);
+          if (parts.length === 1) return place;
+          return place === "Text" ? p.name : p.name + " · " + place;
+        }),
+    )
+    .join(", ");
+}

@@ -91,6 +91,17 @@ function likened(part: string) {
 const complete =
   /\b(?:(?:proper|complete|full)\s+)?(?:end[- ]to[- ]end|full[- ]fledged|fully[- ]fledged|fully[- ]functional)(?=\s+(?:[\w-]+\s+){0,2}(?:website|site|app|application|store|shop|platform|system|solution|product)\b)/i;
 
+export function span(source: string, start: number, quote: string): Span {
+  const left = Array.from(source.slice(0, start)).length;
+  return { quote, start: left, end: left + Array.from(quote).length };
+}
+export function anchored(source: string, s: Span) {
+  return (
+    s.start >= 0 &&
+    !!s.quote.trim() &&
+    Array.from(source).slice(s.start, s.end).join("") === s.quote
+  );
+}
 export function localExtract(source: string) {
   const claims: Claim[] = [];
   const warnings: string[] = [];
