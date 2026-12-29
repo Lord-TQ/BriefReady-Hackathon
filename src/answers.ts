@@ -1,3 +1,136 @@
+import type { Claim, Result } from "./types";
+import { injection, negative, span, tentative, vague } from "./extract";
+import { calendar, money } from "./facts";
+import { prioritise } from "./pipeline";
+
+export type Ask = {
+  id: string;
+  category: string;
+  question: string;
+  affects: string[];
+};
+export type Answers = Record<string, string>;
+export const unsure = "Not sure yet";
+
+export const asks = (claims: Claim[]): Ask[] =>
+  claims.map((c) => ({
+    id: c.id,
+    category: c.category,
+    question: c.question ?? "",
+    affects: c.affects ?? [],
+  }));
+
+// The link holds only the questions. A URL fragment is never sent to a server.
+export function pack(list: Ask[]) {
+  const bytes = new TextEncoder().encode(
+    JSON.stringify(list.map((a) => [a.id, a.category, a.question, a.affects])),
+  );
+  return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+export function unpack(code: string): Ask[] | undefined {
+  try {
+    if (code.length > 12000) return;
+    const raw = atob(code.replace(/-/g, "+").replace(/_/g, "/"));
+    const data = JSON.parse(
+      new TextDecoder().decode(Uint8Array.from(raw, (c) => c.charCodeAt(0))),
+    );
+    const text = (s: unknown) => typeof s === "string" && s.length < 600;
+    if (
+      !Array.isArray(data) ||
+      !data.length ||
+      data.length > 5 ||
+      !data.every(
+        (r) =>
+          Array.isArray(r) &&
+          r.slice(0, 3).every(text) &&
+          r[2] &&
+          Array.isArray(r[3]) &&
+          r[3].length < 9 &&
+          r[3].every(text),
+      )
+    )
+      return;
+    return data.map(([id, category, question, affects]) => ({
+      id,
+      category,
+      question,
+      affects,
+    }));
+  } catch {
+    return;
+  }
+}
+
+const closed = (q: string) =>
+  /^(?:should|can|could|is|are|do|does|will)\b/i.test(q) &&
+  !/\bor\b/i.test(q) &&
+  !/^could you clarify/i.test(q);
+// Quick replies. `many` lets several be combined.
+export function choices(a: Ask): { options: string[]; many?: boolean } {
+  const q = a.question;
+  if (/able to do on the site/i.test(q))
+    return {
+      options: ["Read about us", "Contact form", "Buy online", "Book online"],
+      many: true,
+    };
+  if (/which pages/i.test(q))
+    return { options: ["Home", "About", "Services", "Contact"], many: true };
+  if (/buy online or only browse/i.test(q))
+    return { options: ["Buy online", "Browse only"] };
+  if (/^who will provide/i.test(q))
+    return { options: ["I will provide them", "You will provide them"] };
+  if (/file formats/i.test(q))
+    return { options: ["SVG", "PNG", "PDF"], many: true };
+  if (/payment provider/i.test(q))
+    return { options: ["Stripe", "Razorpay", "PayPal"] };
+  if (closed(q)) return { options: ["Yes", "No"] };
+  return { options: [] };
+}
+
+export const reply = (list: Ask[], answers: Answers) =>
+  list
+    .filter((a) => answers[a.id]?.trim())
+    .map(
+      (a) =>
+        list.indexOf(a) + 1 + ". " + a.question + "\n" + answers[a.id].trim(),
+    )
+    .join("\n\n");
+
+// Read a pasted reply: the questions with answers beneath, or numbered answers.
+export function readReply(text: string, list: Ask[]): Answers {
+  const out: Answers = {};
+  const clean = text.replace(/\r/g, "").replace(/^[ \t]*>[ \t]?/gm, "");
+  const found = list
+    .map((a) => ({ a, at: clean.indexOf(a.question) }))
+    .filter((f) => f.at >= 0)
+    .sort((x, y) => x.at - y.at);
+  const tidy = (s: string) =>
+    s.replace(/^[\s:–-]*(?:(?:answer|a|ans)\s*:\s*)?/i, "").trim();
+  if (found.length) {
+    found.forEach(({ a, at }, i) => {
+      const value = tidy(
+        clean
+          .slice(at + a.question.length, found[i + 1]?.at)
+          .replace(found[i + 1] ? /\n\s*\d{1,2}[.)]?\s*$/ : /$^/, ""),
+      );
+      if (value) out[a.id] = value;
+    });
+    return out;
+  }
+  const marks = [...clean.matchAll(/^[ \t]*(\d{1,2})[.):][ \t]*/gm)];
+  marks.forEach((m, i) => {
+    const a = list[+m[1] - 1];
+    const value = tidy(
+      clean.slice(m.index! + m[0].length, marks[i + 1]?.index),
+    );
+    if (a && value) out[a.id] ??= value;
+  });
+  return out;
+}
+
 const voice = (s: string) =>
   s
     .replace(/^(?:i|we)(?:['’]ll| will| can)\b/i, "Client will")
