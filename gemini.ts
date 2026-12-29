@@ -312,3 +312,54 @@ export async function semantic(source: string, call = requestGemini) {
       evidence: [span(source, source.indexOf(c.quote), c.quote)],
     })),
   );
+  const review = await call(
+    policy +
+      "Independently read the original. Return indices (0-based) of claims to REJECT when the exact quote and surrounding context do not support the value, category or status. Check revisions, numeric consistency, approvals, existing vs requested work, conditions, speaker, uncertainty, exclusions and all client tasks. A vague word can coexist with a clear task. Unmeasured quality goals belong in Unclear. A deliverable and its deadline are separate facts. Reject fabricated or already answered questions. Set omitted true if any material work was missed.",
+    {
+      source,
+      claims: claims.map(
+        ({ category, value, status, question, evidence }, index) => ({
+          category,
+          value,
+          quote: evidence[0].quote,
+          status,
+          question,
+          index,
+        }),
+      ),
+    },
+    {
+      type: "OBJECT",
+      properties: {
+        reject: { type: "ARRAY", items: { type: "INTEGER" } },
+        omitted: { type: "BOOLEAN" },
+      },
+      required: ["reject", "omitted"],
+    },
+  );
+  const { reject, omitted } = z
+    .object({
+      reject: z.array(z.number().int().nonnegative()),
+      omitted: z.boolean(),
+    })
+    .parse(review);
+  if (omitted || reject.length)
+    warnings.push(
+      "Review found unsupported or missing details. Compare the results with the original before sharing.",
+    );
+  if (repaired)
+    warnings.push(
+      "A targeted correction was attempted before the final review.",
+    );
+  // Rejecting one side would settle the conflict, so restore it again.
+  const kept = restore(claims.filter((_, i) => !reject.includes(i)));
+  if (!kept.length)
+    warnings.push(
+      "No claims passed both checks. Review or rephrase the request.",
+    );
+  return analyse(
+    source,
+    { claims: kept, warnings },
+    "Gemini + evidence checks",
+  );
+}
