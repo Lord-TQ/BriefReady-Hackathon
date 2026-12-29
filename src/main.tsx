@@ -1,0 +1,1105 @@
+import { Importer } from "./import";
+import { join, locate, typed, type Part } from "./origin";
+import { Replay } from "./ReplayPanel";
+import { baseline } from "./replay";
+import { AnswerPanel, ClientPage, NextQuestion } from "./AnswerForm";
+import {
+  applyAnswers,
+  asks,
+  pack,
+  readReply,
+  unpack,
+  type Answers,
+} from "./answers";
+import { GitCompareArrows } from "lucide-react";
+import React, { useState, useRef, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  ClipboardCheck,
+  ArrowRight,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  HelpCircle,
+  Plus,
+  LockKeyhole,
+  Globe2,
+  Palette,
+  Bug,
+  Layers3,
+  ChevronRight,
+  FileText,
+  ListChecks,
+  MessagesSquare,
+  ScanText,
+  Copy,
+  Download,
+  Printer,
+  RotateCcw,
+  Sparkles,
+  X,
+  Quote,
+  ShieldCheck,
+  Loader2,
+  PencilLine,
+  ClipboardPaste,
+  Info,
+  CornerDownRight,
+} from "lucide-react";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/manrope";
+import "./style.css";
+import { examples, type Result, type Claim, type Status } from "./types";
+import { analyse, prioritise, tasks, sections, unresolved } from "./pipeline";
+
+const steps = ["Request", "Analysis", "Brief"];
+const statuses: Status[] = ["Confirmed", "Unclear", "Missing"];
+const icons = [Globe2, Bug, Layers3, Palette];
+const captions = [
+  "New build · Deadline & style",
+  "Bug fix · Existing website",
+  "Features · Performance",
+  "Logo · File formats",
+];
+function Artwork() {
+  return (
+    <svg className="art" viewBox="0 0 300 145" aria-hidden="true">
+      <g
+        stroke="#1a6555"
+        strokeWidth="2"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      >
+        <path
+          d="M15 108 Q6 48 75 66T170 96T285 33"
+          fill="none"
+          strokeDasharray="3 7"
+        />
+        <g transform="rotate(-15 105 80)">
+          <rect x="59" y="21" width="93" height="110" rx="9" fill="#b8e4ca" />
+          <path d="M73 43h45M73 55h30M73 67h28" opacity=".5" />
+        </g>
+        <g transform="rotate(8 166 80)">
+          <rect x="119" y="17" width="102" height="118" rx="9" fill="#276d5c" />
+          <rect x="114" y="13" width="102" height="118" rx="9" fill="#fffefa" />
+          <path d="M130 35h49M130 45h31" strokeWidth="4" />
+          {[60, 81, 102].map((y) => (
+            <g key={y}>
+              <rect
+                x="130"
+                y={y}
+                width="11"
+                height="11"
+                rx="3"
+                fill="#c9f1d3"
+              />
+              <path d={"M133 " + (y + 5) + "l3 3 8 -9"} />
+              <path
+                d={"M152 " + (y + 6) + "h42"}
+                stroke="#8ab6a6"
+                strokeWidth="3"
+              />
+            </g>
+          ))}
+        </g>
+        <circle cx="221" cy="104" r="24" fill="#f6d591" />
+        <path d="M211 104l7 7 14 -16" strokeWidth="4" />
+        <path
+          d="M250 22q2 14 14 15-12 2-14 15-2-13-14-15 12-1 14-15ZM34 24q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10Z"
+          fill="#ffdf90"
+        />
+      </g>
+    </svg>
+  );
+}
+function App() {
+  const [demo, setDemo] = useState(false);
+  const [replayOpen, setReplayOpen] = useState(false);
+  function openReplay() {
+    setStep(3);
+    setReplayOpen(true);
+  }
+  const [version, setVersion] = useState(0);
+  const [flagged, setFlagged] = useState<string[]>([]);
+  const [skipped, setSkipped] = useState<string[]>([]),
+    [fresh, setFresh] = useState<string[]>([]),
+    [past, setPast] = useState<
+      { result: Result; flagged: string[]; edits: Record<string, string> }[]
+    >([]);
+  function restart() {
+    setSkipped([]);
+    setFresh([]);
+    setPast([]);
+  }
+  // Set while the request still matches its attachments.
+  const [origin, setOrigin] = useState<Part[]>(),
+    [previousOrigin, setPreviousOrigin] = useState<Part[]>();
+  const names = (parts: Part[]) => parts.map((p) => p.name).join(", ");
+  const [source, setSource] = useState(""),
+    [result, setResult] = useState<Result>(),
+    [step, setStep] = useState(0);
+  const [ai, setAI] = useState(false),
+    [available, setAvailable] = useState(false),
+    [busy, setBusy] = useState(false);
+  const [error, setError] = useState(""),
+    [help, setHelp] = useState(false),
+    [focus, setFocus] = useState<Claim>(),
+    [filter, setFilter] = useState<Status>();
+  const [edits, setEdits] = useState<Record<string, string>>({}),
+    [checked, setChecked] = useState<string[]>([]);
+  const [notice, setNotice] = useState(""),
+    [manual, setManual] = useState(""),
+    [tab, setTab] = useState(0);
+  const box = useRef<HTMLTextAreaElement>(null),
+    run = useRef(0),
+    timer = useRef<number>(0);
+  useEffect(() => {
+    fetch("/api/config")
+      .then((r) => r.json())
+      .then((d) => setAvailable(d.gemini))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [step]);
+  const current = result && (result.request ?? result.source) === source;
+  function change(s: string, from?: Part[]) {
+    setOrigin(from);
+    setSource(s);
+    setError("");
+    run.current++;
+    setBusy(false);
+  }
+  function reset() {
+    if (
+      (source || result) &&
+      !confirm("Start over? This clears the request, edits and checklist.")
+    )
+      return;
+    change("");
+    setPreviousOrigin(undefined);
+    setResult(undefined);
+    restart();
+    setDemo(false);
+    setStep(0);
+    setEdits({});
+    setChecked([]);
+    setAI(false);
+    setTab(0);
+  }
+  function toast(s: string) {
+    clearTimeout(timer.current);
+    setNotice(s);
+    timer.current = window.setTimeout(() => setNotice(""), 2800);
+  }
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Copied to clipboard");
+    } catch {
+      setManual(text);
+    }
+  }
+  async function submit() {
+    if (!source.trim() || source.length > 12000 || busy) return;
+    if (
+      result &&
+      (Object.keys(edits).length || checked.length || replayOpen) &&
+      !confirm(
+        "A new analysis replaces your edits, checklist and any Scope Replay decisions. Copy them first if needed.",
+      )
+    )
+      return;
+    const id = ++run.current;
+    setBusy(true);
+    setError("");
+    try {
+      let data: Result;
+      if (ai) {
+        const res = await fetch("/api/analyse", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source, consent: true }),
+        });
+        if (!res.ok)
+          throw Error(
+            (await res.json().catch(() => null))?.error ||
+              "Request limit or connection issue. Please retry.",
+          );
+        data = await res.json();
+      } else data = analyse(source);
+      if (id !== run.current) return;
+      setVersion((v) => v + 1);
+      setReplayOpen(false);
+      setDemo(false);
+      setFlagged([]);
+      restart();
+      setPreviousOrigin(origin);
+      setResult(data);
+      setFilter(undefined);
+      setFocus(undefined);
+      setChecked([]);
+      setEdits({});
+      setStep(1);
+      setTab(0);
+    } catch (e) {
+      if (id === run.current)
+        setError(e instanceof Error ? e.message : "Please retry.");
+    } finally {
+      if (id === run.current) setBusy(false);
+    }
+  }
+  function highlight() {
+    if (!result || !focus?.evidence.length) return result?.source;
+    const chars = Array.from(result.source),
+      bits: React.ReactNode[] = [];
+    let pos = 0;
+    for (const s of [...focus.evidence].sort((a, b) => a.start - b.start)) {
+      if (s.start < pos) continue;
+      bits.push(
+        chars.slice(pos, s.start).join(""),
+        <mark
+          key={s.start}
+          ref={(el) => {
+            if (el) el.scrollIntoView({ block: "nearest" });
+          }}
+        >
+          {s.quote}
+        </mark>,
+      );
+      pos = s.end;
+    }
+    return (
+      <>
+        {bits}
+        {chars.slice(pos).join("")}
+      </>
+    );
+  }
+  const claims = (result?.claims || []).map((c) =>
+    flagged.includes(c.id)
+      ? {
+          ...c,
+          status: "Unclear" as const,
+          reason: "Flagged by you for client confirmation.",
+          question: "Can you confirm “" + c.value + "”?",
+          affects: ["Review", "Scope"],
+        }
+      : c,
+  );
+  function flag(c: Claim) {
+    if (
+      (Object.keys(edits).length || replayOpen) &&
+      !confirm(
+        "Changing the analysis resets your draft edits and Scope Replay. Copy them before continuing.",
+      )
+    )
+      return;
+    setEdits({});
+    setVersion((v) => v + 1);
+    setReplayOpen(false);
+    setDemo(false);
+    setChecked(checked.filter((id) => id !== c.id));
+    setFlagged(
+      flagged.includes(c.id)
+        ? flagged.filter((id) => id !== c.id)
+        : [...flagged, c.id],
+    );
+    setFocus(undefined);
+    setFilter(undefined);
+  }
+  const rows = sections(claims),
+    pending = unresolved(claims);
+  const list = tasks(claims),
+    questions = [
+      ...(result?.questions || []),
+      ...claims.filter((c) => flagged.includes(c.id)),
+    ].slice(0, 5);
+  const brief = [
+    "# Project brief",
+    ...rows.map(
+      (s) =>
+        "## " +
+        s.title +
+        (s.title in edits ? " (user edited)" : "") +
+        "\n" +
+        (edits[s.title] ?? s.body),
+    ),
+    ...(pending.length
+      ? ["## Unresolved decisions\n" + pending.join("\n")]
+      : []),
+  ].join("\n\n");
+  const checklist = list
+    .map((c) => "- [" + (checked.includes(c.id) ? "x" : " ") + "] " + c.value)
+    .join("\n");
+  const qs = questions.map((c, i) => i + 1 + ". " + c.question).join("\n");
+  const outputs = [brief, checklist, qs];
+  function download() {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob(
+        [
+          brief +
+            "\n\n## Deliverables\n" +
+            checklist +
+            "\n\n## Questions\n" +
+            qs,
+        ],
+        { type: "text/markdown" },
+      ),
+    );
+    a.download = "BriefReady.md";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 500);
+  }
+  const asked = asks(questions);
+  const queue = prioritise(claims, claims.length).filter(
+    (c) => !skipped.includes(c.id),
+  );
+  function answer(given: Answers, list = asked) {
+    if (
+      replayOpen &&
+      !confirm(
+        "Adding answers resets Scope Replay. Copy its draft before continuing.",
+      )
+    )
+      return;
+    const next = applyAnswers(result!, claims, list, given);
+    // Keep the user's edits and add the new lines to them.
+    const kept = { ...edits };
+    const changed: string[] = [];
+    for (const s of sections(next.claims)) {
+      const old = rows.find((r) => r.title === s.title)?.body.split("\n") ?? [];
+      const lines = s.body.split("\n").filter((l) => !old.includes(l));
+      if (!lines.length) continue;
+      changed.push(s.title);
+      if (s.title in kept) kept[s.title] += "\n" + lines.join("\n");
+    }
+    setPast([...past, { result: result!, flagged, edits }]);
+    setEdits(kept);
+    setFresh(changed);
+    setResult(next);
+    setFlagged(flagged.filter((id) => !given[id]?.trim()));
+    setVersion((v) => v + 1);
+    setReplayOpen(false);
+    setDemo(false);
+    setFocus(undefined);
+  }
+  function undo() {
+    const last = past.at(-1)!;
+    setResult(last.result);
+    setFlagged(last.flagged);
+    setEdits(last.edits);
+    setPast(past.slice(0, -1));
+    setFresh([]);
+    setVersion((v) => v + 1);
+    setReplayOpen(false);
+  }
+  function inspect(c: Claim) {
+    setFilter(undefined);
+    setFocus(c);
+    setStep(1);
+  }
+  return (
+    <>
+      <header>
+        <div className="bar wrap">
+          <button className="brand" onClick={() => setStep(0)}>
+            <span>
+              <ClipboardCheck size={23} />
+            </span>
+            Brief<span className="green">Ready</span>
+          </button>
+          <nav>
+            {steps.map((s, i) => (
+              <React.Fragment key={s}>
+                {i > 0 && <i />}
+                <button
+                  className={step === i ? "active" : ""}
+                  disabled={i > 0 && !current}
+                  onClick={() => setStep(i)}
+                >
+                  <b>{i < step ? <Check size={14} /> : i + 1}</b>
+                  {s}
+                </button>
+              </React.Fragment>
+            ))}
+          </nav>
+          <button className="quiet" onClick={() => setHelp(true)}>
+            <HelpCircle />
+            How it works
+          </button>
+        </div>
+      </header>
+      <main className="wrap">
+        {result && replayOpen && (
+          <div hidden={step !== 3 || !current}>
+            <Replay
+              key={version}
+              base={claims}
+              result={result}
+              demo={demo}
+              back={() => setStep(2)}
+              edited={!!Object.keys(edits).length}
+              available={available}
+              copy={copy}
+            />
+          </div>
+        )}
+        {step !== 3 &&
+          (step === 0 ? (
+            <>
+              <div className="intro">
+                <div>
+                  <div className="eyebrow">
+                    <span />
+                    PROJECT WORKSPACE
+                  </div>
+                  <h1>Start with a client request</h1>
+                  <p>
+                    Turn a rough message into a clear brief, checklist and
+                    follow-up questions.
+                  </p>
+                </div>
+                <Artwork />
+              </div>
+              {!result && !source && (
+                <button
+                  className="demo-strip"
+                  onClick={() => {
+                    change(baseline);
+                    setResult(analyse(baseline));
+                    restart();
+                    setDemo(true);
+                    setVersion((v) => v + 1);
+                    openReplay();
+                    setAI(false);
+                  }}
+                >
+                  <GitCompareArrows />
+                  <span>
+                    <strong>What if the client changes their mind?</strong>
+                    <small>
+                      See what changes when payments go from excluded to
+                      requested.
+                    </small>
+                  </span>
+                  <b>
+                    Try Scope Replay <ArrowRight />
+                  </b>
+                </button>
+              )}
+              {current && (
+                <button className="replay-link" onClick={openReplay}>
+                  <GitCompareArrows />
+                  Scope Replay
+                </button>
+              )}
+              <div className="grid entry">
+                <section className="panel input">
+                  <div className="row">
+                    <h2>
+                      <FileText />
+                      Client request
+                    </h2>
+                    {source ? (
+                      <button
+                        className="quiet"
+                        disabled={busy}
+                        onClick={() => change("")}
+                      >
+                        Clear
+                      </button>
+                    ) : (
+                      <button
+                        className="quiet green"
+                        onClick={async () => {
+                          try {
+                            change(await navigator.clipboard.readText());
+                          } catch {
+                            box.current?.focus();
+                            toast("Paste with Ctrl+V or ⌘V");
+                          }
+                        }}
+                      >
+                        <ClipboardPaste />
+                        Paste
+                      </button>
+                    )}
+                  </div>
+                  <div className="editor">
+                    <textarea
+                      ref={box}
+                      aria-label="Client request"
+                      disabled={busy}
+                      value={source}
+                      onChange={(e) => change(e.target.value)}
+                      placeholder={
+                        "Paste a client email, chat message or project description here…"
+                      }
+                      onKeyDown={(e) => {
+                        if ((e.ctrlKey || e.metaKey) && e.key === "Enter")
+                          submit();
+                      }}
+                    />
+                    <div className="row">
+                      <div className="imports">
+                        {!busy && (
+                          <Importer
+                            available={available}
+                            used={source.length}
+                            onUse={(added) => {
+                              const parts = [
+                                ...(origin ??
+                                  (source.trim() ? [typed(source)] : [])),
+                                ...added,
+                              ];
+                              change(join(parts), parts);
+                            }}
+                          />
+                        )}{" "}
+                      </div>
+                      <small className={source.length > 12000 ? "red" : ""}>
+                        {source.length.toLocaleString()} / 12,000
+                      </small>
+                    </div>
+                  </div>
+                  {origin && (
+                    <small>
+                      Reviewed text from {names(origin)} · Further changes
+                      remove location references.
+                    </small>
+                  )}
+                  {available && (
+                    <label className="toggle">
+                      <input
+                        type="checkbox"
+                        checked={ai}
+                        disabled={busy}
+                        onChange={(e) => {
+                          setAI(e.target.checked);
+                          setError("");
+                        }}
+                      />
+                      <span>
+                        <Sparkles /> Gemini review
+                      </span>
+                      <small>
+                        {ai
+                          ? "Sends this request to Google for analysis"
+                          : "Optional AI extraction and verification"}
+                      </small>
+                    </label>
+                  )}
+                  {error && (
+                    <p role="alert" className="warn">
+                      {error}
+                    </p>
+                  )}
+                  {result && !current && (
+                    <p className="warn">
+                      Previous results are out of date.{" "}
+                      <button
+                        onClick={() =>
+                          change(
+                            result.request ?? result.source,
+                            previousOrigin,
+                          )
+                        }
+                      >
+                        Restore previous request
+                      </button>
+                    </p>
+                  )}
+                  <div className="row action">
+                    <small>
+                      <LockKeyhole />
+                      {ai
+                        ? "No server-side history"
+                        : "Local rules · Analysed in browser"}
+                    </small>
+                    <button
+                      className="primary"
+                      disabled={busy || !source.trim() || source.length > 12000}
+                      onClick={submit}
+                    >
+                      {busy ? (
+                        <>
+                          <Loader2 className="spin" />
+                          Reviewing…
+                        </>
+                      ) : (
+                        <>
+                          Analyse request
+                          <ArrowRight />
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </section>
+                <aside>
+                  <h2>Try an example</h2>
+                  <p>Choose a sample to fill the request.</p>
+                  {examples.map(([name, content], i) => {
+                    const Icon = icons[i];
+                    return (
+                      <button
+                        key={name}
+                        className={
+                          "example e" +
+                          i +
+                          (source === content ? " selected" : "")
+                        }
+                        disabled={busy}
+                        onClick={() => {
+                          change(content);
+                          box.current?.focus();
+                        }}
+                      >
+                        <span className="tile">
+                          <Icon />
+                        </span>
+                        <span>
+                          {name}
+                          <small>{captions[i]}</small>
+                        </span>
+                        <ChevronRight />
+                      </button>
+                    );
+                  })}
+                </aside>
+              </div>
+              <div className="benefits">
+                {[
+                  [
+                    ScanText,
+                    "Traceable findings",
+                    "Check each claim against the original.",
+                  ],
+                  [
+                    ListChecks,
+                    "Editable brief",
+                    "Copy the scope and deliverables.",
+                  ],
+                  [
+                    MessagesSquare,
+                    "Client questions",
+                    "Ask what matters most first.",
+                  ],
+                ].map(([Icon, t, d]: any) => (
+                  <div key={t}>
+                    <Icon />
+                    <div>
+                      <strong>{t}</strong>
+                      <small>{d}</small>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            result && (
+              <>
+                <div className="top row">
+                  <button className="quiet" onClick={() => setStep(step - 1)}>
+                    <ArrowLeft />
+                    {step === 1 ? "Edit request" : "Review analysis"}
+                  </button>
+                  <button className="quiet" onClick={reset}>
+                    <Plus />
+                    New request
+                  </button>
+                </div>
+                <div className="row heading">
+                  <div>
+                    <h1>{step === 1 ? "Scope analysis" : "Project brief"}</h1>
+                    <p>{result.labels.join("  ·  ")}</p>
+                  </div>
+                  {step === 1 ? (
+                    <button className="primary" onClick={() => setStep(2)}>
+                      Open brief
+                      <ArrowRight />
+                    </button>
+                  ) : (
+                    <div className="tools">
+                      <button onClick={download}>
+                        <Download />
+                        Markdown
+                      </button>
+                      <button onClick={() => window.print()}>
+                        <Printer />
+                        Print
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="mode">
+                  <ShieldCheck />
+                  {result.mode} ·{" "}
+                  {ai && result.mode.startsWith("Gemini")
+                    ? "Check AI interpretations before sharing."
+                    : "Review all findings before sharing."}
+                </div>
+                {result.warnings.map((w) => (
+                  <p key={w} className="warn">
+                    {w}
+                  </p>
+                ))}
+                <button className="replay-link" onClick={openReplay}>
+                  <GitCompareArrows />
+                  Scope Replay <span>Compare a client follow-up</span>
+                  <ArrowRight />
+                </button>
+                {step === 1 ? (
+                  <div className="grid review">
+                    <section className="panel original">
+                      <h2>
+                        <Quote />
+                        {previousOrigin ? "Reviewed text" : "Original request"}
+                        {result.request && " and client answers"}
+                      </h2>
+                      {previousOrigin && <small>{names(previousOrigin)}</small>}
+                      <div className="source">{highlight()}</div>
+                      <div className="hint">
+                        {focus ? (
+                          <>
+                            <strong>
+                              {focus.id} · {focus.category}
+                            </strong>
+                            <p>
+                              {focus.reason ||
+                                "Source passage highlighted above."}
+                            </p>
+                            {focus.status === "Missing" && (
+                              <small>
+                                No supporting quote. This is an open decision.
+                              </small>
+                            )}
+                            {focus.question && focus.status !== "Confirmed" && (
+                              <p>{focus.question}</p>
+                            )}
+                            {(focus.status === "Confirmed" ||
+                              flagged.includes(focus.id)) && (
+                              <button
+                                className="ref"
+                                onClick={() => flag(focus)}
+                              >
+                                {flagged.includes(focus.id)
+                                  ? "Restore original finding"
+                                  : "Flag as unclear"}
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <Info /> Select a finding to inspect its evidence.
+                          </>
+                        )}
+                      </div>
+                    </section>
+                    <section className="panel findings">
+                      <div className="filters">
+                        {statuses.map((s) => (
+                          <button
+                            className={s + (s === filter ? " selected" : "")}
+                            key={s}
+                            aria-pressed={s === filter}
+                            onClick={() => {
+                              setFilter(filter === s ? undefined : s);
+                              setFocus(undefined);
+                            }}
+                          >
+                            {s}{" "}
+                            <strong>
+                              {claims.filter((c) => c.status === s).length}
+                            </strong>
+                          </button>
+                        ))}
+                      </div>
+                      {statuses
+                        .filter((s) => !filter || filter === s)
+                        .map((s) =>
+                          claims
+                            .filter((c) => c.status === s)
+                            .map((c) => (
+                              <button
+                                className={
+                                  "claim " +
+                                  (focus?.id === c.id ? "chosen" : "")
+                                }
+                                key={c.id}
+                                onClick={() => setFocus(c)}
+                              >
+                                <small>
+                                  <b className={s}>{s}</b>
+                                  {c.category} · {c.id}{" "}
+                                  {previousOrigin &&
+                                    locate(previousOrigin, c.evidence)}
+                                </small>
+                                <strong>{c.value}</strong>
+                                {c.reason && <span>{c.reason}</span>}
+                                {c.evidence.map((e, i) => (
+                                  <q key={i}>{e.quote}</q>
+                                ))}
+                              </button>
+                            )),
+                        )}
+                      {filter && !claims.some((c) => c.status === filter) && (
+                        <p>No {filter.toLowerCase()} items.</p>
+                      )}
+                    </section>
+                  </div>
+                ) : (
+                  <div className="workspace">
+                    <section className="panel output">
+                      <div className="row">
+                        <div className="tabs">
+                          {["Brief", "Checklist", "Questions"].map((t, i) => (
+                            <button
+                              key={t}
+                              className={i === tab ? "active" : ""}
+                              onClick={() => setTab(i)}
+                            >
+                              {t}
+                              {i > 0
+                                ? " (" +
+                                  [0, list.length, questions.length][i] +
+                                  ")"
+                                : ""}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          className="primary"
+                          disabled={!outputs[tab]}
+                          onClick={() => copy(outputs[tab])}
+                        >
+                          <Copy />
+                          Copy {["brief", "checklist", "questions"][tab]}
+                        </button>
+                      </div>
+                      <div className={tab === 0 ? "" : "hidden"}>
+                        <p className="mode">
+                          <PencilLine />
+                          Edit any section. Changes are marked as yours and kept
+                          separate from confirmed work.
+                        </p>
+                        {rows.map((s) => (
+                          <div
+                            key={
+                              s.title + (fresh.includes(s.title) ? version : "")
+                            }
+                            className={
+                              "field" +
+                              (fresh.includes(s.title) ? " fresh" : "")
+                            }
+                          >
+                            <div className="row">
+                              <strong>{s.title}</strong>
+                              <div>
+                                {s.title in edits ? (
+                                  <button
+                                    className="edited"
+                                    onClick={() => {
+                                      const n = { ...edits };
+                                      delete n[s.title];
+                                      setEdits(n);
+                                    }}
+                                  >
+                                    User edited · Restore <RotateCcw />
+                                  </button>
+                                ) : (
+                                  s.ids.map((id) => (
+                                    <button
+                                      className="ref"
+                                      key={id}
+                                      onClick={() =>
+                                        inspect(
+                                          claims.find((c) => c.id === id)!,
+                                        )
+                                      }
+                                    >
+                                      {id}
+                                    </button>
+                                  ))
+                                )}
+                              </div>
+                            </div>
+                            <textarea
+                              aria-label={s.title}
+                              rows={
+                                (edits[s.title] ?? s.body).split("\n").length +
+                                1
+                              }
+                              value={edits[s.title] ?? s.body}
+                              onChange={(e) =>
+                                setEdits({
+                                  ...edits,
+                                  [s.title]: e.target.value,
+                                })
+                              }
+                            />
+                            <p className="print">{edits[s.title] ?? s.body}</p>
+                          </div>
+                        ))}
+                        {pending.length > 0 && (
+                          <>
+                            <h2>Unresolved decisions</h2>
+                            {pending.map((p) => (
+                              <p key={p}>{p}</p>
+                            ))}
+                          </>
+                        )}
+                      </div>
+                      <div className={tab === 1 ? "" : "hidden"}>
+                        <h2>Confirmed deliverables</h2>
+                        {list.map((c) => (
+                          <div className="item" key={c.id}>
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={checked.includes(c.id)}
+                                onChange={(e) =>
+                                  setChecked(
+                                    e.target.checked
+                                      ? [...checked, c.id]
+                                      : checked.filter((i) => i !== c.id),
+                                  )
+                                }
+                              />
+                              {c.value}
+                            </label>
+                            <button className="ref" onClick={() => inspect(c)}>
+                              {c.id}
+                            </button>
+                          </div>
+                        ))}
+                        {!list.length && (
+                          <p>No confirmed tasks. Clarify the scope first.</p>
+                        )}
+                      </div>
+                      <div className={tab === 2 ? "" : "hidden"}>
+                        <h2>Prioritised client questions</h2>
+                        {questions.map((c, i) => (
+                          <div key={c.id} className="question">
+                            <strong>
+                              {i + 1}. {c.question}
+                            </strong>
+                            <button className="ref" onClick={() => inspect(c)}>
+                              {c.id}
+                            </button>
+                            <small>
+                              <CornerDownRight />
+                              Affects {c.affects?.join(", ")}
+                            </small>
+                          </div>
+                        ))}
+                        {!questions.length && (
+                          <p>No open questions identified.</p>
+                        )}
+                        {questions.length > 0 && (
+                          <AnswerPanel
+                            key={version}
+                            list={asked}
+                            link={
+                              window.location.href.split("#")[0] +
+                              "#answer=" +
+                              pack(asked)
+                            }
+                            copy={copy}
+                            read={(text) => readReply(text, asked)}
+                            onApply={answer}
+                          />
+                        )}
+                      </div>
+                    </section>
+                    <NextQuestion
+                      key={past.length + "-" + (queue[0]?.id ?? "")}
+                      ask={asks(queue.slice(0, 1))[0]}
+                      note={
+                        queue[0] &&
+                        past
+                          .at(-1)
+                          ?.result.claims.some(
+                            (c) =>
+                              c.id === queue[0].id &&
+                              c.evidence.length < queue[0].evidence.length,
+                          )
+                          ? queue[0].reason
+                          : undefined
+                      }
+                      left={queue.length}
+                      skipped={skipped.length}
+                      onAnswer={(text) =>
+                        answer({ [queue[0].id]: text }, asks(queue.slice(0, 1)))
+                      }
+                      onSkip={() => setSkipped([...skipped, queue[0].id])}
+                      onRevisit={() => setSkipped([])}
+                      onUndo={past.length ? undo : undefined}
+                    />
+                  </div>
+                )}
+              </>
+            )
+          ))}
+      </main>
+      {notice && (
+        <div className="toast" role="status">
+          {notice}
+        </div>
+      )}
+      {(help || manual) && (
+        <dialog open>
+          <button
+            aria-label="Close"
+            className="close"
+            onClick={() => {
+              setManual("");
+              setHelp(false);
+            }}
+          >
+            <X />
+          </button>
+          {manual ? (
+            <>
+              <h2>Copy manually</h2>
+              <textarea
+                autoFocus
+                onFocus={(e) => e.target.select()}
+                readOnly
+                value={manual}
+              />
+            </>
+          ) : (
+            <>
+              <h2>
+                <CheckCircle2 />
+                How it works
+              </h2>
+              <p>
+                1. Paste a request or attach audio, images and documents. Local
+                analysis uses English language rules. Optional Gemini analysis
+                sends your text to Google. Remove confidential information
+                first.
+              </p>
+              <p>
+                2. Select findings to check their exact source. Missing
+                decisions have a reason instead of a quote. Reviewers can miss
+                context or make mistakes.
+              </p>
+              <p>
+                3. Edit your draft and copy each output separately. Edits stay
+                labelled. Save your work before refreshing or starting over.
+              </p>
+            </>
+          )}
+        </dialog>
+      )}
+    </>
+  );
+}
+const invite = window.location.hash.match(/^#answer=(.*)$/)?.[1];
+window.addEventListener("hashchange", () => window.location.reload());
+createRoot(document.getElementById("root")!).render(
+  invite === undefined ? <App /> : <ClientPage list={unpack(invite)} />,
+);
