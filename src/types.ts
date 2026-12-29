@@ -1,0 +1,64 @@
+export const categories = [
+  "Deliverable",
+  "Feature",
+  "Budget",
+  "Timeline",
+  "Responsibility",
+  "Constraint",
+  "Acceptance",
+  "Design",
+  "Performance",
+  "Context",
+  "Exclusion",
+  "Scope",
+] as const;
+export type Category = (typeof categories)[number];
+export type Status = "Confirmed" | "Unclear" | "Missing";
+export type Span = { quote: string; start: number; end: number };
+export type Claim = {
+  id: string;
+  category: Category;
+  value: string;
+  status: Status;
+  evidence: Span[];
+  reason: string;
+  question?: string;
+  affects?: string[];
+  priority?: number;
+};
+export type Candidate = {
+  category: Category;
+  value: string;
+  quote: string;
+  status: "Confirmed" | "Unclear";
+  reason: string;
+  question: string;
+};
+export type Result = {
+  // The request, followed by any client answers.
+  source: string;
+  // The untouched request, set once answers have been added.
+  request?: string;
+  labels: string[];
+  claims: Claim[];
+  questions: Claim[];
+  warnings: string[];
+  mode: string;
+};
+export const sample =
+  "Build a modern website for my clothing brand with a contact form. I will supply the photos. My budget is ₹25,000. Need it ASAP.";
+export const examples = [
+  ["Brand website", sample],
+  [
+    "Login issue",
+    "On Safari, clicking Sign In returns me to login instead of my dashboard. Please fix it.",
+  ],
+  [
+    "Mixed tasks",
+    "I already have a React website. Add Google login and fix the slow loading dashboard. No checkout. Budget capped at $2,000.",
+  ],
+  [
+    "Design brief",
+    "Design one square logo. Deliver SVG and PNG by 18 June 2027. Budget ₹8,000. I supply the sketch. Match the attached colours.",
+  ],
+];
