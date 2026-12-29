@@ -44,8 +44,30 @@ export const typed = (text: string): Part => ({
   kind: "text/plain",
   segments: [{ location: 0, text }],
 });
+// Transcription can split a spoken sentence between segments. Rejoin it with a
+// space so it is read whole. Separators stay one character, so offsets hold.
+const dangling =
+  /\b(?:a|an|the|to|and|or|but|of|for|with|like|my|our|is|are|in|on|at|by|from|so|because)$/i;
+const ended = /[.!?…:;]["”'’)]*$/;
+function flow({ kind, segments }: Part) {
+  const lines = segments.map((s) => s.text.trimEnd());
+  const punctuated = lines.some((l) => ended.test(l));
+  return segments
+    .map(({ text }, i) => {
+      if (!i) return text;
+      const runsOn =
+        kind.startsWith("audio") &&
+        !ended.test(lines[i - 1]) &&
+        (dangling.test(lines[i - 1]) || (punctuated && /^\p{Ll}/u.test(text)));
+      return (runsOn ? " " : "\n") + text;
+    })
+    .join("");
+}
 export const join = (parts: Part[]) =>
-  parts.flatMap((p) => p.segments.map((s) => s.text)).join("\n");
+  parts
+    .filter((p) => p.segments.length)
+    .map(flow)
+    .join("\n");
 
 // Where each quote came from. Offsets are code points into join(parts).
 export function locate(parts: Part[], evidence: Span[]) {

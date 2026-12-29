@@ -23,7 +23,7 @@ const rescheduled =
   /^(?:please )?(?:move|push|bring|shift|delay|extend|postpone|reschedule|change|set) (?:the |our |my )?(?:launch|deadline|date|delivery|release|timeline|schedule|due date)(?: date)?(?: (?:forward|back|up|out|earlier|later))?$/i;
 const residue = (s: string) =>
   !s ||
-  /^(?:(?:please|we|i) )?(?:need|want|make|deliver|launch|ship|finish|complete|send|keep|build|release)?(?: (?:it|this|that|everything))?(?:,? (?:launch|deliver|ship|finish))?(?: (?:to be )?(?:done|finished|ready|completed|live))?(?: or (?:earlier|sooner|before))?$/i.test(
+  /^(?:so )?(?:(?:please|kindly|we|i) )?(?:need|want|make|deliver|launch|ship|finish|complete|send|keep|build|release)?(?: (?:it|this|that|everything))?(?:,? (?:launch|deliver|ship|finish))?(?: (?:to be )?(?:done|finished|ready|completed|live))?(?: or (?:earlier|sooner|before))?$/i.test(
     s,
   ) ||
   /^(?:by|not|the|an?|budget|deadline|delivery|due)$/i.test(s) ||
@@ -57,6 +57,40 @@ const product =
 const feature =
   /\b(login|sign[- ]?in|form|chat|checkout|payment|gallery|authentication|search|wishlist|booking|refunds?|shopping cart|notifications?|sign[- ]?up|registration|export|dark mode|filters?|upload|analytics|sharing|reviews?|tracking|support|integration|subscriptions?)\b/i;
 
+// "Around 2500 rupees" is an estimate, not an approved amount.
+export const approximate =
+  /(?:\b(?:around|about|roughly|approx(?:imately|\.)?|estimated(?: at)?|nearly|circa)\s+|~\s*)(?=(?:(?:[₹$€£]|rs\.?|inr|usd|eur|gbp)\s*)?\d)/i;
+export const ceiling = "What is the maximum approved budget?";
+// "A website like Amazon or Myntra" names an example. It agrees no features.
+export const compared =
+  "An example does not say which features or style to build.";
+const pronoun =
+  "(?!(?:[Tt]his|[Tt]hat|[Tt]hese|[Tt]hose|[Tt]he|[Aa]n?|[Oo]urs?|[Mm]y|[Mm]ine|[Yy]ours?|[Hh]is|[Hh]ers?|[Tt]heirs?|[Ii]ts?|I|i|[Ww]e|[Yy]ou|[Tt]hey|[Hh]e|[Ss]he|[Bb]efore|[Aa]bove|[Bb]elow|[Aa]ny|[Ss]ome|[Ss]omething|[Aa]nything|[Oo]thers?|[Ii]n|[Oo]n|[Ww]hen|[Ww]ith|[Ww]hat|[Hh]ow|[Ff]or|[Tt]o)(?![\\p{L}\\d]))";
+const rest = "(?:[\\p{L}\\d.'’&+-]*[\\p{L}\\d+])?";
+const capital = pronoun + "[\\p{Lu}\\d]" + rest;
+const brand =
+  "(?:" +
+  capital +
+  "(?:\\s+" +
+  capital +
+  ")*(?:(?<=['’]s)\\s+(?:web ?site|site|app|store|shop|home ?page|design|look|style))?)";
+const lower = "(?:" + pronoun + "\\p{Ll}" + rest + ")";
+const example = new RegExp(
+  "(?<=\\b(?:[Ww]eb ?site|[Ss]ite|[Aa]pp|[Aa]pplication|[Ss]tore|[Ss]hop|[Pp]latform|[Mm]arketplace|[Pp]ortal|[Ss]omething|[Aa]nything|it|look|looks|feel|work|works)\\s+(?:just |exactly |kind of )?)(?:like|similar to|inspired by)\\s+(" +
+    `(?:${brand}|${lower})(?:(?:\\s*,\\s*(?:(?:or|and)\\s+)?|\\s*/\\s*|\\s+(?:or|and)\\s+)${brand}|\\s+(?:or|and)\\s+${lower}(?=\\s*(?:[.,;!?]|$)))*)`,
+  "u",
+);
+const connected =
+  /\b(?:connect|integrate|sync|link|host|built|on|using|via|with|to)\b[^,]*\b(?:an?|any|some)\s+(?:[\w-]+\s+)?(?:app|application|platform|store|site|portal)\s+$/i;
+function likened(part: string) {
+  const m = part.match(example);
+  if (m && !connected.test(part.slice(0, m.index)))
+    return { index: m.index!, text: m[0], names: m[1] };
+}
+// "A proper end-to-end website" promises completeness without saying of what.
+const complete =
+  /\b(?:(?:proper|complete|full)\s+)?(?:end[- ]to[- ]end|full[- ]fledged|fully[- ]fledged|fully[- ]functional)(?=\s+(?:[\w-]+\s+){0,2}(?:website|site|app|application|store|shop|platform|system|solution|product)\b)/i;
+
 export function span(source: string, start: number, quote: string): Span {
   const left = Array.from(source.slice(0, start)).length;
   return { quote, start: left, end: left + Array.from(quote).length };
@@ -73,7 +107,10 @@ export function localExtract(source: string) {
   const warnings: string[] = [];
   let role = "";
   let signed = false;
-  const clauses = source.matchAll(/(?:[^.!?;\n]|\.(?=\d))+(?:[?])?/g);
+  // A line that stops after "a" or "with" continues on the next one.
+  const clauses = source.matchAll(
+    /(?:[^.!?;\n]|\.(?=\d)|(?<=\b(?:an?|the|my|our|of|with|for|to|and|or)[^\S\n]*)\n(?=[a-z]))+(?:[?])?/g,
+  );
   for (const m of clauses) {
     const raw = m[0].trim();
     if (!raw) continue;
@@ -266,8 +303,10 @@ export function localExtract(source: string) {
         const dates = [...part.matchAll(date)].filter(
           (d) => !/^may$/i.test(d[0]) && !/load|response time/i.test(part),
         );
+        const like = likened(part);
         const words = [...part.matchAll(vague)].filter(
           (w) =>
+            w.index !== like?.index &&
             !(
               /^(?:quick|fast)$/i.test(w[0]) &&
               /^\s+(?:reply|response|question|note|update|call|chat|reminder|one|word)\b/i.test(
@@ -345,7 +384,9 @@ export function localExtract(source: string) {
               /around|roughly|about|estimated|approximately/i.test(part)
               ? "Confirm the amount, limits and approval."
               : "",
-            "What budget and currency are approved?",
+            approximate.test(part)
+              ? ceiling
+              : "What budget and currency are approved?",
           );
           rest = standalone
             ? ""
@@ -407,6 +448,35 @@ export function localExtract(source: string) {
             span(source, at + w.index! - not.length, term),
           );
           rest = rest.replace(term, "");
+        }
+        if (like) {
+          add(
+            "Scope",
+            like.text,
+            compared,
+            "Which parts of " +
+              like.names +
+              " should we follow: the look, specific features, or both?",
+            span(source, at + like.index, like.text),
+          );
+          claims.at(-1)!.affects = [
+            "Features",
+            "Design",
+            "Estimate",
+            "Timeline",
+          ];
+          rest = rest.replace(like.text, "").replace(/\s+but(?=\s+for\b)/i, "");
+        }
+        const whole = part.match(complete);
+        if (whole) {
+          add(
+            "Scope",
+            whole[0],
+            "“" + whole[0] + "” does not say what is included.",
+            "What must the finished product include to be complete?",
+            span(source, at + whole.index!, whole[0]),
+          );
+          rest = rest.replace(whole[0], "");
         }
         rest = rest.replace(
           /\s+(using|built with|built in|in(?= React| Angular| Vue| Python| WordPress| Figma| Next\.js| TypeScript))\s+(.+)$/i,
@@ -523,9 +593,27 @@ export function localExtract(source: string) {
           /^(?:we|i) only need/i.test(rest) ||
           /chahiye|must have|should have|needs? (?:a|an|the)/i.test(rest);
         for (const [i, piece] of pieces.entries()) {
-          const p = piece.trim();
+          const p = piece
+            .trim()
+            .replace(/^(?:also\s+)?(?:(an?\s+)?proper\s+)?(?=\S)/i, "$1");
+          // "…and also a website" repeats the product already requested.
+          const again = p.match(/^(?:an?|the)\s+(\p{L}+)$/iu)?.[1];
           if (
             residue(p) ||
+            (like &&
+              /^(?:please )?(?:make|build) (?:it|this)(?: look| feel| work)?$/i.test(
+                p,
+              )) ||
+            (whole &&
+              again &&
+              claims.some(
+                (c) =>
+                  c.category === "Deliverable" &&
+                  c.value
+                    .toLowerCase()
+                    .split(/\W+/)
+                    .includes(again.toLowerCase()),
+              )) ||
             chatter(p) ||
             // A verb whose object was a style: "Drop the modern look".
             (look.length && action.test(p) && !/\s/.test(p)) ||

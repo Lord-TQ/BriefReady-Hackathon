@@ -58,7 +58,7 @@ Select **Attach audio, image or document** under the request, or under a Scope R
 
 Nothing goes to Gemini until you select **Send to Gemini for transcription**, which names the files. Check the text against each source before adding it. A file that cannot be read must be retried or removed, so it is never skipped silently. In the analysis, each finding names its file and the timestamp, page or image position. Click a timestamp during review to play that part. Positions are approximate. Editing the request afterwards removes these references. The follow-up in Scope Replay does not show them.
 
-Attachments that disagree, such as two budgets, stay unclear and raise a question.
+Attachments that disagree, such as two budgets, stay unclear and raise a question. So do estimates such as “around 2500 rupees” and examples such as “a website like Amazon”, which name no agreed features.
 
 ## What runs where
 
