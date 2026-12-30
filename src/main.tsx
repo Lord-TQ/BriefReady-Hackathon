@@ -3,6 +3,7 @@ import { Diagnostics, Meeting } from "./SourceReview";
 import { Artwork } from "./Artwork";
 import { Importer } from "./import";
 import { join, locate, typed, type Part } from "./origin";
+import { saveMarkdown, ProjectExports } from "./ProjectExports";
 import { Replay } from "./ReplayPanel";
 import { baseline } from "./replay";
 import { AnswerPanel, ClientPage, NextQuestion } from "./AnswerForm";
@@ -383,22 +384,10 @@ function App({
     .join("\n");
   const outputs = [brief, checklist, qs];
   function download() {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(
-      new Blob(
-        [
-          brief +
-            "\n\n## Deliverables\n" +
-            checklist +
-            "\n\n## Questions\n" +
-            qs,
-        ],
-        { type: "text/markdown" },
-      ),
+    saveMarkdown(
+      "BriefReady",
+      brief + "\n\n## Deliverables\n" + checklist + "\n\n## Questions\n" + qs,
     );
-    a.download = "BriefReady.md";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 500);
   }
   const asked = asks(questions);
   const queue = prioritise(claims, claims.length).filter(
@@ -812,6 +801,14 @@ function App({
                       </button>
                     ) : (
                       <div className="tools">
+                        <ProjectExports
+                          result={result}
+                          claims={claims}
+                          origin={previousOrigin}
+                          brief={brief}
+                          checklist={checklist}
+                          pending={pending}
+                        />
                         <button onClick={download}>
                           <Download />
                           Markdown

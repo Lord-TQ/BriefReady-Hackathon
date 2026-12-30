@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Result, Claim } from "./types";
 import { sections, analyse } from "./pipeline";
+import { saveMarkdown } from "./ProjectExports";
 import { Importer } from "./import";
 import { join, typed } from "./origin";
 import {
@@ -550,6 +551,20 @@ export function Replay({
                       <Copy />
                       Copy {view === 1 ? "reply" : "revision"}
                     </button>
+                    {view === 2 && (
+                      <button
+                        className="quiet"
+                        disabled={!changes.length || !!plan.pending.length}
+                        onClick={() =>
+                          saveMarkdown(
+                            "BriefReady-proposed-revision",
+                            plan.draft,
+                          )
+                        }
+                      >
+                        Download revision summary
+                      </button>
+                    )}
                     {!!plan.pending.length && (
                       <small>
                         Review the remaining {plan.pending.length} before
