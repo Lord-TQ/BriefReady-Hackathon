@@ -1,5 +1,5 @@
 import type { SessionProps } from "./RoleViews";
-import { useState, type ComponentType } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { LayoutDashboard, FolderOpen, FileText, Settings2 } from "lucide-react";
 import {
   Dialog,
@@ -50,6 +50,9 @@ export function Projects({
   const [filter, choose] = useState("All");
   const [creating, create] = useState(false);
   const name = projects[active].name;
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [page, active]);
   function update(i: number, changes: Partial<Project>) {
     setProjects((list) =>
       list.map((p, j) => (j === i ? { ...p, ...changes } : p)),

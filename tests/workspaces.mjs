@@ -75,6 +75,77 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    const role = p.getByLabel("Project views");
+    const view = p.locator(".role-view:visible");
+    const fits = async () =>
+      assert.ok(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+    await role.selectOption("Client");
+    assert.match(await view.innerText(), /Edited website scope/);
+    await view.locator("summary").first().click();
+    assert.equal(
+      await view.getByLabel("Review comment").first().inputValue(),
+      "Add details",
+    );
+    await view.getByLabel("Review comment").first().fill("Shared review note");
+    await view.getByLabel("Request type").selectOption("Modification request");
+    await view.getByLabel("Message draft").fill("Add a second gallery");
+    await fits();
+    await role.selectOption("Developer");
+    assert.match(await view.innerText(), /Shared review note/);
+    assert.match(await view.innerText(), /Add a second gallery/);
+    assert.match(await view.innerText(), /Edited website scope/);
+    await view.getByLabel("Requirement category").selectOption("Budget");
+    assert.equal(
+      await view.locator(".reg-row").filter({ hasText: "Budget" }).count(),
+      2,
+    );
+    await view.getByLabel("Requirement priority").selectOption({ index: 1 });
+    await fits();
+    assert.ok(
+      (await view.getByLabel("Search requirements").boundingBox()).width > 120,
+    );
+    if (process.env.PREVIEW_DIR)
+      await p.screenshot({
+        path:
+          process.env.PREVIEW_DIR + "/BriefReady-Developer-" + width + ".png",
+      });
+    await click("Projects");
+    await click("Juniper Studio");
+    await p
+      .locator("button.primary:visible")
+      .filter({ hasText: "Analyse request" })
+      .click();
+    await p.locator(".register:visible").waitFor();
+    await role.selectOption("Developer");
+    assert.doesNotMatch(
+      await view.innerText(),
+      /Shared review note|second gallery/,
+    );
+    await view.getByText("Example approval history · Demo").click();
+    await view.getByLabel("Demo module").selectOption("Contact");
+    assert.match(await view.innerText(), /Send enquiries/);
+    assert.doesNotMatch(await view.innerText(), /Collection grid/);
+    await fits();
+    await click("Projects");
+    await click("My project");
+    await role.selectOption("Client");
+    assert.equal(
+      await view.getByLabel("Message draft").inputValue(),
+      "Add a second gallery",
+    );
+    if (process.env.PREVIEW_DIR)
+      await p.screenshot({
+        path: process.env.PREVIEW_DIR + "/BriefReady-Client-" + width + ".png",
+      });
+    await click("Edit request");
+    await p.locator("textarea:visible").first().fill("New source");
+    await role.selectOption("Developer");
+    assert.doesNotMatch(await view.innerText(), /Edited website scope/);
+    assert.match(await view.innerText(), /Analyse the current request/);
     assert.deepEqual(errors, []);
     console.log(width, "register, evidence, drafts and brief passed");
   }

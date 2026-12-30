@@ -41,7 +41,7 @@
   font-size: 14px;
   margin: 14px 0;
 }
-.role-view label > * {
+.role-view label > :is(input, select, textarea) {
   font-weight: 400;
   width: 100%;
 }
@@ -79,7 +79,7 @@
     padding-top: 22px;
   }
 }
-.role-view article + .role-view article {
+.role-view article + article {
   margin-top: 14px;
 }
 .role-view article {
