@@ -1,4 +1,4 @@
-import { Meeting } from "./SourceReview";
+import { Diagnostics, Meeting } from "./SourceReview";
 import { Artwork } from "./Artwork";
 import { Importer } from "./import";
 import { join, locate, typed, type Part } from "./origin";
@@ -101,6 +101,7 @@ function App({
   const [ai, setAI] = useState(false),
     [available, setAvailable] = useState(false),
     [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<Result["extractionDiagnostics"]>();
   const [error, setError] = useState(""),
     [help, setHelp] = useState(false),
     [focus, setFocus] = useState<Claim>(),
@@ -141,6 +142,7 @@ function App({
     setOrigin(from);
     setSource(s);
     setSourceRevision(revision);
+    setFailure(undefined);
     setError("");
     run.current++;
     setBusy(false);
@@ -188,6 +190,7 @@ function App({
       return;
     const id = ++run.current;
     setBusy(true);
+    setFailure(undefined);
     setError("");
     try {
       let data: Result;
@@ -197,11 +200,24 @@ function App({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ source, consent: true }),
         });
-        if (!res.ok)
+        if (!res.ok) {
+          const info = await res.json().catch(() => null);
+          if (id !== run.current) return;
+          if (Array.isArray(info?.extractionDiagnostics))
+            setFailure(info.extractionDiagnostics);
+          const coverage = info?.processing;
           throw Error(
-            (await res.json().catch(() => null))?.error ||
-              "Request limit or connection issue. Please retry.",
+            (info?.error ||
+              "Request limit or connection issue. Please retry.") +
+              (coverage
+                ? " Reviewed " +
+                  coverage.completed +
+                  " of " +
+                  coverage.total +
+                  " sections. Retry or split the request."
+                : ""),
           );
+        }
         data = await res.json();
       } else data = analyse(source);
       if (id !== run.current) return;
@@ -571,6 +587,7 @@ function App({
                         disabled={busy}
                         onChange={(e) => {
                           setAI(e.target.checked);
+                          setFailure(undefined);
                           setError("");
                         }}
                       />
@@ -584,6 +601,7 @@ function App({
                       </small>
                     </label>
                   )}
+                  <Diagnostics items={failure} />
                   {error && (
                     <p role="alert" className="warn">
                       {error}
@@ -752,6 +770,7 @@ function App({
                     ? "Check AI interpretations before sharing."
                     : "Review all findings before sharing."}
                 </div>
+                <Diagnostics items={result.extractionDiagnostics} />
                 {step === 1 && <Meeting result={result} />}
                 {result.inputQuality
                   ?.filter((x) => !result.warnings.includes(x.message))

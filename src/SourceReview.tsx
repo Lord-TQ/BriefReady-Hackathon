@@ -29,3 +29,51 @@ export function Meeting({ result }: { result: Result }) {
     </details>
   );
 }
+export function Diagnostics({
+  items,
+}: {
+  items: Result["extractionDiagnostics"];
+}) {
+  if (!items?.length) return null;
+  return (
+    <details className="review-detail">
+      <summary>Extraction review · {items.length} findings</summary>
+      {items.map(
+        (
+          {
+            stage,
+            segment,
+            candidate,
+            issue,
+            correction,
+            withheld,
+            needsHumanInterpretation,
+          },
+          i,
+        ) => (
+          <article key={i}>
+            <Badge>{withheld ? "Withheld" : "Review note"}</Badge> {stage}
+            {segment != null && " · Section " + segment}
+            {candidate && (
+              <>
+                <p>
+                  Proposed {candidate.category} · <bdi>{candidate.value}</bdi>
+                </p>
+                <p>
+                  Submitted evidence · <q dir="auto">{candidate.quote}</q>
+                </p>
+              </>
+            )}
+            <p>{issue.message}</p>
+            <small>
+              Correction {correction.replaceAll("-", " ")} ·{" "}
+              {needsHumanInterpretation
+                ? "Human review required"
+                : "No further interpretation requested"}
+            </small>
+          </article>
+        ),
+      )}
+    </details>
+  );
+}
