@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { development, holdout, type Expected } from "./bench/cases";
 import { matchFindings, summarize } from "./bench/score";
+import { compare, rawResult } from "./bench/compare";
 
 test("benchmark splits have distinct sources and verbatim supporting labels", () => {
   const cases = [...development, ...holdout];
@@ -55,4 +56,38 @@ test("benchmark matching counts unique labels even when an alternative overlaps"
     predicted: 1,
   });
   assert.deepEqual(summarize([]).requirements.precision, [0, 0]);
+});
+
+test("comparison shares a first pass and leaves provider failures out of paired counts", async () => {
+  const raw = [
+    {
+      category: "Deliverable",
+      value: "Website",
+      quote: "Build a website",
+      status: "Confirmed",
+    },
+  ];
+  assert.equal(
+    rawResult("Build a website. Build a website.", raw).claims[0].evidence[0]
+      .start,
+    -1,
+  );
+  const first = development.find(({ id }) => id === "d-injection")!;
+  const cases = [first, development[0], development[1]];
+  const responses = [
+    raw.map((candidate) => ({ ...candidate, reason: "", question: "" })),
+    { reject: [0], omitted: false },
+  ];
+  let calls = 0;
+  const result = await compare(cases, async () => {
+    calls++;
+    if (!responses.length) throw new Error("Provider status 429");
+    return responses.shift();
+  });
+  assert.equal(calls, 3);
+  assert.deepEqual(result.completed, { local: 3, firstPass: 1, verified: 1 });
+  assert.deepEqual(result.sameCases.ids, [first.id]);
+  assert.equal(result.rows.firstPass[0].task.predicted, 1);
+  assert.equal(result.rows.verified[0].task.predicted, 0);
+  assert.equal(result.failures.at(-1)?.stage, "not attempted");
 });
