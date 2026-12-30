@@ -1,3 +1,5 @@
+import { codebaseSchema } from "./codeContract";
+import type { Result } from "../types";
 import { architecture } from "./architecture";
 import {
   digest,
@@ -151,7 +153,7 @@ export async function inspectRepository(
     );
   const ids = (...kinds: Signal["kind"][]) =>
     observed.filter((x) => kinds.includes(x.kind)).map((x) => x.id);
-  return {
+  return codebaseSchema.parse({
     version: 2 as const,
     repository: { id, snapshot, kind: input.kind },
     inventory,
@@ -181,10 +183,22 @@ export async function inspectRepository(
     ...mapping,
     review,
     warnings,
-  };
+  });
 }
 export type RepositoryContext = Awaited<ReturnType<typeof inspectRepository>>;
 export type RepositoryFact = RepositoryContext["observed"][number];
 export function inspectCodebase(path: string, request = "") {
   return inspectRepository({ kind: "local", path }, request);
+}
+
+export async function attachCodebase(
+  result: Result,
+  input: RepositoryInput,
+  options: Omit<ScanOptions, "claims"> = {},
+) {
+  const codebaseContext = await inspectRepository(input, result.source, {
+    ...options,
+    claims: result.claims,
+  });
+  return { ...result, codebaseContext };
 }

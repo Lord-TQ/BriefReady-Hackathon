@@ -359,3 +359,23 @@ test("GitHub token goes to GitHub API only and redirects are restricted", async 
   await assert.rejects(ingest(input));
   assert.equal(seen.length, 3);
 });
+import { attachCodebase } from "../src/understand/codebase";
+import { codebaseSchema } from "../src/understand/codeContract";
+import { analyse } from "../src/pipeline";
+test("optional handoff leaves scope untouched and rejects stale hashes and references", async () => {
+  const original = analyse("Add login");
+  const { codebaseContext, ...rest } = await attachCodebase(
+    original,
+    await archive({ "app.ts": "app.post('/login',handler)" }),
+  );
+  assert.deepEqual(rest, original);
+  assert.equal(codebaseContext.request, original.source);
+  assert.equal(
+    codebaseSchema.safeParse({ ...codebaseContext, api: ["E999"] }).success,
+    false,
+  );
+  assert.equal(
+    codebaseSchema.safeParse({ ...codebaseContext, inventory: [] }).success,
+    false,
+  );
+});

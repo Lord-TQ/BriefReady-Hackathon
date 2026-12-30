@@ -74,3 +74,9 @@ Focused tests pass 13. TypeScript passed.
 src/understand/codebase.ts, src/understand/repository.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 16. TypeScript passed.
+
+## 11. Validate optional Understand context and expose local, ZIP and GitHub CLI modes
+
+scripts/inspect-source.ts, src/types.ts, src/understand/codeContract.ts, src/understand/codebase.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 17. TypeScript passed.

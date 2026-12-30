@@ -40,6 +40,7 @@ export type Candidate = {
   question: string;
 };
 export type Result = {
+  codebaseContext?: import("./understand/codeContract").CodebaseContext;
   language?: string;
   extractionDiagnostics?: ExtractionDiagnostic[];
   inputQuality?: InputQualityIssue[];
