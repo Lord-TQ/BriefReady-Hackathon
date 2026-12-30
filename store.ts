@@ -16,7 +16,7 @@ export type Summary = {
   version: number;
   // Findings still to settle. Null until a current analysis is saved.
   openCount: number | null;
-  // The scope the client approved last.
+  // The scope the client approved last, unless they took that back.
   approvedScope: number | null;
   // Records waiting for the client, and for a developer.
   pending: number;
@@ -27,7 +27,7 @@ export type Summary = {
 export type Kind =
   "scope" | "assumption" | "delivery" | "questions" | "request";
 export type Decision =
-  "approved" | "rejected" | "withdrawn" | "answered" | "handled";
+  "approved" | "rejected" | "withdrawn" | "revoked" | "answered" | "handled";
 export type Entry = {
   number: number;
   kind: Kind;
@@ -129,12 +129,38 @@ const migrations = [
     FROM records;
   DROP TABLE records;
   ALTER TABLE records_next RENAME TO records;`,
+  // A client can take back an approval.
+  `CREATE TABLE records_next (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN
+      ('scope', 'assumption', 'delivery', 'questions', 'request')),
+    title BLOB NOT NULL,
+    content BLOB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending',
+      'approved', 'rejected', 'withdrawn', 'superseded', 'answered',
+      'handled', 'revoked')),
+    reply BLOB,
+    created_by TEXT NOT NULL,
+    sent_by TEXT,
+    created_at TEXT NOT NULL,
+    decided_by TEXT,
+    decided_at TEXT,
+    PRIMARY KEY (project_id, number)
+  ) STRICT;
+  INSERT INTO records_next SELECT project_id, number, kind, title, content,
+    status, reply, created_by, sent_by, created_at, decided_by, decided_at
+    FROM records;
+  DROP TABLE records;
+  ALTER TABLE records_next RENAME TO records;`,
 ];
 const entry = `number, kind, title, status, created_by AS createdBy,
   sent_by AS sentBy, created_at AS createdAt, decided_at AS decidedAt, decided_by AS decidedBy`;
 const summary = `id, name, parent_id AS parentId, version, open_count AS openCount,
-  (SELECT max(number) FROM records WHERE project_id = projects.id
-   AND kind = 'scope' AND status = 'approved') AS approvedScope,
+  (SELECT CASE status WHEN 'approved' THEN number END FROM records
+   WHERE project_id = projects.id AND kind = 'scope'
+   AND status IN ('approved', 'revoked')
+   ORDER BY number DESC LIMIT 1) AS approvedScope,
   (SELECT count(*) FROM records WHERE project_id = projects.id
    AND status = 'pending' AND kind <> 'request') AS pending,
   (SELECT count(*) FROM records WHERE project_id = projects.id

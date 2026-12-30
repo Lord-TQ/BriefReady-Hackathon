@@ -82,6 +82,11 @@ const decision = z.discriminatedUnion("status", [
     answers: z.record(z.string().max(200), z.string().max(5000)),
   }),
   z.strictObject({ status: z.literal("handled") }),
+  // Takes an approval back. The original reply and its time stay.
+  z.strictObject({
+    status: z.literal("revoked"),
+    comment: z.string().trim().max(5000).default(""),
+  }),
 ]);
 const kinds = z.enum([
   "scope",
@@ -99,6 +104,7 @@ const review = {
   approved: byClient,
   rejected: byClient,
   withdrawn: byDeveloper,
+  revoked: { by: "client", from: "approved" } as Move,
 };
 const moves: Record<Kind, Partial<Record<Decision, Move>>> = {
   scope: review,
@@ -290,7 +296,13 @@ export function recordRoutes(router: express.Router, store: Store) {
         error: "A finding does not match its source text.",
         field: "followup.claims",
       });
-    submit({ note, ...scope(state, followup) });
+    submit({
+      note,
+      // Two different counters: saves of the project, and analyses of its text.
+      version,
+      sourceRevision: state.sourceRevision,
+      ...scope(state, followup),
+    });
   });
   router.patch("/:id/records/:number", (req, res) => {
     const parsed = decision.safeParse(req.body);
@@ -338,7 +350,16 @@ export function recordRoutes(router: express.Router, store: Store) {
       number,
       move.from,
       status,
-      status === "handled" ? undefined : JSON.stringify(reply),
+      status === "handled"
+        ? undefined
+        : JSON.stringify(
+            status === "revoked"
+              ? {
+                  ...record.reply,
+                  revoked: { ...reply, at: new Date().toISOString() },
+                }
+              : reply,
+          ),
       workspace,
     );
     if (decided) return res.json(decided);

@@ -10,6 +10,7 @@ import {
   whole,
   type ProjectState,
 } from "./projectState";
+import { readinessRoutes } from "./readiness";
 import { recordRoutes } from "./records";
 import { scanRoutes } from "./scans";
 
@@ -177,6 +178,7 @@ export function projectRoutes(
     res.sendStatus(204);
   });
   recordRoutes(router, store);
+  readinessRoutes(router, store, only);
   scanRoutes(router, store, only, run);
   router.use(((error, _req, res, _next) => {
     if (error?.status === 413)
