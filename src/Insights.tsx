@@ -9,6 +9,7 @@ export function Insights(props: Props) {
   const [tab, setTab] = useState("Codebase");
   const panels: Record<string, React.ReactNode> = {
     Codebase: <Codebase {...props} />,
+    Readiness: <Readiness />,
   };
   return (
     <main className="wrap role-view insights">
@@ -198,5 +199,98 @@ function Scan({ scan: s }: { scan: CodebaseContext }) {
         <p key={x}>{x}</p>
       ))}
     </div>
+  );
+}
+const demoWork = [
+  {
+    id: "R1",
+    kind: "Requirement",
+    title: "Collection photos",
+    module: "Gallery",
+    state: "Completed",
+    reason: "Client delivered the selected images.",
+  },
+  {
+    id: "T1",
+    kind: "Task",
+    title: "Collection grid",
+    module: "Gallery",
+    state: "In progress",
+    reason: "Layout implementation has started.",
+  },
+  {
+    id: "T2",
+    kind: "Task",
+    title: "Image captions",
+    module: "Gallery",
+    state: "Ready for development",
+    reason: "Approved copy can be added independently.",
+  },
+  {
+    id: "R2",
+    kind: "Requirement",
+    title: "Enquiry destination",
+    module: "Contact",
+    state: "Awaiting clarification",
+    reason: "The client needs to confirm the recipient.",
+  },
+  {
+    id: "T3",
+    kind: "Task",
+    title: "Send enquiries",
+    module: "Contact",
+    state: "Blocked by dependency",
+    reason: "Waiting for the destination address.",
+  },
+  {
+    id: "T4",
+    kind: "Task",
+    title: "Email template",
+    module: "Contact",
+    state: "Awaiting approval",
+    reason: "The response wording needs client approval.",
+  },
+  {
+    id: "T5",
+    kind: "Task",
+    title: "Footer links",
+    module: "Navigation",
+    state: "Verification failed",
+    reason: "The source quote does not identify the links.",
+  },
+];
+function Readiness() {
+  const [state, setState] = useState("");
+  return (
+    <Card>
+      <h2>Development readiness</h2>
+      <p>
+        Demo · Fictional status records. The project service has supplied no
+        readiness decisions.
+      </p>
+      <label>
+        Filter by status
+        <select value={state} onChange={(e) => setState(e.target.value)}>
+          <option value="">All states</option>
+          {demoWork.map((x) => (
+            <option key={x.id}>{x.state}</option>
+          ))}
+        </select>
+      </label>
+      {demoWork
+        .filter((x) => !state || x.state === state)
+        .map((x) => (
+          <article key={x.id} className="reg-row">
+            <div>
+              <small>
+                {x.id} · {x.module}
+              </small>
+              <strong>{x.title}</strong>
+              <p>{x.reason}</p>
+            </div>
+            <Badge>{x.state}</Badge>
+          </article>
+        ))}
+    </Card>
   );
 }
