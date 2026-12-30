@@ -4,6 +4,7 @@ import { z } from "zod";
 import { existsSync } from "node:fs";
 import { validateFile, transcribe } from "./media";
 import { semantic } from "./gemini";
+import { ExtractionOutputError } from "./src/understand/diagnostics";
 if (existsSync(".env")) process.loadEnvFile(".env");
 const app = express();
 app.disable("x-powered-by");
@@ -36,12 +37,10 @@ app.post(
         });
       res.json(segments);
     } catch {
-      res
-        .status(502)
-        .json({
-          error:
-            "No usable transcript. Check the format, recording and provider availability.",
-        });
+      res.status(502).json({
+        error:
+          "No usable transcript. Check the format, recording and provider availability.",
+      });
     }
   },
 );
@@ -68,14 +67,17 @@ app.post(
     try {
       res.json(await semantic(parsed.data.source));
     } catch (error) {
-      res
-        .status(502)
-        .json({
-          error:
-            error instanceof Error && error.message === "Provider status 429"
-              ? "Gemini usage limit reached. Retry later or use local rules."
-              : "Gemini could not complete verification. Retry or use local rules.",
+      if (error instanceof ExtractionOutputError)
+        return res.status(502).json({
+          error: error.message,
+          extractionDiagnostics: error.diagnostics,
         });
+      res.status(502).json({
+        error:
+          error instanceof Error && error.message === "Provider status 429"
+            ? "Gemini usage limit reached. Retry later or use local rules."
+            : "Gemini could not complete verification. Retry or use local rules.",
+      });
     }
   },
 );

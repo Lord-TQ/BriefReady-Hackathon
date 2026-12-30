@@ -71,6 +71,8 @@ Attachments that disagree, such as two budgets, stay unclear and raise a questio
 
 The app uses React, TypeScript, Vite, Express and Zod. It does not need a database, task queue or a separate Python service. Analysis is synchronous per request. All UI state is in memory. Copy work before refreshing.
 
+Gemini analysis returns an `extractionDiagnostics` array for integration. It contains the stage, candidate and submitted quote when available, issue code, exact code-point locations, correction outcome, and whether the recorded candidate was withheld or needs human interpretation. A successful correction passed the deterministic check and still goes through semantic review. An ambiguous quote can list up to eight possible locations. The API returns the same diagnostic shape with HTTP 502 when structured output is invalid. The workspace continues to show summary warnings.
+
 ## Data handling and limitations
 
 - Local rule analysis stays in the browser. For AI mode, the source and intermediate claims go through the server to Google Gemini. A cloud file transcription is a separate action. Review provider terms and obtain consent before sending client material or recording anyone. Use synthetic examples for demos.

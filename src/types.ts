@@ -1,4 +1,5 @@
 import type { understand } from "./understand/workItems";
+import type { ExtractionDiagnostic } from "./understand/diagnostics";
 export const categories = [
   "Deliverable",
   "Feature",
@@ -38,6 +39,7 @@ export type Candidate = {
 };
 export type Result = {
   language?: string;
+  extractionDiagnostics?: ExtractionDiagnostic[];
   // The request, followed by any client answers.
   source: string;
   // The untouched request, set once answers have been added.
