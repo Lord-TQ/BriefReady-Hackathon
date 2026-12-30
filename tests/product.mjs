@@ -15,7 +15,7 @@ try {
     await p.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
     await p.locator("textarea:visible").fill("Original draft");
     await click("Dashboard");
-    await p.getByText("Session only", { exact: false }).waitFor();
+    await p.getByText("Scanning saves a project snapshot on the server", { exact: false }).waitFor();
     assert.ok(
       await p.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
