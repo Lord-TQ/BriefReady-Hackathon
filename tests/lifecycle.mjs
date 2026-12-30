@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { chromium } from "playwright";
 const browser = await chromium.launch(
@@ -35,6 +36,71 @@ try {
     await fits();
     await click("Open Scope Replay");
     assert.equal(await p.getByLabel("Client follow-up").inputValue(), change);
+    await click("Compare requests");
+    await p.getByText("Compare original and proposed briefs").click();
+    await p.getByText(/Decision impact ·/).click();
+    await fits();
+    for (const item of await p.locator(".delta").all()) {
+      const action = item.getByRole("button", { name: "Propose", exact: true });
+      if (await action.count())
+        await (
+          (await action.isEnabled())
+            ? action
+            : item.getByRole("button", { name: "Ask client" })
+        ).click();
+    }
+    await click("Revision");
+    async function download(name) {
+      const [file] = await Promise.all([
+        p.waitForEvent("download"),
+        click(name),
+      ]);
+      return readFile(await file.path(), "utf8");
+    }
+    assert.match(
+      await download("Download revision summary"),
+      /awaiting client approval/,
+    );
+    await click("Back to brief");
+    await click("More exports");
+    await p
+      .getByLabel("Document", { exact: true })
+      .selectOption("Evidence references");
+    const evidence = await download("Download selection");
+    assert.match(evidence, /No online payments/);
+    assert.match(evidence, /Characters/);
+    await click("Cancel");
+    await stage("Insights");
+    await click("View demo scan");
+    await p.getByText(/API routes ·/).click();
+    assert.match(await p.locator(".scan").innerText(), /GET \/gallery/);
+    await fits();
+    await click("Readiness");
+    await p
+      .getByLabel("Filter by status")
+      .selectOption("Blocked by dependency");
+    assert.match(
+      await p.locator(".insights").innerText(),
+      /destination address/,
+    );
+    await click("Dependencies");
+    await click("Zoom in");
+    await click("Zoom out");
+    await p.getByLabel("Graph module").selectOption("Gallery");
+    await p.locator(".graph-plane button").last().click();
+    await p.getByText("Dependency list").click();
+    assert.match(await p.locator(".insights").innerText(), /Captions need/);
+    await fits();
+    await click("Timeline");
+    await p.getByText("Milestone timeline · Demo").waitFor();
+    await fits();
+    await click("Impact");
+    await click("Open impact simulator");
+    await p.locator(".draft").waitFor();
+    await stage("MID");
+    await p.getByLabel("Response draft").fill("Add a product gallery.");
+    await click("Open Scope Replay");
+    await p.getByText(/This comparison uses an earlier follow-up/).waitFor();
     await stage("POST");
     await p.getByLabel("Request type").selectOption("Bug report");
     await p.getByLabel("Change description").fill("Fix the contact form.");
@@ -52,7 +118,10 @@ try {
       (await p.locator(".cycle:visible").innerText()).includes(original),
     );
     assert.deepEqual(errors, []);
-    console.log(width, "PRE, MID, POST and linked project isolation passed");
+    console.log(
+      width,
+      "lifecycle, linked projects, Insights, impact, replay and exports passed",
+    );
   }
 } finally {
   await browser.close();

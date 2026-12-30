@@ -144,9 +144,16 @@ export function Replay({
           from source findings only.
         </p>
       )}
+      {incoming && suggested && suggested !== text && (
+        <p className="warn">
+          This comparison uses an earlier follow-up. Select Edit follow-up, then
+          Use MID draft to review the new message.
+        </p>
+      )}
       {!incoming && suggested && suggested !== text && (
         <button
           className="quiet"
+          disabled={busy}
           onClick={() => {
             if (!text || confirm("Replace this follow-up with the MID draft?"))
               setText(suggested);

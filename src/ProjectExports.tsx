@@ -75,6 +75,7 @@ export function ProjectExports({
       <label className="field">
         Document
         <select
+          aria-label="Document"
           className="jump"
           value={format}
           onChange={(e) => choose(e.target.value)}
