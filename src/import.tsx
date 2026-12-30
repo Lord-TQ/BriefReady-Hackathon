@@ -20,6 +20,7 @@ import {
   type Part,
   type Segment,
 } from "./origin";
+import { videoLimitSeconds } from "./understand/video";
 import {
   mergePdfPages,
   wordSegments,
@@ -28,6 +29,7 @@ import {
 import {
   assessFile,
   decodeTextFile,
+  fileLimit,
   requestLimit,
   unclearMarker,
 } from "./understand/inputQuality";
@@ -148,7 +150,8 @@ async function transcribe(item: Item): Promise<Partial<Item>> {
         headers: { "Content-Type": item.kind, "X-Upload-Consent": "yes" },
         body: item.file,
       },
-      100000,
+      // The server waits up to 75 seconds and may try twice.
+      160000,
     );
     if (r.ok) {
       const segments: Segment[] = await r.json();
@@ -426,7 +429,7 @@ export function Importer({
       r.ondataavailable = (e) => chunks.push(e.data);
       const timer = setTimeout(() => {
         if (r.state === "recording") r.stop();
-      }, 60000);
+      }, videoLimitSeconds * 1000);
       r.onstop = () => {
         clearTimeout(timer);
         r.stream.getTracks().forEach((t) => t.stop());
@@ -507,10 +510,10 @@ export function Importer({
               {available
                 ? "Attach voice notes, screenshots, videos and documents, up to " +
                   most +
-                  " files of 8 MB each. MP4 clips can be up to 60 seconds."
+                  ` files of ${fileLimit("")} MB each. MP4 clips can be up to ${videoLimitSeconds / 60} minutes and ${fileLimit("video/mp4")} MB.`
                 : "Attach up to " +
                   most +
-                  " documents of 8 MB each. Audio, images and video need a Gemini key on the server."}{" "}
+                  ` documents of ${fileLimit("")} MB each. Audio, images and video need a Gemini key on the server.`}{" "}
               Word, text and text-layer PDF files are read in your browser.
             </p>
             <div className="drop-note">
@@ -551,7 +554,7 @@ export function Importer({
                   ) : (
                     <>
                       <Mic />
-                      Record up to 60s
+                      Record up to {videoLimitSeconds / 60} minutes
                     </>
                   )}
                 </button>

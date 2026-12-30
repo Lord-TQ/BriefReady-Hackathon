@@ -1,7 +1,9 @@
 import { injection } from "../extract";
 
 export const requestLimit = 24_000;
-export const fileLimit = 8 * 1024 * 1024;
+// In MB. Gemini takes requests up to 20 MB, and encoding adds a third. So 12 MB
+// of video becomes 16 MB.
+export const fileLimit = (kind: string) => (kind === "video/mp4" ? 12 : 8);
 export const unclearMarker = /\[unclear\]/i;
 
 export type InputQualityIssue = {
@@ -80,11 +82,11 @@ export function assessFile(
       kind: "processing",
       message: "Choose a non-empty file.",
     };
-  if (bytes > fileLimit)
+  if (bytes > fileLimit(kind) * 1024 * 1024)
     return {
       code: "file-too-large",
       kind: "processing",
-      message: "Choose a file up to 8 MB. The current file was not read.",
+      message: `Choose a file up to ${fileLimit(kind)} MB. The current file was not read.`,
     };
   if (!kind)
     return {

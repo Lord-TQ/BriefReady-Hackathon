@@ -1,4 +1,5 @@
-export const videoLimitSeconds = 60;
+// Also the longest voice note the app records.
+export const videoLimitSeconds = 180;
 
 type Box = { content: number; end: number };
 

@@ -223,8 +223,11 @@ async function start(t: TestContext, env: Record<string, string>) {
     child.stdout.on("data", (d) => String(d).includes("listening") && ready());
     child.once("exit", () => fail(Error("Server stopped: " + log)));
   });
-  return (path: string, headers = {}) =>
-    fetch("http://127.0.0.1:" + port + path, { headers });
+  return (path: string, headers = {}, body?: Buffer<ArrayBuffer>) =>
+    fetch("http://127.0.0.1:" + port + path, {
+      headers,
+      ...(body && { method: "POST", body }),
+    });
 }
 
 test("behind an HTTPS proxy the cookie is secure and plain HTTP is refused", async (t) => {
@@ -256,4 +259,43 @@ test("without a proxy setting, forged headers are ignored and errors stay privat
   assert.ok(!/node_modules|\.ts:|\.js:/.test(broken), broken);
   for (const TRUST_PROXY of ["true", "0", "10.0.0.1"])
     await assert.rejects(start(t, { TRUST_PROXY }), /number of proxies/);
+});
+
+test("uploads need consent, have a size limit and only a few run at once", async (t) => {
+  // A provider that answers slowly, so that uploads overlap.
+  const reply = JSON.stringify({
+    candidates: [
+      {
+        finishReason: "STOP",
+        content: {
+          parts: [{ text: '[{"location":0,"text":"Hi","speaker":null}]' }],
+        },
+      },
+    ],
+  });
+  const slow = `globalThis.fetch = () => new Promise((done) => setTimeout(() => done(new Response(${JSON.stringify(reply)})), 1500));`;
+  const post = await start(t, {
+    GEMINI_API_KEY: "not-a-real-key",
+    NODE_OPTIONS: "--import data:text/javascript," + encodeURIComponent(slow),
+  });
+  const send = (body: Buffer<ArrayBuffer>, headers = {}) =>
+    post(
+      "/api/transcribe",
+      { "content-type": "audio/mpeg", "x-upload-consent": "yes", ...headers },
+      body,
+    );
+  const note = Buffer.concat([Buffer.from("ID3"), Buffer.alloc(100)]);
+  assert.equal((await send(note, { "x-upload-consent": "no" })).status, 400);
+  const large = await send(Buffer.alloc(12 * 1024 * 1024 + 1));
+  assert.equal(large.status, 413);
+  assert.match((await large.json()).error, /up to 12 MB/);
+  const together = await Promise.all(
+    Array.from({ length: 5 }, () => send(note)),
+  );
+  assert.deepEqual(
+    together.map((r) => r.status).sort(),
+    [200, 200, 200, 200, 503],
+  );
+  // The places are free again afterwards.
+  assert.equal((await send(note)).status, 200);
 });

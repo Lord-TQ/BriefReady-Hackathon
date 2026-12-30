@@ -8,11 +8,16 @@ import { projectRoutes } from "./projects";
 import { openStore } from "./store";
 import { databaseKey } from "./vault";
 import { ExtractionOutputError } from "./src/understand/diagnostics";
-import { assessInput, requestLimit } from "./src/understand/inputQuality";
+import {
+  assessInput,
+  fileLimit,
+  requestLimit,
+} from "./src/understand/inputQuality";
 import {
   InputSegmentationError,
   SegmentedAnalysisError,
 } from "./src/understand/segmentation";
+import { videoLimitSeconds } from "./src/understand/video";
 if (existsSync(".env")) process.loadEnvFile(".env");
 const app = express();
 app.disable("x-powered-by");
@@ -50,24 +55,35 @@ app.use("/api", (_, res, next) => {
 app.get("/api/config", (_, res) =>
   res.json({ gemini: !!process.env.GEMINI_API_KEY }),
 );
+// Each file is held in memory while Gemini reads it.
+let transcribing = 0;
 app.post(
   "/api/transcribe",
   rateLimit({ windowMs: 60000, limit: 10 }),
-  express.raw({ type: () => true, limit: "8mb" }),
-  async (req, res) => {
-    const mime = req.get("content-type")?.split(";")[0] || "";
+  // Refuse before reading a large body that will not be used.
+  (req, res, next) => {
     if (!process.env.GEMINI_API_KEY) return res.sendStatus(503);
     if (req.get("X-Upload-Consent") !== "yes")
       return res
         .status(400)
         .json({ error: "Consent is required before sending files to Gemini." });
+    next();
+  },
+  express.raw({ type: () => true, limit: fileLimit("video/mp4") + "mb" }),
+  async (req, res) => {
+    const mime = req.get("content-type")?.split(";")[0] || "";
     if (!Buffer.isBuffer(req.body) || !validateFile(mime, req.body))
       return res.status(400).json({
         error:
           mime === "video/mp4"
-            ? "Choose a playable MP4 with duration metadata, up to 60 seconds and 8 MB."
+            ? `Choose a playable MP4 with duration metadata, up to ${videoLimitSeconds / 60} minutes and ${fileLimit(mime)} MB.`
             : "The file could not be read. Check its format and size, then attach a valid copy.",
       });
+    if (transcribing >= 4)
+      return res.status(503).json({
+        error: "Other files are being transcribed. Try again in a minute.",
+      });
+    transcribing++;
     try {
       const segments = await transcribe(mime, req.body);
       if (!segments.length)
@@ -82,6 +98,8 @@ app.post(
         error:
           "No usable transcript. Check the format, recording and provider availability.",
       });
+    } finally {
+      transcribing--;
     }
   },
 );
@@ -144,7 +162,11 @@ app.use(
     ),
   ),
 );
-app.use("/api", ((_err, _req, res, _next) => {
+app.use("/api", ((error, _req, res, _next) => {
+  if (error?.status === 413)
+    return res.status(413).json({
+      error: `This is too large. MP4 clips can be up to ${fileLimit("video/mp4")} MB and other files up to ${fileLimit("")} MB.`,
+    });
   res.status(400).json({ error: "Invalid input." });
 }) as express.ErrorRequestHandler);
 if (process.argv.includes("--production")) app.use(express.static("dist"));
