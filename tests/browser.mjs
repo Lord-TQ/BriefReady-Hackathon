@@ -250,6 +250,12 @@ try {
   await fixture.setContent("<h1>Build a portfolio website.</h1>");
   const pdf = await fixture.pdf();
   const png = await fixture.screenshot();
+  await fixture.setContent(
+    '<p>Budget ₹40,000.</p><div style="break-before:page"><img style="width:400px" src="data:image/png;base64,' +
+      png.toString("base64") +
+      '"></div>',
+  );
+  const mixedPdf = await fixture.pdf();
   await fixture.close();
   await click(/^Attach/);
   const choose = page.getByLabel("Choose files");
@@ -266,6 +272,39 @@ try {
     await page.getByLabel("Client request").inputValue(),
     /portfolio/,
   );
+  const scanned = await browser.newPage();
+  await scanned.route("**/api/config", (route) =>
+    route.fulfill({ json: { gemini: true } }),
+  );
+  await scanned.route("**/api/transcribe", (route) => {
+    assert.equal(route.request().headers()["x-upload-consent"], "yes");
+    return route.fulfill({
+      json: [
+        { location: 1, text: "Budget ₹99,000." },
+        { location: 2, text: "Build a portfolio website." },
+      ],
+    });
+  });
+  await scanned.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
+  await scanned
+    .getByRole("button", { name: "Attach audio, image or document" })
+    .click();
+  await scanned.getByLabel("Choose files").setInputFiles({
+    name: "mixed.pdf",
+    mimeType: "application/pdf",
+    buffer: mixedPdf,
+  });
+  await scanned.getByText(/No selectable text on pages 2/).waitFor();
+  await scanned.getByRole("button", { name: /Send to Gemini/ }).click();
+  assert.equal(
+    await scanned.getByLabel("Review mixed.pdf segment 1").inputValue(),
+    "Budget ₹40,000.",
+  );
+  assert.equal(
+    await scanned.getByLabel("Review mixed.pdf segment 2").inputValue(),
+    "Build a portfolio website.",
+  );
+  await scanned.close();
   // Typed text, a Word brief, a voice note and a screenshot in one request.
   // Transcription is mocked, so this runs without a key.
   const brief = {
@@ -316,7 +355,11 @@ try {
   ]);
   const word = mixedPage.getByLabel("Review brief.docx segment 1");
   await word.waitFor();
-  assert.match(await word.inputValue(), /\nLaunch 12 March 2027$/);
+  assert.equal(await word.inputValue(), "Website brief");
+  assert.match(
+    await mixedPage.getByLabel("Review brief.docx segment 6").inputValue(),
+    /^Launch \| 12 March 2027$/,
+  );
   assert.deepEqual(sent, []);
   // A full list blocks recording, so a voice note is never thrown away.
   assert.ok(

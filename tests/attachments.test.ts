@@ -5,6 +5,7 @@ import { accept, join, kindOf, locate, typed, type Part } from "../src/origin";
 import { semantic } from "../gemini";
 import { analyse, sections } from "../src/pipeline";
 import { span } from "../src/extract";
+import { mergePdfPages } from "../src/understand/documents";
 
 const voice: Part = {
   name: "voice.m4a",
@@ -90,6 +91,35 @@ test("OCR keeps original scripts and table rows and does not invent image positi
     locate([part], [span(source, source.indexOf(quote), quote)]),
     "Location unavailable",
   );
+});
+
+test("mixed PDFs preserve local pages and require review for missing scan results", () => {
+  const pdf = {
+    pageCount: 3,
+    textPages: [{ location: 1, text: "Budget ₹40,000." }],
+  };
+  const segments = mergePdfPages(pdf, [
+    { location: 2, text: "Budget ₹30,000." },
+    { location: 1, text: "Budget ₹90,000." },
+    { location: 2, text: "Client supplies the photos." },
+  ]);
+  assert.deepEqual(segments, [
+    { location: 1, text: "Budget ₹40,000." },
+    { location: 2, text: "Budget ₹30,000.\nClient supplies the photos." },
+    { location: 3, text: "[unclear]" },
+  ]);
+  assert.throws(
+    () => mergePdfPages(pdf, [{ location: 4, text: "Budget ₹90,000." }]),
+    /outside the attached PDF/,
+  );
+  const source = join([
+    { name: "contract.pdf", kind: "application/pdf", segments },
+  ]);
+  const budgets = analyse(source).claims.filter(
+    ({ category }) => category === "Budget",
+  );
+  assert.equal(budgets.length, 2);
+  assert.ok(budgets.every(({ status }) => status === "Unclear"));
 });
 test("audio and images are offered only when Gemini is available", () => {
   assert.equal(accept(false), ".txt,.md,.docx,.pdf");

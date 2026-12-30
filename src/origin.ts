@@ -1,6 +1,6 @@
 import type { Span } from "./types";
 
-export type Segment = { location: number | null; text: string };
+export type Segment = { location: number | null; text: string; section?: string };
 // One piece of the request: the typed message or a reviewed attachment.
 export type Part = { name: string; kind: string; segments: Segment[] };
 
@@ -84,14 +84,14 @@ export function traceEvidence(parts: Part[], evidence: Span[]) {
  offset=end+1;
  const hits=valid.filter(e=>e.start<end&&e.end>start);
  if(!hits.length||start===end)return [];
- return [{partIndex,segmentIndex,name:p.name,kind:p.kind,modality,location:segment.location,
+ return [{partIndex,segmentIndex,name:p.name,kind:p.kind,modality,location:segment.location,section:segment.section,
  ranges:hits.map(e=>({start:Math.max(start,e.start)-start,end:Math.min(end,e.end)-start}))}];
  });
  });
 }
 export function locate(parts: Part[], evidence: Span[]) {
  return traceEvidence(parts,evidence).map(s=>{
- const place=label(s.kind,s.location);
+ const place=s.section ?? (s.kind===word ? "Text" : label(s.kind,s.location));
  if(parts.length===1)return place;
  return place==="Text"?s.name:s.name+" · "+place;
  }).join(", ");

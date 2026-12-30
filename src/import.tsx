@@ -18,12 +18,23 @@ import {
   type Part,
   type Segment,
 } from "./origin";
+import {
+  mergePdfPages,
+  wordSegments,
+  type PdfPages,
+} from "./understand/documents";
 
 // Leaves room for retries within the server's ten transcriptions per minute.
 const most = 4;
-type Item = Part & { id: number; file: File; cloud: boolean; error: string };
+type Item = Part & {
+  id: number;
+  file: File;
+  cloud: boolean;
+  error: string;
+  pdf?: PdfPages;
+};
 
-async function pdfText(file: File) {
+async function pdfText(file: File): Promise<PdfPages> {
   const pdf = await import("pdfjs-dist");
   const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
   pdf.GlobalWorkerOptions.workerSrc = worker.default;
@@ -42,10 +53,9 @@ async function pdfText(file: File) {
         )
         .join("")
         .trim();
-      if (!text) return [];
-      segments.push({ location: i, text });
+      if (text) segments.push({ location: i, text });
     }
-    return segments;
+    return { pageCount: doc.numPages, textPages: segments };
   } finally {
     await task.destroy();
   }
@@ -56,19 +66,7 @@ async function wordText(file: File) {
     arrayBuffer: await file.arrayBuffer(),
   });
   const { body } = new DOMParser().parseFromString(value, "text/html");
-  const blocks = "p,h1,h2,h3,h4,h5,h6,li,br";
-  for (const el of body.querySelectorAll(blocks + ",tr,td,th")) {
-    // A table row stays on one line, so "Launch" keeps its date.
-    const cell = el.closest("td,th");
-    const inline =
-      cell && (el === cell || cell.querySelectorAll(blocks).length < 2);
-    el.before(inline ? " " : "\n");
-    el.after(inline ? " " : "\n");
-  }
-  return body
-    .textContent!.replace(/[^\S\n]+/g, " ")
-    .replace(/\s*\n\s*/g, "\n")
-    .trim();
+  return wordSegments(body);
 }
 async function read(
   file: File,
@@ -91,20 +89,30 @@ async function read(
         : { error: "This file has no text." };
     }
     if (kind === word) {
-      const text = await wordText(file);
-      return text
-        ? { segments: [{ location: 0, text }] }
+      const segments = await wordText(file);
+      return segments.length
+        ? { segments }
         : { error: "No text in this document. Attach its images instead." };
     }
     if (kind === "application/pdf") {
-      const segments = await pdfText(file);
-      if (segments.length) return { segments };
+      const pdf = await pdfText(file);
+      if (pdf.textPages.length === pdf.pageCount)
+        return { segments: pdf.textPages };
+      const missing = Array.from(
+        { length: pdf.pageCount },
+        (_, index) => index + 1,
+      ).filter(
+        (page) => !pdf.textPages.some(({ location }) => page === location),
+      );
       return {
         cloud: available,
+        pdf,
         error:
-          "One or more pages lack a text layer. " +
+          "No selectable text on pages " +
+          missing.join(", ") +
+          ". " +
           (available
-            ? "Send the whole document to Gemini or choose a text PDF."
+            ? "Send the PDF to Gemini to read those pages. Selectable text will be kept."
             : "Choose a text PDF."),
       };
     }
@@ -126,12 +134,24 @@ async function transcribe(item: Item): Promise<Partial<Item>> {
       headers: { "Content-Type": item.kind, "X-Upload-Consent": "yes" },
       body: item.file,
     });
-    if (r.ok) return { segments: await r.json(), error: "" };
+    if (r.ok) {
+      const segments: Segment[] = await r.json();
+      return {
+        segments: item.pdf ? mergePdfPages(item.pdf, segments) : segments,
+        error: "",
+      };
+    }
     if (r.status === 429)
       return { error: "Transcription limit reached. Retry in a minute." };
     return { error: (await r.json().catch(() => null))?.error || failed };
-  } catch {
-    return { error: failed };
+  } catch (error) {
+    return {
+      error:
+        error instanceof Error &&
+        error.message.startsWith("Gemini returned a page")
+          ? error.message
+          : failed,
+    };
   }
 }
 
@@ -177,7 +197,9 @@ function Attachment({
       {item.error && <p className="warn">{item.error}</p>}
       <div className="segments">
         {item.segments.map((s, i) => {
-          const place = label(item.kind, s.location);
+          const place =
+            s.section ??
+            (item.kind === word ? "Text" : label(item.kind, s.location));
           const start = s.location;
           return (
             <React.Fragment key={i}>
