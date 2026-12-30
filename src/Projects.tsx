@@ -61,7 +61,8 @@ export function Projects({
     go("Requirements");
   }
   const [visited, visit] = useState([0]);
-  const inWorkspace = page === "Requirements" || page === "Client";
+  const inWorkspace =
+    page === "Requirements" || page === "Client" || page === "Developer";
   const dashboard = page === "Dashboard" || page === "Projects";
   return (
     <>

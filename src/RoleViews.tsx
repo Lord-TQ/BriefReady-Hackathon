@@ -6,7 +6,13 @@ import {
   FileText,
 } from "lucide-react";
 import { Button, Card, Empty, Badge } from "./ui";
-import { Decisions, type ReviewProps } from "./Register";
+import {
+  Findings,
+  Work,
+  Exclusions,
+  Decisions,
+  type ReviewProps,
+} from "./Register";
 import "./roles.css";
 export type SessionProps = {
   projectName: string;
@@ -39,6 +45,7 @@ export function RoleViews(props: Props) {
   const [type, setType] = useState("Feedback");
   const [messages, setMessages] = useState<Record<string, string>>({});
   const message = messages[type] ?? "";
+  if (role !== "Client" && role !== "Developer") return null;
   return (
     <main className="wrap role-view">
       <div className="role-title">
@@ -53,120 +60,277 @@ export function RoleViews(props: Props) {
           {request ? "Edit request" : "Start request"}
         </Button>
       </div>
-      <div className="role-layout">
-        <div className="role-stack">
-          <Card>
-            <h2>What you asked for</h2>
-            {request ? (
-              <p dir="auto" className="request-summary">
-                {request}
-              </p>
-            ) : (
-              <Empty>
-                Add a message or attach a recording, document or screenshot to
-                get started.
-              </Empty>
-            )}
-            <div className="reg-tools">
-              <Button onClick={() => go(0)}>
-                Request & attachments <ArrowUpRight />
-              </Button>
-              {current && (
-                <Button onClick={() => go(1)}>
-                  Review findings <ArrowUpRight />
-                </Button>
+      {role === "Developer" ? (
+        result ? (
+          <Developer {...props} result={result} messages={messages} />
+        ) : (
+          <Empty>
+            Analyse the current request to prepare a developer handoff.
+          </Empty>
+        )
+      ) : (
+        <div className="role-layout">
+          <div className="role-stack">
+            <Card>
+              <h2>What you asked for</h2>
+              {request ? (
+                <p dir="auto" className="request-summary">
+                  {request}
+                </p>
+              ) : (
+                <Empty>
+                  Add a message or attach a recording, document or screenshot to
+                  get started.
+                </Empty>
               )}
-            </div>
-          </Card>
-          {current ? (
-            <>
-              <Card>
-                <h2>
-                  <FileText />
-                  Project brief
-                </h2>
-                <div className="brief-preview">{brief}</div>
-                <Button onClick={() => go(2)}>Open editable brief</Button>
-              </Card>
-              <Card>
-                <Decisions {...props} />
-              </Card>
-            </>
-          ) : (
-            <Empty>
-              Analyse the current request to see its brief and review decisions.
-            </Empty>
-          )}
-        </div>
-        <div className="role-stack">
-          <Card>
-            <h2>Project status</h2>
+              <div className="reg-tools">
+                <Button onClick={() => go(0)}>
+                  Request & attachments <ArrowUpRight />
+                </Button>
+                {current && (
+                  <Button onClick={() => go(1)}>
+                    Review findings <ArrowUpRight />
+                  </Button>
+                )}
+              </div>
+            </Card>
             {current ? (
               <>
+                <Card>
+                  <h2>
+                    <FileText />
+                    Project brief
+                  </h2>
+                  <div className="brief-preview">{brief}</div>
+                  <Button onClick={() => go(2)}>Open editable brief</Button>
+                </Card>
+                <Card>
+                  <Decisions {...props} />
+                </Card>
+              </>
+            ) : (
+              <Empty>
+                Analyse the current request to see its brief and review
+                decisions.
+              </Empty>
+            )}
+          </div>
+          <div className="role-stack">
+            <Card>
+              <h2>Project status</h2>
+              {current ? (
+                <>
+                  <p>
+                    <Badge>
+                      {claims.filter((c) => c.status !== "Confirmed").length}{" "}
+                      open questions and findings
+                    </Badge>
+                  </p>
+                  <p>{result?.mode}</p>
+                </>
+              ) : (
+                <p>Awaiting analysis</p>
+              )}
+              {isSample ? (
+                <>
+                  <p>Demo milestone · Homepage review</p>
+                  <progress
+                    aria-label="Demo progress"
+                    value={40}
+                    max={100}
+                  />{" "}
+                  40%
+                </>
+              ) : (
                 <p>
-                  <Badge>
-                    {claims.filter((c) => c.status !== "Confirmed").length} open
-                    questions and findings
-                  </Badge>
+                  Development progress and milestone previews will appear when
+                  shared by the project service.
                 </p>
-                <p>{result?.mode}</p>
-              </>
-            ) : (
-              <p>Awaiting analysis</p>
-            )}
-            {isSample ? (
-              <>
-                <p>Demo milestone · Homepage review</p>
-                <progress aria-label="Demo progress" value={40} max={100} /> 40%
-              </>
-            ) : (
-              <p>
-                Development progress and milestone previews will appear when
-                shared by the project service.
-              </p>
-            )}
-          </Card>
-          <Card>
-            <h2>
-              <MessagesSquare />
-              Contact the team
-            </h2>
-            <label>
-              Request type
-              <select value={type} onChange={(e) => setType(e.target.value)}>
-                {[
-                  "Feedback",
-                  "Modification request",
-                  "Maintenance request",
-                ].map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Message draft
-              <textarea
-                value={message}
-                rows={5}
-                placeholder="Describe what you would like to change"
-                onChange={(e) =>
-                  setMessages({ ...messages, [type]: e.target.value })
-                }
-              />
-            </label>
-            <Button
-              disabled={!message.trim()}
-              onClick={() => copy([projectName, type, message].join("\n"))}
-            >
-              Copy message
-            </Button>
-            <p>Session only. Share the copied message with your team.</p>
-            {current && (
-              <Button onClick={props.replay}>Compare a follow-up</Button>
-            )}
-          </Card>
+              )}
+            </Card>
+            <Card>
+              <h2>
+                <MessagesSquare />
+                Contact the team
+              </h2>
+              <label>
+                Request type
+                <select value={type} onChange={(e) => setType(e.target.value)}>
+                  {[
+                    "Feedback",
+                    "Modification request",
+                    "Maintenance request",
+                  ].map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Message draft
+                <textarea
+                  value={message}
+                  rows={5}
+                  placeholder="Describe what you would like to change"
+                  onChange={(e) =>
+                    setMessages({ ...messages, [type]: e.target.value })
+                  }
+                />
+              </label>
+              <Button
+                disabled={!message.trim()}
+                onClick={() => copy([projectName, type, message].join("\n"))}
+              >
+                Copy message
+              </Button>
+              <p>Session only. Share the copied message with your team.</p>
+              {current && (
+                <Button onClick={props.replay}>Compare a follow-up</Button>
+              )}
+            </Card>
+          </div>
         </div>
-      </div>
+      )}
     </main>
+  );
+}
+function Developer(
+  props: Props & {
+    result: ReviewProps["result"];
+    messages: Record<string, string>;
+  },
+) {
+  const { claims, inspect, drafts, brief, result, go, messages } = props;
+  const [priority, setPriority] = useState("");
+  const [category, setCategory] = useState("");
+  const values = [
+    ...new Set(claims.flatMap((c) => (c.priority == null ? [] : [c.priority]))),
+  ].sort((a, b) => b - a);
+  const filtered = claims.filter(
+    (c) =>
+      (!priority || String(c.priority) === priority) &&
+      (!category || category === c.category),
+  );
+  const context = result.codebaseContext;
+  const notes = Object.entries(drafts.notes).filter(
+    ([, note]) => note.choice || note.comment,
+  );
+  const changes = Object.entries(messages).filter(([, text]) => text.trim());
+  return (
+    <div className="role-layout">
+      <div className="role-stack">
+        <Card>
+          <h2>Requirements & evidence</h2>
+          <div className="reg-tools">
+            <select
+              aria-label="Requirement category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              <option value="">All categories</option>
+              {[...new Set(claims.map((c) => c.category))].map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Requirement priority"
+              value={priority}
+              onChange={(e) => setPriority(e.target.value)}
+            >
+              <option value="">All priorities</option>
+              {values.map((v) => (
+                <option key={v} value={v}>
+                  Priority {v}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Findings claims={filtered} inspect={inspect} />
+        </Card>
+        <Card>
+          <Work {...props} />
+        </Card>
+        <Card>
+          <Exclusions claims={claims} inspect={inspect} />
+        </Card>
+        <Card>
+          <h2>Acceptance criteria</h2>
+          {claims.some((c) => c.category === "Acceptance") ? (
+            claims
+              .filter((c) => c.category === "Acceptance")
+              .map((c) => (
+                <div key={c.id}>
+                  <p>
+                    {c.value} · {c.status}
+                  </p>
+                  <Button onClick={() => inspect(c)}>Inspect {c.id}</Button>
+                </div>
+              ))
+          ) : (
+            <Empty>No criteria supplied.</Empty>
+          )}
+        </Card>
+      </div>
+      <div className="role-stack">
+        <Card>
+          <h2>Handoff status</h2>
+          <p>
+            Approved scope, module assignments, dependencies, blocked work and
+            readiness await project records.
+          </p>
+          {props.isSample ? (
+            <p>Demo milestone · Homepage review · 40%</p>
+          ) : (
+            <small>Milestones unavailable</small>
+          )}
+          <Button onClick={() => go(2)}>Open editable brief</Button>
+        </Card>
+        <Card>
+          <h2>Brief preview</h2>
+          <div className="brief-preview">{brief}</div>
+        </Card>
+        <Card>
+          <h2>Review drafts</h2>
+          {!notes.length && !changes.length && (
+            <Empty>No requests drafted in this session.</Empty>
+          )}
+          {notes.map(([subject, n]) => (
+            <article key={subject}>
+              <strong>{subject}</strong>
+              <p>
+                {n.choice} {n.comment}
+              </p>
+            </article>
+          ))}
+          {changes.map(([subject, text]) => (
+            <article key={subject}>
+              <strong>{subject}</strong>
+              <p>{text}</p>
+            </article>
+          ))}
+          <Button onClick={props.replay}>Compare a follow-up</Button>
+        </Card>
+        <Card>
+          <h2>Codebase references</h2>
+          {context && context.request === result.source ? (
+            <>
+              <p>
+                {context.repository.id} · {context.inspectedFiles} files
+                inspected
+              </p>
+              {context.candidates.map((x) => (
+                <p key={x.file}>
+                  {x.file} · {x.reason}
+                </p>
+              ))}
+              {context.warnings.map((w) => (
+                <small key={w}>{w}</small>
+              ))}
+            </>
+          ) : (
+            <Empty>No repository context attached to this analysis.</Empty>
+          )}
+        </Card>
+      </div>
+    </div>
   );
 }

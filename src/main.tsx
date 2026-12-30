@@ -1259,7 +1259,7 @@ function App({
             ))}
         </main>
       </div>
-      <div hidden={session.role !== "Client"}>
+      <div hidden={session.role !== "Client" && session.role !== "Developer"}>
         <RoleViews
           {...session}
           result={current ? result : undefined}
