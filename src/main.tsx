@@ -1,3 +1,4 @@
+import { configuration, review, ServiceError } from "./api";
 import { Skeleton, ErrorMessage } from "./ui";
 import { Diagnostics, Meeting } from "./SourceReview";
 import { Artwork } from "./Artwork";
@@ -130,12 +131,22 @@ function App({
   const box = useRef<HTMLTextAreaElement>(null),
     run = useRef(0),
     timer = useRef<number>(0);
+  const [configFailed, setConfigFailed] = useState(false);
+  const [attempt, retryConfig] = useState(0);
   useEffect(() => {
-    fetch("/api/config")
-      .then((r) => r.json())
-      .then((d) => setAvailable(d.gemini))
-      .catch(() => {});
-  }, []);
+    const controller = new AbortController();
+    configuration(controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setAvailable(value);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setConfigFailed(true);
+      });
+    return () => {
+      controller.abort();
+      reviewRequest.current?.abort();
+    };
+  }, [attempt]);
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [step]);
@@ -215,47 +226,7 @@ function App({
     try {
       let data: Result;
       if (ai) {
-        const res = await fetch("/api/analyse", {
-          method: "POST",
-          signal: AbortSignal.any([
-            controller.signal,
-            AbortSignal.timeout(260000),
-          ]),
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ source, consent: true }),
-        });
-        if (!res.ok) {
-          const info = await res.json().catch(() => null);
-          if (id !== run.current) return;
-          if (Array.isArray(info?.extractionDiagnostics))
-            setFailure(info.extractionDiagnostics);
-          const coverage = info?.processing;
-          throw Error(
-            (info?.error ||
-              "Request limit or connection issue. Please retry.") +
-              (coverage
-                ? " Reviewed " +
-                  coverage.completed +
-                  " of " +
-                  coverage.total +
-                  " sections. Retry or split the request."
-                : ""),
-          );
-        }
-        data = await res.json();
-        if (
-          !data ||
-          data.source !== source ||
-          typeof data.mode !== "string" ||
-          ![data.labels, data.questions, data.warnings, data.claims].every(
-            Array.isArray,
-          ) ||
-          data.claims.some(
-            (x) =>
-              !x || typeof x.value !== "string" || !Array.isArray(x.evidence),
-          )
-        )
-          throw Error("Incomplete analysis. Retry or use local rules.");
+        data = await review(source, ai, controller.signal);
       } else data = analyse(source);
       if (id !== run.current) return;
       drafts.clear();
@@ -274,6 +245,8 @@ function App({
       setStep(1);
       setTab(0);
     } catch (e) {
+      if (id === run.current && e instanceof ServiceError)
+        setFailure(e.diagnostics);
       if (id === run.current)
         setError(
           e instanceof Error && e.name === "TimeoutError"
@@ -626,6 +599,19 @@ function App({
                         Reviewed text from {names(origin)} · Further changes
                         remove location references.
                       </small>
+                    )}
+                    {configFailed && (
+                      <div role="alert">
+                        Local analysis available.{" "}
+                        <button
+                          onClick={() => {
+                            setConfigFailed(false);
+                            retryConfig((n) => n + 1);
+                          }}
+                        >
+                          Retry service check
+                        </button>
+                      </div>
                     )}
                     {available && (
                       <label className="toggle">

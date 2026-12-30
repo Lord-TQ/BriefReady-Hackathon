@@ -1,3 +1,4 @@
+import { request, ServiceError } from "./api";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Paperclip,
@@ -140,12 +141,15 @@ async function read(
 async function transcribe(item: Item): Promise<Partial<Item>> {
   const failed = "Could not transcribe. Check the file and connection.";
   try {
-    const r = await fetch("/api/transcribe", {
-      method: "POST",
-      headers: { "Content-Type": item.kind, "X-Upload-Consent": "yes" },
-      body: item.file,
-      signal: AbortSignal.timeout(100000),
-    });
+    const r = await request(
+      "transcribe",
+      {
+        method: "POST",
+        headers: { "Content-Type": item.kind, "X-Upload-Consent": "yes" },
+        body: item.file,
+      },
+      100000,
+    );
     if (r.ok) {
       const segments: Segment[] = await r.json();
       if (
@@ -176,8 +180,9 @@ async function transcribe(item: Item): Promise<Partial<Item>> {
   } catch (error) {
     return {
       error:
-        error instanceof Error &&
-        error.message.startsWith("Gemini returned a page")
+        error instanceof ServiceError ||
+        (error instanceof Error &&
+          error.message.startsWith("Gemini returned a page"))
           ? error.message
           : failed,
     };
@@ -404,6 +409,12 @@ export function Importer({
     setWorking("");
   }
   async function record() {
+    if (
+      !window.confirm(
+        "Does everyone agree to being recorded? The recording stays in this tab unless you choose to send it to Google for transcription.",
+      )
+    )
+      return;
     setError("");
     let stream: MediaStream | undefined;
     try {
