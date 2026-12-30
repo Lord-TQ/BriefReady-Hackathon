@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Search, ListFilter } from "lucide-react";
 import type { Claim, Result } from "./types";
 import { Badge, Button, Empty } from "./ui";
-import { conflicting } from "./pipeline";
+import { sections, conflicting } from "./pipeline";
 import "./register.css";
 import {
   ProposalEditor,
@@ -116,6 +116,7 @@ export function Register(props: ReviewProps & { replay: () => void }) {
   const [panel, show] = useState("");
   const panels: Record<string, React.ReactNode> = {
     "All findings": <Findings {...props} />,
+    Trace: <Trace {...props} />,
     Revisions: <Revisions replay={props.replay} />,
     Decisions: <Decisions {...props} />,
     Assumptions: <Ledger result={props.result} />,
@@ -358,6 +359,46 @@ function Revisions({ replay }: { replay: () => void }) {
           </div>
         ))}
       </details>
+    </>
+  );
+}
+function Trace({ claims, result, inspect }: ReviewProps) {
+  const rows = sections(claims);
+  return (
+    <>
+      <h2>Source trace</h2>
+      <p>Only links provided by this analysis appear here.</p>
+      {claims.map((c) => {
+        const linked =
+          result.workItems?.filter((w) => w.claimId === c.id) ?? [];
+        return (
+          <details key={c.id}>
+            <summary>
+              {c.id} · {c.value}
+            </summary>
+            {!c.evidence.length && <p>Missing source evidence</p>}
+            {c.evidence.map((e, i) => (
+              <q key={i}>
+                {e.quote}{" "}
+                <small>
+                  Characters {e.start + 1}–{e.end}
+                </small>
+              </q>
+            ))}
+            {linked.map((w) => (
+              <p key={w.id}>
+                ↳ Work item {w.id} · {w.task}
+              </p>
+            ))}
+            {rows
+              .filter((s) => s.ids.includes(c.id))
+              .map((s) => (
+                <p key={s.title}>↳ Generated brief · {s.title}</p>
+              ))}
+            <Button onClick={() => inspect(c)}>Inspect original</Button>
+          </details>
+        );
+      })}
     </>
   );
 }
