@@ -827,6 +827,7 @@ function App({
                 </div>
                 {step === 1 && (
                   <Register
+                    replay={openReplay}
                     drafts={drafts}
                     copy={copy}
                     key={version}

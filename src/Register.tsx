@@ -112,10 +112,11 @@ export function Findings({
     </>
   );
 }
-export function Register(props: ReviewProps) {
+export function Register(props: ReviewProps & { replay: () => void }) {
   const [panel, show] = useState("");
   const panels: Record<string, React.ReactNode> = {
     "All findings": <Findings {...props} />,
+    Revisions: <Revisions replay={props.replay} />,
     Decisions: <Decisions {...props} />,
     Assumptions: <Ledger result={props.result} />,
     Conflicts: <ConflictReview items={conflicts(props.claims)} {...props} />,
@@ -327,6 +328,36 @@ export function Decisions({
           </details>
         );
       })}
+    </>
+  );
+}
+function Revisions({ replay }: { replay: () => void }) {
+  const example = [
+    ["Added", "—", "Size guide"],
+    ["Modified", "12 images", "20 images"],
+    ["Removed", "Blog", "—"],
+    ["Constraint", "Launch 1 May", "Launch 14 May"],
+    ["Reversal", "No payments", "Payments requested"],
+    ["Approval", "Approved", "Review reopened"],
+  ];
+  return (
+    <>
+      <h2>Revision comparison</h2>
+      <p>
+        No recorded project revisions are available. Compare your current brief
+        with a follow-up in Scope Replay.
+      </p>
+      <Button onClick={replay}>Compare a follow-up</Button>
+      <details>
+        <summary>Example revision history · Demo</summary>
+        {example.map(([kind, a, b]) => (
+          <div key={kind} className="reg-row">
+            <Badge>{kind}</Badge>
+            <div>Previous · {a}</div>
+            <div>Revised · {b}</div>
+          </div>
+        ))}
+      </details>
     </>
   );
 }
