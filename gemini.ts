@@ -28,6 +28,7 @@ import {
   nativeDigits,
 } from "./src/understand/multilingual";
 import { multilingualMarker } from "./src/understand/languages";
+import { unclearMarker } from "./src/understand/inputQuality";
 import type { Result } from "./src/types";
 const candidate = z.object({
   category: z.enum(categories),
@@ -280,6 +281,15 @@ function evidenceIssue(
       .slice(0, i)
       .split(/[.!?;\n।॥]/)
       .at(-1) ?? "";
+  const sourceSuffix = source
+    .slice(i + c.quote.length)
+    .split(/[.!?;\n।॥]/, 1)[0];
+  if (unclearMarker.test(sourcePrefix + c.quote + sourceSuffix))
+    return {
+      code: "unclear-source-text",
+      message:
+        "The candidate is confirmed despite an unreadable passage in its source clause.",
+    };
   if (
     tentative.test(c.quote) ||
     nativeTentative.test(c.quote) ||

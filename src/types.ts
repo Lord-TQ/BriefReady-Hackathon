@@ -1,5 +1,6 @@
 import type { understand } from "./understand/workItems";
 import type { ExtractionDiagnostic } from "./understand/diagnostics";
+import type { InputQualityIssue } from "./understand/inputQuality";
 export const categories = [
   "Deliverable",
   "Feature",
@@ -40,6 +41,7 @@ export type Candidate = {
 export type Result = {
   language?: string;
   extractionDiagnostics?: ExtractionDiagnostic[];
+  inputQuality?: InputQualityIssue[];
   sourceRevision?: number;
   // The request, followed by any client answers.
   source: string;

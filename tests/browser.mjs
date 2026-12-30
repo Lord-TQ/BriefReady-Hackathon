@@ -257,6 +257,9 @@ try {
   );
   const mixedPdf = await fixture.pdf();
   await fixture.close();
+  await page.getByLabel("Client request").fill("See the attached brief.");
+  await page.getByText(/This request refers to an attachment/).waitFor();
+  await click(/^Clear$/);
   await click(/^Attach/);
   const choose = page.getByLabel("Choose files");
   await choose.setInputFiles({

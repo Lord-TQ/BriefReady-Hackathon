@@ -1,4 +1,5 @@
 import { understand } from "./understand/workItems";
+import { assessInput, requestLimit } from "./understand/inputQuality";
 import { clashes, directions } from "./style";
 import type { Claim, Result, Category } from "./types";
 import {
@@ -263,11 +264,12 @@ function reconcile(claims: Claim[], source: string) {
 }
 export function analyse(
   source: string,
-  extracted = localExtract(source),
+  extracted?: ReturnType<typeof localExtract>,
   mode = "Local rules",
 ): Result {
-  if (!source.trim() || source.length > 12000)
+  if (!source.trim() || source.length > requestLimit)
     throw Error("Enter between 1 and 12,000 characters.");
+  extracted ??= localExtract(source);
   const warnings = [...extracted.warnings];
   const claims = reconcile(
     qualityClaims(source, extracted.claims).filter((c) => {
@@ -519,8 +521,29 @@ export function analyse(
       (/asap|urgent/i.test(c.value) ? 10 : 0);
   }
   const questions = prioritise(claims);
+  const inputQuality = assessInput(source);
+  if (
+    !claims.some(work) &&
+    claims.some(
+      (claim) => claim.category === "Scope" && claim.status !== "Confirmed",
+    )
+  )
+    inputQuality.push({
+      code: "vague-request",
+      kind: "interpretation",
+      message:
+        "The request needs a concrete deliverable or a change with a visible outcome.",
+    });
+  for (const issue of inputQuality) {
+    if (
+      issue.code !== "instruction-like-input" ||
+      !warnings.some((message) => /instruction-like/i.test(message))
+    )
+      warnings.push(issue.message);
+  }
   return {
     source,
+    inputQuality,
     claims,
     labels,
     ...understand(source, claims),

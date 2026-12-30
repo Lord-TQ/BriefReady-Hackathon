@@ -6,6 +6,7 @@ export type ExtractionIssueCode =
   | "instruction-like-content"
   | "unsupported-requirement"
   | "missing-uncertainty-reason"
+  | "unclear-source-text"
   | "vague-confirmation"
   | "lost-condition-or-uncertainty"
   | "lost-negation"

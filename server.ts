@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { validateFile, transcribe } from "./media";
 import { semantic } from "./gemini";
 import { ExtractionOutputError } from "./src/understand/diagnostics";
+import { assessInput, requestLimit } from "./src/understand/inputQuality";
 if (existsSync(".env")) process.loadEnvFile(".env");
 const app = express();
 app.disable("x-powered-by");
@@ -22,18 +23,22 @@ app.post(
   async (req, res) => {
     const mime = req.get("content-type")?.split(";")[0] || "";
     if (!process.env.GEMINI_API_KEY) return res.sendStatus(503);
-    if (
-      req.get("X-Upload-Consent") !== "yes" ||
-      !Buffer.isBuffer(req.body) ||
-      !validateFile(mime, req.body)
-    )
-      return res.sendStatus(400);
+    if (req.get("X-Upload-Consent") !== "yes")
+      return res
+        .status(400)
+        .json({ error: "Consent is required before sending files to Gemini." });
+    if (!Buffer.isBuffer(req.body) || !validateFile(mime, req.body))
+      return res.status(400).json({
+        error:
+          "The file could not be read. Check its format and size, then attach a valid copy.",
+      });
     try {
       const segments = await transcribe(mime, req.body);
       if (!segments.length)
         return res.status(422).json({
-          error:
-            "No words found in this file. Describe what it shows in the request instead.",
+          error: mime.startsWith("audio/")
+            ? "No speech could be read. Try a clearer recording or type the request."
+            : "No words found in this file. Attach a clearer copy or paste the original text.",
         });
       res.json(segments);
     } catch {
@@ -53,16 +58,22 @@ app.post(
       .object({
         source: z
           .string()
-          .max(12000)
+          .max(requestLimit)
           .refine((s) => s.trim().length > 0),
         consent: z.literal(true),
       })
       .strict()
       .safeParse(req.body);
-    if (!parsed.success)
-      return res
-        .status(400)
-        .json({ error: "Invalid request or missing consent." });
+    if (!parsed.success) {
+      const source =
+        req.body?.consent === true && typeof req.body?.source === "string"
+          ? req.body.source
+          : undefined;
+      return res.status(400).json({
+        error: "Invalid request or missing consent.",
+        ...(source !== undefined && { inputQuality: assessInput(source) }),
+      });
+    }
     if (!process.env.GEMINI_API_KEY) return res.sendStatus(503);
     try {
       res.json(await semantic(parsed.data.source));

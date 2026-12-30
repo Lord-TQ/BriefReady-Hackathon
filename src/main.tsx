@@ -51,6 +51,7 @@ import "@fontsource-variable/manrope";
 import "./style.css";
 import { examples, type Result, type Claim, type Status } from "./types";
 import { analyse, prioritise, tasks, sections, unresolved } from "./pipeline";
+import { assessInput, requestLimit } from "./understand/inputQuality";
 
 const steps = ["Request", "Analysis", "Brief"];
 const statuses: Status[] = ["Confirmed", "Unclear", "Missing"];
@@ -166,6 +167,9 @@ function App() {
   const current =
     result?.sourceRevision === sourceRevision &&
     (result.request ?? result.source) === source;
+  const attachmentHint = assessInput(source, !!origin?.length).find(
+    ({ code }) => code === "missing-attachment",
+  );
   function change(s: string, from?: Part[], restoredRevision?: number) {
     const revision = restoredRevision ?? run.current + 1;
     setOrigin(from);
@@ -207,7 +211,7 @@ function App() {
     }
   }
   async function submit() {
-    if (!source.trim() || source.length > 12000 || busy) return;
+    if (!source.trim() || source.length > requestLimit || busy) return;
     if (
       result &&
       (Object.keys(edits).length || checked.length || replayOpen) &&
@@ -578,7 +582,9 @@ function App() {
                           />
                         )}{" "}
                       </div>
-                      <small className={source.length > 12000 ? "red" : ""}>
+                      <small
+                        className={source.length > requestLimit ? "red" : ""}
+                      >
                         {source.length.toLocaleString()} / 12,000
                       </small>
                     </div>
@@ -615,6 +621,9 @@ function App() {
                       {error}
                     </p>
                   )}
+                  {attachmentHint && (
+                    <p className="warn">{attachmentHint.message}</p>
+                  )}
                   {result && !current && (
                     <p className="warn">
                       Previous results are out of date.{" "}
@@ -640,7 +649,9 @@ function App() {
                     </small>
                     <button
                       className="primary"
-                      disabled={busy || !source.trim() || source.length > 12000}
+                      disabled={
+                        busy || !source.trim() || source.length > requestLimit
+                      }
                       onClick={submit}
                     >
                       {busy ? (

@@ -23,6 +23,12 @@ import {
   wordSegments,
   type PdfPages,
 } from "./understand/documents";
+import {
+  assessFile,
+  decodeTextFile,
+  requestLimit,
+  unclearMarker,
+} from "./understand/inputQuality";
 
 // Leaves room for retries within the server's ten transcriptions per minute.
 const most = 4;
@@ -73,17 +79,20 @@ async function read(
   kind: string,
   available: boolean,
 ): Promise<Partial<Item>> {
-  if (file.size > 8 * 1024 * 1024 || !file.size)
-    return { error: "Choose a non-empty file up to 8 MB." };
-  if (!kind)
-    return {
-      error:
-        "Unsupported format. Save documents as DOCX or PDF, images as PNG or JPG, and audio as MP3 or M4A.",
-    };
+  const fileIssue = assessFile(kind, file.size);
+  if (fileIssue) return { error: fileIssue.message };
   try {
     if (kind === "text/plain") {
       if (file.size > 50000) return { error: "Choose a shorter text file." };
-      const text = await file.text();
+      let text: string;
+      try {
+        text = decodeTextFile(new Uint8Array(await file.arrayBuffer()));
+      } catch {
+        return {
+          error:
+            "Cannot read this text file. Save it as UTF-8 or Unicode text and attach it again.",
+        };
+      }
       return text.trim()
         ? { segments: [{ location: 0, text }] }
         : { error: "This file has no text." };
@@ -340,6 +349,9 @@ export function Importer({
     .filter((p) => p.segments.length);
   const length = (used && used + 1) + join(parts).length;
   const unread = items.some((i) => !i.segments.length);
+  const unclear = items.some((item) =>
+    item.segments.some(({ text }) => unclearMarker.test(text)),
+  );
   function close() {
     modal.current?.close();
     setItems([]);
@@ -462,19 +474,18 @@ export function Importer({
                   it. Approximate locations come from the extractor. The text is
                   added below anything already written.
                 </p>
-                <small className={length > 12000 ? "red" : ""}>
+                <small className={length > requestLimit ? "red" : ""}>
                   {length.toLocaleString()} / 12,000 in total.
                   {unread
                     ? " Transcribe or remove the remaining files."
-                    : " Resolve any [unclear] markers first."}
+                    : unclear
+                      ? " Resolve any [unclear] markers in the reviewed text first."
+                      : ""}
                 </small>
                 <button
                   className="primary"
                   disabled={
-                    locked ||
-                    unread ||
-                    length > 12000 ||
-                    parts.some((p) => /\[unclear\]/i.test(join([p])))
+                    locked || unread || length > requestLimit || unclear
                   }
                   onClick={() => {
                     onUse(parts);
