@@ -1272,7 +1272,26 @@ function App({
           }}
           drafts={drafts}
           copy={copy}
-          brief={current ? brief : ""}
+          brief={
+            current ? (
+              <div className="brief-preview">
+                {rows.map((row) => (
+                  <section key={row.title}>
+                    <strong>
+                      {row.title} {row.title in edits && "· User edited"}
+                    </strong>
+                    <p>{edits[row.title] ?? row.body}</p>
+                  </section>
+                ))}
+                {pending.length > 0 && (
+                  <section>
+                    <strong>Unresolved decisions</strong>
+                    <p>{pending.join("\n")}</p>
+                  </section>
+                )}
+              </div>
+            ) : null
+          }
           go={(n) => {
             setStep(n);
             session.workspace();

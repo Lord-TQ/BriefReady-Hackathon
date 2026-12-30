@@ -79,3 +79,31 @@
     padding-top: 22px;
   }
 }
+.role-view article + .role-view article {
+  margin-top: 14px;
+}
+.role-view article {
+  padding: 10px 0;
+}
+.role-view .brief-preview section + section {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.role-view .reg-tools select {
+  min-width: 0;
+  flex: 1 1 120px;
+}
+.role-view .reg-tools label {
+  margin: 0;
+  display: flex;
+  flex: 1 1 190px;
+}
+.role-view .reg-tools label input {
+  min-width: 0;
+}
+.role-view .proposal-editor label {
+  margin: 0;
+}
+.role-view .reg-row > div {
+  flex-basis: 190px;
+}

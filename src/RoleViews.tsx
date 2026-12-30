@@ -25,7 +25,7 @@ type Props = Omit<ReviewProps, "result"> & {
 } & SessionProps & {
     current: boolean;
     request: string;
-    brief: string;
+    brief: React.ReactNode;
     go: (step: number) => void;
     replay: () => void;
   };
@@ -101,7 +101,7 @@ export function RoleViews(props: Props) {
                     <FileText />
                     Project brief
                   </h2>
-                  <div className="brief-preview">{brief}</div>
+                  {brief}
                   <Button onClick={() => go(2)}>Open editable brief</Button>
                 </Card>
                 <Card>
@@ -134,6 +134,7 @@ export function RoleViews(props: Props) {
               {isSample ? (
                 <>
                   <p>Demo milestone · Homepage review</p>
+                  <DemoHandoff />
                   <progress
                     aria-label="Demo progress"
                     value={40}
@@ -278,7 +279,7 @@ function Developer(
             readiness await project records.
           </p>
           {props.isSample ? (
-            <p>Demo milestone · Homepage review · 40%</p>
+            <DemoHandoff />
           ) : (
             <small>Milestones unavailable</small>
           )}
@@ -286,7 +287,7 @@ function Developer(
         </Card>
         <Card>
           <h2>Brief preview</h2>
-          <div className="brief-preview">{brief}</div>
+          {brief}
         </Card>
         <Card>
           <h2>Review drafts</h2>
@@ -332,5 +333,66 @@ function Developer(
         </Card>
       </div>
     </div>
+  );
+}
+const demoRecords = [
+  {
+    module: "Gallery",
+    item: "Collection grid",
+    priority: "High",
+    approval: "Approved",
+    status: "In progress",
+    history: "Client approved · Developer acknowledged",
+    details: "Show six product photos on the homepage.",
+  },
+  {
+    module: "Contact",
+    item: "Send enquiries",
+    priority: "Normal",
+    approval: "Pending",
+    status: "Blocked",
+    history: "Correction requested · Awaiting client review",
+    details: "Waiting for the client to confirm the destination address.",
+  },
+];
+function DemoHandoff() {
+  const [filters, change] = useState<Record<string, string>>({});
+  const keys = ["module", "status", "priority", "approval"] as const;
+  const visible = demoRecords.filter((row) =>
+    keys.every((k) => !filters[k] || filters[k] === row[k]),
+  );
+  return (
+    <details>
+      <summary>Example approval history · Demo</summary>
+      <p>Fictional handoff records, independent of your request.</p>
+      <div className="reg-tools">
+        {keys.map((key) => (
+          <select
+            key={key}
+            aria-label={"Demo " + key}
+            value={filters[key] ?? ""}
+            onChange={(e) => change({ ...filters, [key]: e.target.value })}
+          >
+            <option value="">Any {key}</option>
+            {[...new Set(demoRecords.map((r) => r[key]))].map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        ))}
+      </div>
+      {visible.map((row) => (
+        <article key={row.module}>
+          <strong>
+            {row.module} · {row.item}
+          </strong>
+          <p>
+            {row.status} · {row.priority} priority
+          </p>
+          <p>{row.details}</p>
+          <small>{row.history}</small>
+        </article>
+      ))}
+      {!visible.length && <Empty>No demo records match these filters.</Empty>}
+    </details>
   );
 }
