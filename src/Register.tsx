@@ -4,7 +4,11 @@ import type { Claim, Result } from "./types";
 import { Badge, Button, Empty } from "./ui";
 import { conflicting } from "./pipeline";
 import "./register.css";
-import { ConflictReview, type ReviewDrafts } from "./ReviewDrafts";
+import {
+  ProposalEditor,
+  ConflictReview,
+  type ReviewDrafts,
+} from "./ReviewDrafts";
 
 export type ReviewProps = {
   result: Result;
@@ -112,6 +116,7 @@ export function Register(props: ReviewProps) {
   const [panel, show] = useState("");
   const panels: Record<string, React.ReactNode> = {
     "All findings": <Findings {...props} />,
+    Decisions: <Decisions {...props} />,
     Assumptions: <Ledger result={props.result} />,
     Conflicts: <ConflictReview items={conflicts(props.claims)} {...props} />,
     Exclusions: <Exclusions {...props} />,
@@ -273,6 +278,55 @@ function Ledger({ result }: { result: Result }) {
           ))}
         </div>
       </details>
+    </>
+  );
+}
+export function Decisions({
+  claims,
+  copy,
+  drafts,
+}: Pick<ReviewProps, "claims" | "copy" | "drafts">) {
+  return (
+    <>
+      <h2>Review decisions</h2>
+      <p>
+        Session drafts only. Copy comments before changing the analysis. Client
+        approval, developer acknowledgement, readiness and approval history
+        require project records.
+      </p>
+      {claims.map((c) => {
+        const subject = c.id + " · " + c.value;
+        return (
+          <details key={c.id}>
+            <summary>
+              {subject}{" "}
+              <Badge>
+                {drafts.notes[subject]?.choice
+                  ? "Draft · " + drafts.notes[subject].choice
+                  : "Pending review"}
+              </Badge>
+            </summary>
+            <small>
+              Extraction · {c.status} · {c.evidence.length} source references
+            </small>
+            {c.evidence.map((e, i) => (
+              <q key={i}>{e.quote}</q>
+            ))}
+            <ProposalEditor
+              subject={subject}
+              options={[
+                ...(c.status === "Confirmed" ? ["Propose approval"] : []),
+                "Reject",
+                "Request correction",
+                "Request review",
+                "Defer decision",
+              ]}
+              drafts={drafts}
+              copy={copy}
+            />
+          </details>
+        );
+      })}
     </>
   );
 }
