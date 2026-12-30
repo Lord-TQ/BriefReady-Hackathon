@@ -57,6 +57,18 @@ test("fails closed on fabricated quotes for Missing claims and bad offsets", () 
   assert.equal(verifyClaim(source, missingValid).status, "needs_clarification");
 });
 
+test("rejects non-integer and out-of-bounds evidence coordinates", () => {
+  const source = "Contact form";
+  for (const [start, end] of [
+    [0.5, source.length], [NaN, source.length],
+    [0, source.length + 1], [0, Infinity], [0, source.length + 0.5],
+  ]) {
+    const c = claim({ id: "R01", category: "Feature", value: source,
+      status: "Confirmed", evidence: [{ quote: source, start, end }] });
+    assert.equal(verifyClaim(source, c).status, "failed", `${start}:${end}`);
+  }
+});
+
 test("blocks excluded or Hinglish-negated work from passing as a confirmed feature", () => {
   const source = "No checkout in phase one.";
   const excludedTask = claim({

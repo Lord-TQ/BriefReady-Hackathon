@@ -188,7 +188,11 @@ function check(
 
   const badSpan = claim.evidence.find(
     (s) =>
+      !Number.isInteger(s.start) ||
+      !Number.isInteger(s.end) ||
       s.start < 0 ||
+      s.end <= s.start ||
+      s.end > points.length ||
       !s.quote.trim() ||
       points.slice(s.start, s.end).join("") !== s.quote,
   );

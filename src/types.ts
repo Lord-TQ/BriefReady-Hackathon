@@ -58,6 +58,9 @@ export type Candidate = {
   question: string;
 };
 export type Result = {
+  understandingChecks?: import("./generate/understanding").UnderstandingCheck[];
+  recommendations?: import("./generate/recommendations").Recommendation[];
+  assumptions?: import("./generate/recommendations").Assumption[];
   codebaseContext?: import("./understand/codeContract").CodebaseContext;
   language?: string;
   extractionDiagnostics?: ExtractionDiagnostic[];

@@ -11,6 +11,7 @@ import {
   vague,
 } from "./src/extract";
 import { analyse, conflicting } from "./src/pipeline";
+import { restates } from "./src/verify/support";
 import { money } from "./src/facts";
 import {
   ExtractionOutputError,
@@ -648,6 +649,68 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     })),
   );
   includePrototype(source, claims);
+  // Reuse grounded local repair extraction when the provider omitted the work
+  // or returned only its vague quality. These candidates still face the same
+  // independent reviewer; no extra provider call or retry is introduced.
+  const repairRequest = (c: Claim) =>
+    c.category === "Feature" &&
+    c.status === "Confirmed" &&
+    /\b(?:fix|repair|speed up|optimise|optimize|improve)\b/i.test(
+      c.evidence[0]?.quote ?? "",
+    );
+  for (const local of localClaims.filter(repairRequest)) {
+    const quote = local.evidence[0].quote;
+    if (
+      claims.some(
+        (c) =>
+          ["Feature", "Deliverable", "Scope"].includes(c.category) &&
+          c.evidence.some(
+            (e) =>
+              e.start < local.evidence[0].end &&
+              e.end > local.evidence[0].start,
+          ),
+      )
+    )
+      continue;
+    if (
+      !evidenceIssue(source, {
+        ...local,
+        status: "Confirmed",
+        quote,
+        question: local.question ?? "",
+      })
+    )
+      claims.push({ ...local, id: "" });
+  }
+  // Clauses with preservation conditions can be too complex for local task
+  // extraction. Offer their literal wording as an unresolved question only.
+  for (const part of source.matchAll(/[^.!?;\n]+/g)) {
+    const quote = part[0].trim();
+    if (!/\b(?:fix|repair|speed up|optimise|optimize|improve)\b/i.test(quote))
+      continue;
+    const evidence = span(source, part.index! + part[0].indexOf(quote), quote);
+    if (
+      claims.some(
+        (c) =>
+          ["Feature", "Deliverable", "Scope"].includes(c.category) &&
+          c.evidence.some(
+            (e) => e.start < evidence.end && e.end > evidence.start,
+          ),
+      )
+    )
+      continue;
+    const raw: Candidate = {
+      category: "Scope",
+      value: quote,
+      quote,
+      status: "Unclear",
+      reason:
+        "Repair request needs clarification of its boundaries and acceptance criteria.",
+      question: `What work and acceptance criteria apply to “${quote}”?`,
+    };
+    if (quote.length <= 500 && !evidenceIssue(source, raw))
+      claims.push({ ...raw, id: "", evidence: [evidence] });
+  }
   // Translate the actual questions in the existing review pass. Only reuse
   // translations whose English question survives final verification unchanged.
   const draft = analyse(
@@ -739,6 +802,23 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     );
   // Rejecting one side would settle the conflict, so restore it again.
   const kept = restore(claims.filter((_, i) => !reject.includes(i)));
+  // A rejected finding remains a source-backed question, never agreed work.
+  // Keep the literal passage rather than the rejected interpretation.
+  for (const index of new Set(reject)) {
+    const claim = claims[index];
+    if (kept.includes(claim)) continue;
+    const quote = claim.evidence[0].quote;
+    kept.push({
+      ...claim,
+      category: "Scope",
+      value: quote,
+      status: "Unclear",
+      withheld: "human_review",
+      reason:
+        "The reviewer could not verify this interpretation. Human clarification is required.",
+      question: `What work are you requesting in “${quote}”?`,
+    });
+  }
   for (const index of new Set(reject)) {
     const claim = claims[index];
     const diagnostic = record(
@@ -768,6 +848,67 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
       withheld: false,
       needsHumanInterpretation: true,
     });
+  // Resolve the reviewer's omission flag into specific material source findings.
+  // Recovery after review cannot acquire independent approval in this request:
+  // retain it as withheld clarification, never promote it to confirmed work.
+  // Recovery is triggered by independent review, avoiding speculative local
+  // interpretations of text the reviewer has already accepted as complete.
+  if (omitted) {
+    let recovered = 0;
+    for (const local of localClaims) {
+      if (recovered >= 25) break;
+      if (
+        local.status === "Missing" ||
+        !local.evidence.length ||
+        ["Context", "Scope"].includes(local.category)
+      )
+        continue;
+      const ev = local.evidence[0];
+      if (
+        kept.some(
+          (c) =>
+            c.category === local.category &&
+            c.evidence.some((e) => e.start < ev.end && e.end > ev.start) &&
+            restates(c.value, local),
+        )
+      )
+        continue;
+      const raw: Candidate = {
+        ...local,
+        status: local.status,
+        quote: ev.quote,
+        question: local.question ?? "",
+      };
+      if (evidenceIssue(source, raw)) continue;
+      kept.push({
+        ...local,
+        id: "",
+        status: "Unclear",
+        withheld: "human_review",
+        reason:
+          "This source requirement was not retained by independent review. Confirm its meaning before using it as scope.",
+        question: `What should the brief record for “${ev.quote}”?`,
+      });
+      diagnostics.push({
+        stage: "review",
+        candidate: describe(raw, claims.length + recovered),
+        issue: {
+          code: "review-omission",
+          message:
+            "Recovered source-backed material for human review; it is withheld from actionable scope.",
+        },
+        sourceLocations: local.evidence,
+        correction: "succeeded",
+        withheld: true,
+        needsHumanInterpretation: true,
+      });
+      recovered++;
+    }
+    if (recovered)
+      warnings.push(
+        "Source-backed requirements were recovered for human review and remain withheld from actionable scope.",
+      );
+  }
   if (!kept.length)
     warnings.push(
       "No claims passed both checks. Review or rephrase the request.",

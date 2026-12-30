@@ -179,6 +179,16 @@ test("missing or unclear task details stop work, whatever was approved", () => {
     );
 });
 
+test("a dependency summary for different work cannot release an approved task", () => {
+  for (const changes of [{ taskId: "W-R02" }, { claimId: "R02" }]) {
+    const graph = buildDependencyGraph([form]);
+    Object.assign(graph.byTask["W-R01"], changes);
+    const result = check([approve()], { graph });
+    assert.equal(result.state, "Blocked by dependency");
+    assert.match(result.reason, /Dependency information/);
+  }
+});
+
 test("one unapproved requirement does not hold up another", () => {
   const claims = [form, gallery];
   const tasks = claims.map((c) => task(c));

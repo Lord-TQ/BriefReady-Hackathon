@@ -73,6 +73,29 @@ const browseOnlyPattern =
 const buyOnlinePattern =
   /\b(?:buy online|sell online|online sales|online shopping|purchase online|accept payments?|online checkout)\b/i;
 
+const clearSalesAnswer = (answer?: string) => {
+  if (
+    !answer ||
+    isUnsureAnswer(answer) ||
+    /\b(?:if|unless|might|perhaps|not yet)\b/i.test(answer)
+  )
+    return;
+  if (browseOnlyPattern.test(answer)) return "browse";
+  if (
+    buyOnlinePattern.test(answer) &&
+    !/\b(?:not|no|never|don['’]?t)\b/i.test(answer)
+  )
+    return "buy";
+};
+
+// Decisions in explicitly different releases must be settled independently.
+const sameRelease = (a: Claim, b?: Claim) => {
+  if (!b) return true;
+  const left = releases(a.value + "\n" + questionText(a));
+  const right = releases(b.value + "\n" + questionText(b));
+  return !left.length || !right.length || left.some((r) => right.includes(r));
+};
+
 export const isOnlineSalesClaim = (c: Claim) =>
   /^online sales\b/i.test(c.value) ||
   /buy online or only browse|sell online|online sales/i.test(questionText(c));
@@ -88,6 +111,7 @@ export const isAccountLinkingClaim = (c: Claim) =>
 const isPaymentExclusion = (c: Claim) =>
   c.category === "Exclusion" &&
   c.status === "Confirmed" &&
+  !c.withheld &&
   (/\b(?:payments?|checkout|purchase|online sales|sell online|buy online|e-?commerce|online store|browse only|only browse|showcase only)\b/i.test(
     c.value,
   ) ||
@@ -96,25 +120,29 @@ const isPaymentExclusion = (c: Claim) =>
 const isGoogleLoginExclusion = (c: Claim) =>
   c.category === "Exclusion" &&
   c.status === "Confirmed" &&
+  !c.withheld &&
   /\b(?:google login|google sign[- ]?in|oauth)\b/i.test(c.value);
 
 const isBuyOnlineConfirmed = (
   claims: Claim[],
   answers?: Record<string, string>,
+  question?: Claim,
 ) =>
   claims.some(
     (c) =>
       c.status === "Confirmed" &&
-      c.category !== "Exclusion" &&
+      !c.withheld &&
+      ["Feature", "Deliverable", "Scope"].includes(c.category) &&
+      sameRelease(c, question) &&
       (/\b(?:payments?|checkout|online store|e-?commerce|buy online|sell online|online sales|purchase online)\b/i.test(
         c.value,
       ) ||
         (isOnlineSalesClaim(c) && buyOnlinePattern.test(c.value))),
   ) ||
   claims.some((c) => {
-    if (!isOnlineSalesClaim(c)) return false;
+    if (!isOnlineSalesClaim(c) || !sameRelease(c, question)) return false;
     const ans = answers?.[c.id];
-    return !!ans && !isUnsureAnswer(ans) && buyOnlinePattern.test(ans);
+    return clearSalesAnswer(ans) === "buy";
   });
 
 const paymentWork =
@@ -143,6 +171,7 @@ function ruledOut(
     (c) =>
       ["Deliverable", "Feature"].includes(c.category) &&
       c.status === "Confirmed" &&
+      !c.withheld &&
       kind.test(c.value),
   );
   return wanted.every((c) => covers(releases(c.value)))
@@ -163,9 +192,9 @@ export function isBrowseOnlyOrPaymentsExcluded(
   if (excl) return { excluded: true, by: excl.id };
 
   for (const c of claims) {
-    if (!isOnlineSalesClaim(c)) continue;
+    if (!isOnlineSalesClaim(c) || !sameRelease(c, question)) continue;
     const ans = answers?.[c.id];
-    if (ans && !isUnsureAnswer(ans) && browseOnlyPattern.test(ans)) {
+    if (clearSalesAnswer(ans) === "browse") {
       return { excluded: true, by: c.id };
     }
   }
@@ -261,21 +290,23 @@ export function selectQuestions(
   const suppressed: SuppressedQuestion[] = [];
   const deferred: DeferredQuestion[] = [];
 
-  const buyConfirmed = isBuyOnlineConfirmed(claims, answers);
   const googleExclusions = claims.filter(isGoogleLoginExclusion);
-  const openOnlineSales = claims.find(
-    (c) =>
-      c.status !== "Confirmed" &&
-      isOnlineSalesClaim(c) &&
-      !isBrowseOnlyOrPaymentsExcluded(claims, answers).excluded &&
-      !buyConfirmed,
-  );
 
   const eligible: Array<Claim & { priorityReason: string }> = [];
 
   for (const claim of claims) {
     if (claim.status === "Confirmed") continue;
     const q = questionText(claim);
+
+    if (
+      claim.status === "Missing" &&
+      isOnlineSalesClaim(claim) &&
+      !claim.conflict &&
+      !claim.withheld &&
+      clearSalesAnswer(answers?.[claim.id])
+    ) {
+      continue;
+    }
 
     if (isPaymentProviderClaim(claim)) {
       const { excluded, by } = isBrowseOnlyOrPaymentsExcluded(
@@ -298,6 +329,14 @@ export function selectQuestions(
       decisionsOf(claim).some((id) =>
         decision(id)?.after?.includes("site.sales"),
       );
+    const openOnlineSales = claims.find(
+      (c) =>
+        c.status !== "Confirmed" &&
+        isOnlineSalesClaim(c) &&
+        sameRelease(c, claim) &&
+        !isBrowseOnlyOrPaymentsExcluded(claims, answers, c).excluded &&
+        !isBuyOnlineConfirmed(claims, answers, c),
+    );
     if (waits && openOnlineSales) {
       deferred.push({
         id: claim.id,

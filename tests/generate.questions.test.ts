@@ -227,3 +227,127 @@ test("applyAnswers does not double-apply dependency boosts across repeated calls
   assert.ok(q2);
   assert.equal(q2.priority, q1.priority);
 });
+
+test("existing or withheld payments do not settle a new sales decision", () => {
+  const sales = claim({
+    id: "sales",
+    category: "Scope",
+    value: "Online sales",
+    status: "Missing",
+    question: "Should visitors buy online or only browse?",
+  });
+  const provider = claim({
+    id: "provider",
+    category: "Constraint",
+    value: "Payment provider",
+    status: "Missing",
+    question: "Which payment provider should we integrate?",
+  });
+  for (const context of [
+    claim({
+      id: "context",
+      category: "Context",
+      value: "Existing checkout",
+      status: "Confirmed",
+    }),
+    claim({
+      id: "failed",
+      category: "Feature",
+      value: "Online payments",
+      status: "Confirmed",
+      withheld: "human_review",
+    }),
+    claim({
+      id: "excluded",
+      category: "Exclusion",
+      value: "No checkout",
+      status: "Confirmed",
+      withheld: "human_review",
+    }),
+  ]) {
+    const out = selectQuestions([context, sales, provider]);
+    assert.deepEqual(
+      out.questions.map((q) => q.id),
+      ["sales"],
+    );
+    assert.equal(out.deferred[0]?.waitingFor, "sales");
+  }
+});
+
+test("a sales decision in one phase does not unlock another phase's provider", () => {
+  const out = selectQuestions([
+    claim({
+      id: "first",
+      category: "Feature",
+      value: "Online checkout in phase one",
+      status: "Confirmed",
+    }),
+    claim({
+      id: "sales",
+      category: "Scope",
+      value: "Online sales in phase two",
+      status: "Missing",
+      question: "Should visitors buy online or only browse in phase two?",
+    }),
+    claim({
+      id: "provider",
+      category: "Constraint",
+      value: "Payment provider in phase two",
+      status: "Missing",
+      question: "Which payment provider in phase two?",
+    }),
+  ]);
+  assert.deepEqual(
+    out.questions.map((q) => q.id),
+    ["sales"],
+  );
+  assert.equal(out.deferred[0]?.waitingFor, "sales");
+});
+
+test("clear sales answers stop repeated sales questions while unsure stays open", () => {
+  const sales = claim({
+    id: "sales",
+    category: "Scope",
+    value: "Online sales",
+    status: "Missing",
+    question: "Should visitors buy online or only browse?",
+  });
+  for (const answer of ["Buy online", "Browse only"]) {
+    const out = selectQuestions([sales], { answers: { sales: answer } });
+    assert.deepEqual(out.questions, []);
+    assert.equal(
+      sales.status,
+      "Missing",
+      "selection must not approve or mutate the decision",
+    );
+  }
+  assert.equal(
+    selectQuestions([sales], { answers: { sales: "Not sure yet" } }).questions
+      .length,
+    1,
+  );
+});
+
+test("the five-question round preserves remaining questions for subsequent rounds", () => {
+  const claims = Array.from({ length: 8 }, (_, i) =>
+    claim({
+      id: `Q${i}`,
+      category: "Feature",
+      value: `Item ${i}`,
+      status: "Missing",
+      question: `Clarify item ${i}?`,
+    }),
+  );
+  const original = structuredClone(claims);
+  const first = selectQuestions(claims).questions;
+  assert.equal(first.length, 5);
+  assert.deepEqual(claims, original);
+  const answered = new Set(first.map((q) => q.id));
+  const next = selectQuestions(
+    claims.map((c) =>
+      answered.has(c.id) ? { ...c, status: "Confirmed" as const } : c,
+    ),
+  );
+  assert.equal(next.questions.length, 3);
+  assert.ok(next.questions.every((q) => !answered.has(q.id)));
+});
