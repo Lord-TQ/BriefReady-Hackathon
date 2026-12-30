@@ -87,6 +87,10 @@ try {
   await next.getByText(/rules for availability/).waitFor();
   await next.getByLabel("Your answer").fill("Cancel up to a day before");
   await next.getByLabel("Your answer").press("Enter");
+  // Payment holds up the booking work too, so it comes before style.
+  await next.getByText(/customers pay for a booking/).waitFor();
+  await next.getByLabel("Your answer").fill("They pay at the counter");
+  await next.getByLabel("Your answer").press("Enter");
   await next.getByLabel("Your answer").fill("Like our menu, navy and cream");
   await next.getByLabel("Your answer").press("Enter");
   await next.getByText(/exact delivery date/).waitFor();
