@@ -1,7 +1,7 @@
 import { understand } from "./understand/workItems";
 import { selectQuestions, type DependencyBoost } from "./generate/questions";
 import { buildDependencyGraph } from "./generate/dependencies";
-import { verifyClaims } from "./verify/qualityGate";
+import { byGemini, verifyClaims } from "./verify/qualityGate";
 import { evaluateReadiness } from "./generate/readiness";
 import { assessInput, requestLimit } from "./understand/inputQuality";
 import { meetingEvents } from "./understand/meeting";
@@ -467,7 +467,9 @@ export function analyse(
     target.priorityReason = q.priorityReason;
     return target;
   });
-  const verification = verifyClaims(source, claims, uniqueWarnings);
+  const verification = verifyClaims(source, claims, uniqueWarnings, {
+    reviewed: byGemini(mode),
+  });
   const readiness = evaluateReadiness(
     claims,
     derived.workItems,

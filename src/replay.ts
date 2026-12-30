@@ -21,6 +21,7 @@ import {
   item,
   money,
   quoted,
+  releases,
   resold,
   sameTerm,
   slot,
@@ -606,27 +607,7 @@ export function replayFindings(
   return findings;
 }
 
-function release(c: Claim) {
-  const tag = c.value
-    .toLowerCase()
-    .match(
-      /\b(first|second|third|initial|next|later|future) (?:release|phase|version)\b|\b(?:phase|version|release|v)\s*(\d+)\b/,
-    );
-  return (
-    tag?.[2] ||
-    (
-      {
-        first: "1",
-        initial: "1",
-        second: "2",
-        third: "3",
-        next: "later",
-        later: "later",
-        future: "later",
-      } as Record<string, string>
-    )[tag?.[1] || ""]
-  );
-}
+const release = (c: Claim): string | undefined => releases(c.value)[0];
 
 const work = ["Deliverable", "Feature", "Exclusion", "Scope"];
 const dated = ["Budget", "Timeline"];

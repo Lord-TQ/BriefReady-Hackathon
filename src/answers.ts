@@ -2,7 +2,7 @@ import { nativeNegative, nativeTentative } from "./understand/multilingual";
 import { understand } from "./understand/workItems";
 import { selectQuestions } from "./generate/questions";
 import { buildDependencyGraph } from "./generate/dependencies";
-import { verifyClaims } from "./verify/qualityGate";
+import { byGemini, verifyClaims } from "./verify/qualityGate";
 import { evaluateReadiness } from "./generate/readiness";
 import type { Claim, Result } from "./types";
 import { injection, negative, span, tentative, vague } from "./extract";
@@ -371,9 +371,15 @@ export function applyAnswers(
   const nextById = new Map(next.map((c) => [c.id, c]));
   const questions = selection.questions.map((q) => {
     const target = nextById.get(q.id)!;
-    return { ...target, priority: q.priority, priorityReason: q.priorityReason };
+    return {
+      ...target,
+      priority: q.priority,
+      priorityReason: q.priorityReason,
+    };
   });
-  const verification = verifyClaims(source, next, result.warnings);
+  const verification = verifyClaims(source, next, result.warnings, {
+    reviewed: byGemini(result.mode),
+  });
   const readiness = evaluateReadiness(
     next,
     derived.workItems,
