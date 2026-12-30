@@ -26,6 +26,9 @@ export type Claim = {
   status: Status;
   evidence: Span[];
   reason: string;
+  // Shared by every side of one open conflict, such as "budget" or
+  // "scope:checkout". Unlike the reason, it does not depend on wording.
+  conflict?: string;
   question?: string;
   localizedQuestion?: string;
   affects?: string[];

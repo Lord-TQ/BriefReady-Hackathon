@@ -11,7 +11,7 @@ import {
   negative,
   tentative,
 } from "./extract";
-import { excludes } from "./facts";
+import { excludes, item } from "./facts";
 export const tbc = "To be confirmed.";
 export const conflicting =
   "Conflicting values. No explicit replacement was identified.";
@@ -147,6 +147,14 @@ function reconcile(claims: Claim[], source: string) {
       c.reason = reason;
       c.question = question;
     });
+  // One side can clash with several others. Give the whole group one id.
+  const link = (sides: Claim[], id: string) => {
+    const known = new Set(sides.flatMap((c) => c.conflict ?? []));
+    const [shared = id] = known;
+    for (const c of out)
+      if (sides.includes(c) || (c.conflict && known.has(c.conflict)))
+        c.conflict = shared;
+  };
   const budgets = out.filter((c) => c.category === "Budget");
   if (
     budgets.some(
@@ -196,7 +204,7 @@ function reconcile(claims: Claim[], source: string) {
         last.evidence.push(
           ...group.slice(0, -1).flatMap((item) => item.evidence),
         );
-      } else
+      } else {
         mark(
           group,
           conflicting,
@@ -204,6 +212,11 @@ function reconcile(claims: Claim[], source: string) {
             ? "Which budget should we use?"
             : "Which " + key + " date should we use?",
         );
+        link(
+          group,
+          cat === "Budget" ? "budget" : "timeline:" + key.replace(/\s+/g, "-"),
+        );
+      }
     }
   }
   // "Modern" and "vintage" in one brief is an open choice unless corrected.
@@ -226,7 +239,7 @@ function reconcile(claims: Claim[], source: string) {
       ) {
         out.splice(out.indexOf(earlier), 1);
         later.evidence.push(...earlier.evidence);
-      } else
+      } else {
         mark(
           [earlier, later],
           "The brief names two different visual directions.",
@@ -236,6 +249,8 @@ function reconcile(claims: Claim[], source: string) {
             wanted(later).join(" and ") +
             "”, or a mix of both?",
         );
+        link([earlier, later], "design:" + applied(source, later));
+      }
     }
   for (const c of out.filter(work)) {
     for (const e of out.filter((x) => x.category === "Exclusion")) {
@@ -253,12 +268,15 @@ function reconcile(claims: Claim[], source: string) {
         out.splice(out.indexOf(c), 1);
         break;
       }
-      if (same)
+      if (same) {
         mark(
           [c, e],
           "The same work appears requested and excluded.",
           "Should “" + c.value + "” be in scope?",
         );
+        const terms = [...item(c.value).terms].sort().join("-");
+        link([c, e], "scope:" + (terms || norm(c.value).trim()));
+      }
     }
   }
   return out;
@@ -553,6 +571,17 @@ export function analyse(
     mode,
     warnings: [...new Set(warnings)],
   };
+}
+// Conflicts still open, with every side of each. A settled or removed side
+// closes its conflict.
+export function conflictGroups(claims: Claim[]) {
+  const groups = new Map<string, Claim[]>();
+  for (const c of claims)
+    if (c.conflict && c.status !== "Confirmed")
+      groups.set(c.conflict, [...(groups.get(c.conflict) ?? []), c]);
+  return [...groups]
+    .filter(([, sides]) => sides.length > 1)
+    .map(([id, sides]) => ({ id, sides }));
 }
 export function prioritise(claims: Claim[], limit = 5) {
   const seen = new Set<string>();
