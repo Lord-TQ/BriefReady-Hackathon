@@ -70,7 +70,7 @@ try {
     assert.match(evidence, /No online payments/);
     assert.match(evidence, /Characters/);
     assert.match(evidence, /\nProject: .+\n\nSource revision/);
-    await click("Cancel");
+    await click("Close");
     assert.match(await download("Markdown"), /^Project: .+\n\nSource revision/);
     await stage("Insights");
     await click("View demo scan");

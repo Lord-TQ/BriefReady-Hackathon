@@ -1,55 +1,84 @@
 import { useEffect, useState } from "react";
 import {
-  PanelLeft,
+  BookOpen,
   ChevronRight,
   ChevronsUpDown,
+  CodeXml,
+  FileText,
   FolderKanban,
+  GitCompareArrows,
+  Hammer,
+  House,
   LayoutDashboard,
+  LifeBuoy,
   ListChecks,
   MessagesSquare,
-  FileText,
-  PanelsTopLeft,
-  CodeXml,
-  GitCompareArrows,
-  LifeBuoy,
-  Settings2,
-  ArrowUpRight,
+  Moon,
+  PanelLeft,
   Plus,
-  ArrowRight,
-  Clock3,
-  CircleCheckBig,
-  LockKeyhole,
-  BookOpen,
-  Play,
-  CalendarDays,
-  SquareStack,
-  UsersRound,
-  ArrowDownToLine,
-  Search,
-  Flower2,
-  Box,
-  ChevronDown,
-  Route,
-  Menu,
-  X,
-  TriangleAlert,
+  Settings2,
+  Sun,
+  type LucideIcon,
 } from "lucide-react";
 import type { Project } from "./Projects";
-import { Landscape } from "./Landscape";
-import { Dialog } from "./ui";
-const links = [
-  ["Dashboard", "Dashboard", LayoutDashboard],
-  ["Projects", "Projects", FolderKanban],
-  ["PRE", "Overview", PanelsTopLeft],
-  ["Requirements", "Requirements", ListChecks],
-  ["Decisions", "Decisions", MessagesSquare],
-  ["Brief", "Project brief", FileText],
-  ["MID", "Development", SquareStack],
-  ["Insights", "Codebase", CodeXml],
-  ["Replay", "Change requests", GitCompareArrows],
-  ["POST", "Maintenance", LifeBuoy],
-  ["Settings", "Project settings", Settings2],
-] as const;
+import { Button, Dialog } from "./ui";
+
+export const pages: Record<string, [string, LucideIcon]> = {
+  Dashboard: ["Dashboard", House],
+  Projects: ["Projects", FolderKanban],
+  PRE: ["Overview", LayoutDashboard],
+  Requirements: ["Requirements", ListChecks],
+  Decisions: ["Decisions", MessagesSquare],
+  Brief: ["Project brief", FileText],
+  MID: ["Development", Hammer],
+  Insights: ["Codebase", CodeXml],
+  Replay: ["Change requests", GitCompareArrows],
+  POST: ["Maintenance", LifeBuoy],
+  Settings: ["Project settings", Settings2],
+};
+// The project lifecycle is the menu, so it needs no second navigation bar.
+const stages: [string, string, string[]][] = [
+  ["PRE", "Plan", ["PRE", "Requirements", "Decisions", "Brief"]],
+  ["MID", "Build", ["MID", "Insights", "Replay"]],
+  ["POST", "Support", ["POST"]],
+];
+const titles: Record<string, string> = {
+  Dependencies: "Codebase",
+  Readiness: "Codebase",
+  Developer: "Developer workspace",
+  Client: "Client workspace",
+};
+
+export function Logo() {
+  return (
+    <svg viewBox="0 0 32 32" className="logo" aria-hidden="true">
+      <rect x="3" y="5" width="26" height="6" rx="1.4" fill="var(--ok)" />
+      <rect x="3" y="13" width="19" height="6" rx="1.4" fill="var(--warn)" />
+      <rect x="3" y="21" width="12" height="6" rx="1.4" fill="var(--miss)" />
+    </svg>
+  );
+}
+export function ThemeButton() {
+  // The attribute is the truth. Settings can change it too.
+  return (
+    <Button
+      className="ghost icon theme-button"
+      aria-label="Switch between light and dark"
+      onClick={() => {
+        const dark = document.documentElement.dataset.theme !== "light";
+        window.dispatchEvent(
+          new CustomEvent("briefready-theme", {
+            detail: dark ? "Light" : "Dark",
+          }),
+        );
+      }}
+    >
+      <Sun className="sun" />
+      <Moon className="moon" />
+    </Button>
+  );
+}
+
 type Shell = {
   projects: Project[];
   active: number;
@@ -72,116 +101,165 @@ export function Chrome({
 }: Shell) {
   const [menu, toggle] = useState(false),
     [help, guide] = useState(false),
-    [compact, fold] = useState(false);
+    [folded, fold] = useState(false);
   const p = projects[active];
-  const title = links.find((x) => x[0] === page)?.[1] ?? page;
+  const home = page === "Dashboard" || page === "Projects";
   useEffect(() => {
+    if (!menu) return;
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") toggle(false);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [menu]);
   const visit = (k: string) => {
     toggle(false);
-    go(k);
+    // An analysed request opens on its findings.
+    go(k === "Requirements" && p.openCount !== undefined ? "Analysis" : k);
   };
-  const items = (a: number, b: number) =>
-    links.slice(a, b).map(([k, t, I]) =>
-      mode === "Client" && k === "Insights" ? null : (
-        <button
-          key={k}
-          aria-current={page === k ? "page" : undefined}
-          aria-label={t}
-          onClick={() => visit(k)}
-        >
-          <I />
-          {t}
-          {k === "Decisions" && !!p.openCount && <em>{p.openCount}</em>}
-        </button>
-      ),
+  const current = (k: string) =>
+    page === k ||
+    (k === "Requirements" && page === "Analysis") ||
+    (k === "Insights" && ["Dependencies", "Readiness"].includes(page));
+  function item(k: string) {
+    if (mode === "Client" && k === "Insights") return null;
+    const [label, Icon] = pages[k];
+    return (
+      <button
+        key={k}
+        type="button"
+        className="navitem"
+        aria-current={current(k) ? "page" : undefined}
+        aria-label={label}
+        title={folded ? label : undefined}
+        onClick={() => visit(k)}
+      >
+        <Icon />
+        <span>{label}</span>
+        {k === "Decisions" && !!p.openCount && (
+          <em className="count amber">{p.openCount}</em>
+        )}
+      </button>
     );
+  }
   return (
     <>
       <div
         className={
-          "chrome " + (compact ? "fold " : "") + (menu ? "revealed" : "")
+          "chrome" + (folded ? " folded" : "") + (menu ? " revealed" : "")
         }
       >
         {menu && (
           <button
+            type="button"
             aria-label="Close navigation"
             className="veil"
             onClick={() => toggle(false)}
           />
         )}
         <div className="rail" role="navigation" aria-label="Project navigation">
-          <button className="wordmark" onClick={() => visit("Dashboard")}>
-            <svg viewBox="0 0 36 36" fill="none">
-              <rect width="36" height="36" rx="10" fill="#315af4" />
-              <path
-                fill="white"
-                d="M9 9h13l5 5H14zm0 8h18l-5 5H9zm0 8h11l-4 4H9z"
-              />
-            </svg>
-            BriefReady
+          <button
+            type="button"
+            className="wordmark"
+            onClick={() => visit("Dashboard")}
+          >
+            <Logo />
+            <span>BriefReady</span>
           </button>
-          <div className="railgroup">{items(0, 2)}</div>
-          <div className="railgroup projectLinks">
-            <div className="railcap">Current project</div>
-            <label className="switchProject">
-              <span className={"monogram " + (p.demo ? "demoIcon" : "")}>
-                {p.demo ? <Flower2 /> : p.name.slice(0, 1).toUpperCase()}
-              </span>
-              <b>{p.name}</b>
-              <ChevronsUpDown />
-              <select
-                aria-label="Switch project"
-                value={active}
-                onChange={(e) => {
-                  open(+e.target.value);
+          <div className="navgroup">
+            {item("Dashboard")}
+            {item("Projects")}
+          </div>
+          <div className="navgroup project">
+            <div className="switcher">
+              <label title="Switch project">
+                <span className="initial">
+                  {p.name.slice(0, 1).toUpperCase()}
+                </span>
+                <b>{p.name}</b>
+                <ChevronsUpDown />
+                <select
+                  aria-label="Switch project"
+                  value={active}
+                  onChange={(e) => {
+                    open(+e.target.value);
+                    toggle(false);
+                  }}
+                >
+                  {projects.map((x, i) => (
+                    <option value={i} key={i}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                aria-label="Create a project"
+                title="Create a project"
+                onClick={() => {
                   toggle(false);
+                  start();
                 }}
               >
-                {projects.map((x, i) => (
-                  <option value={i} key={i}>
-                    {x.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {items(2, 10)}
+                <Plus />
+              </button>
+            </div>
+            {stages.map(([code, name, keys]) => (
+              <div className="navstage" key={code}>
+                <div className="navcap">
+                  <span>{name}</span>
+                  <i>{code}</i>
+                </div>
+                {keys.map(item)}
+              </div>
+            ))}
           </div>
-          <div className="railgroup foot">
-            {items(10, 11)}
-            <button onClick={() => guide(true)}>
+          <div className="navgroup foot">
+            {item("Settings")}
+            <button
+              type="button"
+              className="navitem"
+              aria-label="Quick guide"
+              title={folded ? "Quick guide" : undefined}
+              onClick={() => {
+                toggle(false);
+                guide(true);
+              }}
+            >
               <BookOpen />
-              Quick guide
+              <span>Quick guide</span>
             </button>
           </div>
         </div>
         <div className="topline">
-          <button
+          <Button
+            className="ghost icon"
             aria-label="Toggle navigation"
             onClick={() =>
-              matchMedia("(max-width: 940px)").matches
+              matchMedia("(max-width: 60rem)").matches
                 ? toggle(!menu)
-                : fold(!compact)
+                : fold(!folded)
             }
           >
             <PanelLeft />
-          </button>
-          <i />
-          <span>
-            {page === "Dashboard" || page === "Projects" ? "Workspace" : p.name}
-          </span>
-          <ChevronRight />
-          <b>{title}</b>
-          <div className="spacer" />
+          </Button>
+          <div className="crumbs">
+            {!home && (
+              <>
+                <span>{p.name}</span>
+                <ChevronRight />
+              </>
+            )}
+            <b>{titles[page] ?? pages[page]?.[0] ?? page}</b>
+            {!home && (p.demo || p.demoChild) && (
+              <span className="tag info">Demo</span>
+            )}
+          </div>
+          <div id="project-actions" />
           <label className="viewpick">
-            <UsersRound />
-            {mode} view
-            <ChevronDown />
+            <span>{mode} view</span>
+            <ChevronsUpDown />
             <select
               aria-label="Workspace view"
               value={page === mode ? mode : ""}
@@ -197,290 +275,63 @@ export function Chrome({
               <option>Client</option>
             </select>
           </label>
-          <button
-            className="guest"
-            aria-label="Guest settings"
-            onClick={() => visit("Settings")}
-          >
-            G
-          </button>
+          <ThemeButton />
         </div>
       </div>
       {help && (
-        <Dialog title="A quick guide" close={() => guide(false)}>
-          <p>
-            Start with a project and describe the work in Requirements. After
-            analysis, use Decisions to resolve questions and Project brief to
-            review the draft.
-          </p>
-          <p>
-            Development holds milestone feedback. Change requests compares a
-            follow-up with your current findings. Maintenance opens a linked
-            request after delivery.
-          </p>
-          <p>
-            Switch views in the top bar to preview the client or developer
-            experience. Access to saved work depends on this browser’s project
-            cookie.
-          </p>
-          <button
-            className="primary"
-            onClick={() => {
-              guide(false);
-              toggle(false);
-              start();
-            }}
-          >
-            New project
-          </button>
+        <Dialog
+          title="Quick guide"
+          close={() => guide(false)}
+          footer={
+            <Button
+              className="primary"
+              onClick={() => {
+                guide(false);
+                start();
+              }}
+            >
+              New project
+            </Button>
+          }
+        >
+          <ol className="guide">
+            <li>
+              <b>Paste what the client said.</b>
+              <p>
+                Text, a document, a screenshot or a voice note.{" "}
+                <span className="cue ok">Green</span> is confirmed,{" "}
+                <span className="cue amber">yellow</span> is unclear and{" "}
+                <span className="cue miss">pink</span> is missing.
+              </p>
+            </li>
+            <li>
+              <b>Settle the open decisions.</b>
+              <p>
+                Answer one question at a time, or send them to the client. The
+                brief updates as you go.
+              </p>
+            </li>
+            <li>
+              <b>Share the brief for approval.</b>
+              <p>
+                The client reviews a fixed copy. Later messages go through
+                Change requests, which shows what they alter.
+              </p>
+            </li>
+            <li>
+              <b>Build, then support.</b>
+              <p>
+                Share milestones in Development. Maintenance opens a linked
+                project for work after delivery.
+              </p>
+            </li>
+          </ol>
+          <small>
+            Saved work belongs to this browser. Clearing its cookies removes
+            your access.
+          </small>
         </Dialog>
       )}
     </>
-  );
-}
-export function Dashboard({
-  projects,
-  active,
-  page,
-  go,
-  open,
-  start,
-  load,
-  loading,
-  problem,
-  remote,
-  browse,
-  live,
-  showGraph,
-}: Shell & {
-  load: () => void;
-  loading: boolean;
-  problem: string;
-  remote: { id: string; name: string; role?: string; inbox?: number }[];
-  browse: (id: string) => void;
-  live: () => void;
-  showGraph: () => void;
-}) {
-  const [query, search] = useState("");
-  const real = projects.filter((p) => !p.demo && !p.demoChild);
-  const total = (k: "openCount" | "ready" | "blocked") =>
-    real.reduce((a, p) => a + (p[k] ?? 0), 0);
-  const dash = page === "Dashboard";
-  const today = new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  }).format(new Date());
-  return (
-    <main className="board wrap">
-      <div className="boardTitle">
-        <div>
-          <h1>{page}</h1>
-          <p>{dash ? today : "Open a draft or restore a saved project."}</p>
-        </div>
-        <button className="primary" aria-label="+ New project" onClick={start}>
-          <Plus />
-          New project
-        </button>
-      </div>
-      {dash && (
-        <>
-          <section className="heroArt">
-            <Landscape />
-            <div className="heroText">
-              <span>
-                <Route />
-                Guided demo
-              </span>
-              <h2>Juniper Studio</h2>
-              <p>
-                Follow a clothing website from the first client request to
-                launch and beyond.
-              </p>
-              <button
-                onClick={() => {
-                  open(1);
-                  go("Requirements");
-                }}
-              >
-                Start walkthrough <ArrowRight />
-              </button>
-              <button disabled={loading} onClick={live}>
-                Start live Juniper
-              </button>
-            </div>
-          </section>
-          <div className="metrics">
-            {(
-              [
-                ["Projects", real.length, FolderKanban, "Projects"],
-                ["Open decisions", total("openCount"), Clock3, "Decisions"],
-                [
-                  "Ready for development",
-                  total("ready"),
-                  CircleCheckBig,
-                  "Readiness",
-                ],
-                ["Blocked tasks", total("blocked"), TriangleAlert, "Readiness"],
-              ] as const
-            ).map(([t, v, I, k], i) => (
-              <button
-                key={t}
-                onClick={() => {
-                  const id = projects.findIndex(
-                    (p) =>
-                      !p.demo &&
-                      !p.demoChild &&
-                      (i === 1 ? p.openCount : i === 2 ? p.ready : p.blocked),
-                  );
-                  if (i && id >= 0) {
-                    open(id);
-                    go(k);
-                  } else go("Projects");
-                }}
-              >
-                <span>
-                  <I />
-                </span>
-                <div>
-                  <small>{t}</small>
-                  <b>{v}</b>
-                </div>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-      <div className="sectionTitle">
-        <h2>{dash ? "Recent projects" : "All projects"}</h2>
-        {dash ? (
-          <button onClick={() => go("Projects")}>
-            View all <ArrowRight />
-          </button>
-        ) : (
-          <button onClick={load} disabled={loading}>
-            <ArrowDownToLine />
-            {loading ? "Loading…" : "Load saved projects"}
-          </button>
-        )}
-      </div>
-      {!dash && (
-        <>
-          <label className="projectSearch">
-            <Search />
-            <input
-              placeholder="Search projects"
-              aria-label="Search projects"
-              value={query}
-              onChange={(e) => search(e.target.value)}
-            />
-          </label>
-          {problem && <p role="status">{problem}</p>}
-          {remote.map((p) => (
-            <button
-              className="product-button"
-              key={p.id}
-              onClick={() =>
-                p.role === "client"
-                  ? location.assign("/#client=" + p.id)
-                  : browse(p.id)
-              }
-              disabled={loading}
-            >
-              Open {p.name} · {p.id.slice(0, 8)} · {p.role}{" "}
-              {p.inbox ? " · " + p.inbox + " in inbox" : ""}
-            </button>
-          ))}
-        </>
-      )}
-      <div className="projectList">
-        <div className="tableHead">
-          <span>Project name</span>
-          <span>Stage</span>
-          <span>Open decisions</span>
-          <span>Last activity</span>
-          <span />
-        </div>
-        {projects
-          .map((p, i) => ({ p, i }))
-          .reverse()
-          .filter(
-            ({ p }) =>
-              dash || p.name.toLowerCase().includes(query.toLowerCase()),
-          )
-          .slice(0, dash ? 5 : undefined)
-          .map(({ p, i }) => (
-            <div className="projectRow" key={i}>
-              <button onClick={() => open(i)} aria-label={p.name}>
-                <span className={"monogram " + (p.demo ? "demoIcon" : "")}>
-                  {p.demo ? <Flower2 /> : <Box />}
-                </span>
-                <b>{p.name}</b>
-                {(p.demo || p.demoChild) && <em>Demo</em>}
-              </button>
-              <span>
-                <b className={p.demo ? "midStage" : "preStage"}>
-                  {p.parent !== undefined ? "POST" : p.demo ? "MID" : "PRE"}
-                </b>
-                {p.parent !== undefined
-                  ? "Support"
-                  : p.demo
-                    ? "Development"
-                    : "Planning"}
-              </span>
-              <span>{p.openCount ?? "—"}</span>
-              <span>{p.activity}</span>
-              <button
-                aria-label={"Open " + p.name + " workspace"}
-                onClick={() => open(i)}
-              >
-                <ChevronRight />
-              </button>
-            </div>
-          ))}
-        {!dash &&
-          !projects.some((p) =>
-            p.name.toLowerCase().includes(query.toLowerCase()),
-          ) && <p>No matching projects.</p>}
-      </div>
-      {!dash && (
-        <div className="reg-tools">
-          <button onClick={showGraph}>
-            View dependency graph <ArrowUpRight />
-          </button>
-          <p>
-            Scanning saves a project snapshot on the server. You can also save
-            drafts from Decisions or Project brief.
-          </p>
-        </div>
-      )}
-      {dash && real.some((p) => p.openCount || p.parent !== undefined) && (
-        <>
-          <div className="sectionTitle">
-            <h2>Needs attention</h2>
-          </div>
-          {projects.map((p, i) =>
-            !p.demo &&
-            !p.demoChild &&
-            (p.openCount || p.parent !== undefined) ? (
-              <button
-                className="attention"
-                key={i}
-                onClick={() => {
-                  open(i);
-                  if (p.openCount) go("Decisions");
-                }}
-              >
-                {p.name} ·{" "}
-                {p.openCount
-                  ? p.openCount + " open decisions"
-                  : "Support request"}
-                <ArrowRight />
-              </button>
-            ) : null,
-          )}
-        </>
-      )}
-    </main>
   );
 }

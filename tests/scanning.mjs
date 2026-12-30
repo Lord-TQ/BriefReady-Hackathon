@@ -112,6 +112,11 @@ try {
   await nav(p, "Projects");
   await click("Load saved projects");
   await click(/^Open My project ·/);
+  // An analysed project reopens on its findings.
+  await p
+    .locator(".steps")
+    .getByRole("button", { name: /Request/ })
+    .click();
   await button("View codebase evidence").waitFor();
   await click("View codebase evidence");
   await p.getByText("Saved scan 2", { exact: true }).waitFor();

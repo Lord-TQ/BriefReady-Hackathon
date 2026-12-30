@@ -75,7 +75,7 @@ try {
     }
   }
   console.log("Restore, roles and used invitations passed");
-  await click(owner, "Cancel");
+  await click(owner, "Close");
   const endpoint = base + "api/projects/" + id;
   assert.equal(
     (await client.request.get(endpoint + "/readiness")).status(),
@@ -93,7 +93,7 @@ try {
   await shot(dev, "Developer");
   await click(dev, "Mark handled");
   await dev.getByText(/Bug report · handled/).waitFor();
-  await click(dev, "Cancel");
+  await click(dev, "Close");
   await click(dev, "Analyse request");
   await click(dev, "Resolve questions");
   await dev.getByText(/Choose questions ·/).click();
@@ -105,6 +105,7 @@ try {
   await dev.getByText(/Shared record #/).waitFor();
   await click(client, "Refresh activity");
   await click(client, /questions · pending/);
+  await client.getByRole("textbox", { name: /Answer:/ }).waitFor();
   assert.equal(
     await client.getByRole("textbox", { name: /Answer:/ }).count(),
     1,
@@ -156,7 +157,7 @@ try {
   );
   await click(owner, "Manage");
   await click(owner, "Delete project");
-  await owner.getByText("Load saved projects").waitFor();
+  await owner.getByRole("button", { name: "Load saved projects" }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
     "Three browser workspaces, permissions, inbox, assignment, answers, approvals, readiness, conflict recovery and deletion passed",

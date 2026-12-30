@@ -56,6 +56,7 @@ try {
       await fits();
     }
     const clear = p.getByRole("button", { name: "Clear session…" });
+    await p.evaluate(() => (window.decline = true));
     await clear.focus();
     await p.keyboard.press("Enter");
     await p.getByRole("dialog").waitFor();

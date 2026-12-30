@@ -1,4 +1,5 @@
 import { request, ServiceError } from "./api";
+import { ask } from "./ui";
 import React, { useState, useEffect, useRef } from "react";
 import {
   Paperclip,
@@ -236,7 +237,7 @@ function Attachment({
           {item.name}
         </strong>
         <button
-          className="quiet"
+          className="btn ghost"
           aria-label={"Remove " + item.name}
           disabled={locked}
           onClick={onRemove}
@@ -270,7 +271,7 @@ function Attachment({
               : "Reading file"}
       </small>
       {item.error && (
-        <p role="alert" className="warn">
+        <p role="alert" className="note warn">
           {item.error}
         </p>
       )}
@@ -351,10 +352,12 @@ function Attachment({
 }
 
 export function Importer({
+  compact,
   available,
   used,
   onUse,
 }: {
+  compact?: boolean;
   available: boolean;
   // Length of the text these attachments are added to.
   used: number;
@@ -424,9 +427,10 @@ export function Importer({
   }
   async function record() {
     if (
-      !window.confirm(
-        "Does everyone agree to being recorded? The recording stays in this tab unless you choose to send it to Google for transcription.",
-      )
+      !(await ask("Does everyone agree to being recorded?", {
+        body: "The recording stays in this tab unless you choose to send it to Google for transcription.",
+        yes: "Start recording",
+      }))
     )
       return;
     setError("");
@@ -486,20 +490,22 @@ export function Importer({
   return (
     <>
       <button
-        className="quiet"
+        className="btn ghost"
         onClick={() => {
           setOpen(true);
           modal.current?.showModal();
         }}
       >
         <Paperclip />
-        {available
-          ? "Attach audio, image, video or document"
-          : "Attach document"}
+        {compact
+          ? "Attach"
+          : available
+            ? "Attach audio, image, video or document"
+            : "Attach document"}
       </button>
       {available && !open && (
         <button
-          className="quiet"
+          className="btn ghost"
           disabled={locked}
           onClick={() => {
             setOpen(true);
@@ -508,7 +514,7 @@ export function Importer({
           }}
         >
           <Mic />
-          Record voice note
+          {compact ? "Record" : "Record voice note"}
         </button>
       )}
       <dialog
@@ -529,7 +535,7 @@ export function Importer({
         {open && (
           <>
             <button
-              className="close"
+              className="btn ghost icon close"
               aria-label="Close"
               disabled={locked}
               onClick={close}
@@ -592,7 +598,7 @@ export function Importer({
               )}
             </div>
             {error && (
-              <p role="alert" className="warn">
+              <p role="alert" className="note warn">
                 {error}
               </p>
             )}
@@ -623,7 +629,11 @@ export function Importer({
                   Google Gemini. Only share material you have permission to
                   process. Obtain consent before recording others.
                 </p>
-                <button className="primary" disabled={locked} onClick={send}>
+                <button
+                  className="btn primary"
+                  disabled={locked}
+                  onClick={send}
+                >
                   {waiting.some((i) => i.attempted) ? "Retry sending" : "Send"}{" "}
                   {waiting.length > 1 ? waiting.length + " files " : ""}to
                   Gemini for transcription
@@ -647,7 +657,7 @@ export function Importer({
                       : ""}
                 </small>
                 <button
-                  className="primary"
+                  className="btn primary"
                   disabled={
                     locked || unread || length > requestLimit || unclear
                   }

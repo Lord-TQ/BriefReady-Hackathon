@@ -18,7 +18,8 @@ import { juniper } from "./juniper";
 import { join } from "./origin";
 import type { Claim } from "./types";
 import { Copy, RefreshCw } from "lucide-react";
-import { Button } from "./ui";
+import { ask, Button, Questions } from "./ui";
+import { Logo, ThemeButton } from "./WorkspaceChrome";
 type RecordView = {
   createdBy: string;
   createdAt: string;
@@ -95,7 +96,12 @@ export function Rows({
     void run(refresh);
   }, [id]);
   async function decide(status: string) {
-    if (!detail || !confirm("Submit this final response? It cannot be edited."))
+    if (
+      !detail ||
+      !(await ask("Submit this final response? It cannot be edited.", {
+        yes: "Submit",
+      }))
+    )
       return;
     await post(
       path + "/" + detail.number,
@@ -475,8 +481,8 @@ export function Sharing({
           it.
         </p>
         <Button
-          onClick={() => {
-            if (confirm("Simulate approval of this draft?"))
+          onClick={async () => {
+            if (await ask("Simulate approval of this draft?"))
               approve(JSON.stringify(state));
           }}
         >
@@ -499,13 +505,13 @@ export function Sharing({
     );
   async function submit(kind: string) {
     if (
-      !confirm(
+      !(await ask(
         kind === "invite"
           ? "Create a one-use client invitation? Anyone with the link can read and respond to shared records."
           : kind === "save"
             ? "Save this draft and reviewed source text on the project server?"
             : "Save the draft and share a frozen record with this project’s clients? This may replace a pending review.",
-      )
+      ))
     )
       return;
     lock(true);
@@ -666,12 +672,12 @@ export function Sharing({
           id={session.saved.id}
           key={session.saved.version + msg}
           design={include}
-          apply={(questions, answers) => {
+          apply={async (questions, answers) => {
             const fit = matchAnswers(questions, answers, claims);
             if (!Object.keys(fit.answers).length)
               return say("No answers match the current open questions.");
             if (
-              confirm(
+              await ask(
                 "Add matching answers to this draft? " +
                   fit.left.length +
                   " unmatched answers will stay in the record.",
@@ -747,11 +753,18 @@ export function ClientReview({ token, id }: { token?: string; id?: string }) {
   }
   return (
     <main className="wrap clientReview">
-      <h1>BriefReady · Client review</h1>
+      <div className="clienttop">
+        <Logo />
+        <b>BriefReady</b>
+        <ThemeButton />
+      </div>
+      <Questions />
+      <h1>{project ? "Your project" : "You’re invited to a project"}</h1>
       <section className="surface">
         <p>
-          Only shared records appear here. Your browser cookie keeps your
-          access.
+          {project
+            ? "Answer questions, approve the scope and ask for changes. Only what the team shared with you appears here."
+            : "Accept to answer questions, review the scope and approve changes. No account needed: this browser keeps your access."}
         </p>
         {project ? (
           <>
@@ -814,7 +827,11 @@ export function ClientReview({ token, id }: { token?: string; id?: string }) {
           </>
         ) : null}
         {project && <CopyText text={draft} />}
-        <Button disabled={busy || (!!project && !draft.trim())} onClick={act}>
+        <Button
+          className="btn primary"
+          disabled={busy || (!!project && !draft.trim())}
+          onClick={act}
+        >
           {project ? "Submit request" : "Accept invitation"}
         </Button>
         <p role="status">{error}</p>
@@ -871,9 +888,9 @@ export function ShareSite({
     try {
       const link = website(url);
       if (
-        !confirm(
+        !(await ask(
           "Share this website with project clients? This creates a separate delivery review.",
-        )
+        ))
       )
         return;
       const r = await post("/" + id + "/records", {
@@ -910,7 +927,7 @@ export function ShareSite({
         delivery review.
       </p>
       <Button
-        className="primary"
+        className="btn primary"
         disabled={busy || !url.trim()}
         onClick={share}
       >
@@ -953,9 +970,10 @@ export function ProgressLog({
     const title =
       preview ?? "Milestone · " + name.trim() + " · " + percent + "%";
     if (
-      !confirm(
-        "Send " + title + " for client review? This creates a separate record.",
-      )
+      !(await ask("Send for client review?", {
+        body: title + " · This creates a separate record.",
+        yes: "Send",
+      }))
     )
       return;
     lock(true);

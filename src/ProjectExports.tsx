@@ -110,7 +110,7 @@ export function ProjectExports({
         {body}
       </pre>
       <Button
-        className="primary"
+        className="btn primary"
         disabled={!documents[format]}
         onClick={() =>
           saveMarkdown("BriefReady-" + format.replaceAll(" ", "-"), body)

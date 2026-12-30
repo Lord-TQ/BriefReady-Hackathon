@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Copy, Save, Users, Inbox, Trash2 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Copy, Save, Settings2, Users, Inbox, Trash2 } from "lucide-react";
 import { api, saveProject, explain, type Snapshot } from "./projectApi";
 import type { SessionProps } from "./RoleViews";
-import { Button, Dialog } from "./ui";
+import { ask, Button, Dialog } from "./ui";
 import { Rows } from "./Sharing";
 export function ProjectBar({
   session: s,
@@ -57,10 +58,14 @@ export function ProjectBar({
       s.rename(next.name);
     });
   }
-  if (s.isSample || s.viewMode === "Client") return null;
-  return (
-    <div className="wrap projectActions">
-      <span>
+  const [slot, place] = useState<HTMLElement | null>(null);
+  useEffect(() => place(document.getElementById("project-actions")), []);
+  const away = ["Inactive", "Dashboard", "Projects", "Settings"];
+  if (s.isSample || s.viewMode === "Client" || !slot || away.includes(s.role))
+    return null;
+  return createPortal(
+    <div className="projectActions">
+      <span className="savestate" data-dirty={dirty || undefined}>
         {busy
           ? "Working…"
           : dirty
@@ -80,6 +85,7 @@ export function ProjectBar({
           open("Project details");
         }}
       >
+        <Settings2 />
         Manage
       </Button>
       {id && (
@@ -143,11 +149,11 @@ export function ProjectBar({
                       onClick={() =>
                         run(async () => {
                           if (
-                            !confirm(
-                              "Permanently delete " +
-                                s.projectName +
-                                " and its records for everyone?",
-                            )
+                            !(await ask("Delete " + s.projectName + "?", {
+                              body: "This permanently deletes the project and its records for everyone. It cannot be undone.",
+                              yes: "Delete project",
+                              danger: true,
+                            }))
                           )
                             return;
                           await api("/" + id, { method: "DELETE" });
@@ -177,7 +183,8 @@ export function ProjectBar({
           )}
         </Dialog>
       )}
-    </div>
+    </div>,
+    slot,
   );
 }
 function People({ id }: { id: string }) {
@@ -206,7 +213,10 @@ function People({ id }: { id: string }) {
             new Date(r.expiresAt).toLocaleString(),
         );
       }
-      if (remove && confirm("Revoke this access?")) {
+      if (
+        remove &&
+        (await ask("Revoke this access?", { yes: "Revoke", danger: true }))
+      ) {
         await api(base + remove, { method: "DELETE" });
         if (remove === "/invites") link("");
       }

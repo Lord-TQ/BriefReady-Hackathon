@@ -32,13 +32,13 @@ try {
     );
     await locator.screenshot({ path: "test-results/" + name + ".png" });
   };
-  await capture(p, p.locator(".heroArt"), "Juniper");
+  await capture(p, p.locator(".hero"), "Juniper");
   await click("Start live Juniper");
   await click("Share");
   const invite = p.waitForResponse((r) => r.url().endsWith("/invites"));
   await click("Invite client");
   const { token } = await (await invite).json();
-  await click("Cancel");
+  await click("Close");
   await client.goto(base + "#invite=" + token);
   await click("Accept invitation", client);
   async function request(label, title) {

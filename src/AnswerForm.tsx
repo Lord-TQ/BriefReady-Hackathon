@@ -3,13 +3,12 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  ClipboardCheck,
   Copy,
   Send,
   Undo2,
 } from "lucide-react";
+import { Logo } from "./WorkspaceChrome";
 import { choices, reply, unsure, type Answers, type Ask } from "./answers";
-import "./answers.css";
 
 const months =
   "January February March April May June July August September October November December".split(
@@ -113,16 +112,10 @@ export function ClientPage({ list }: { list?: Ask[] }) {
   const text = list ? reply(list, answers) : "";
   return (
     <>
-      <header>
-        <div className="bar wrap">
-          <span className="brand">
-            <span>
-              <ClipboardCheck size={23} />
-            </span>
-            Brief<span className="green">Ready</span>
-          </span>
-        </div>
-      </header>
+      <div className="wrap clienttop">
+        <Logo />
+        <b>BriefReady</b>
+      </div>
       <main className="wrap client">
         {!list ? (
           <section className="panel">
@@ -149,7 +142,7 @@ export function ClientPage({ list }: { list?: Ask[] }) {
                 {count} of {list.length} answered
               </small>
               <button
-                className="primary"
+                className="btn primary"
                 disabled={!count}
                 onClick={async () => {
                   try {
@@ -262,12 +255,12 @@ export function AnswerPanel({
             onChange={(e) => setPasted(e.target.value)}
           />
           {error && (
-            <p role="alert" className="warn">
+            <p role="alert" className="note warn">
               {error}
             </p>
           )}
           <button
-            className="primary"
+            className="btn primary"
             disabled={!pasted.trim()}
             onClick={() => {
               const found = read(pasted);
@@ -290,7 +283,7 @@ export function AnswerPanel({
           <div className="row">
             <small>Vague or undecided answers stay open.</small>
             <button
-              className="primary"
+              className="btn primary"
               disabled={!count}
               onClick={() => onApply(answers)}
             >
@@ -340,7 +333,7 @@ export function NextQuestion({
               : "All done"}
         </small>
         {onUndo && (
-          <button className="quiet" onClick={onUndo}>
+          <button className="btn ghost" onClick={onUndo}>
             <Undo2 />
             Undo
           </button>
@@ -354,7 +347,7 @@ export function NextQuestion({
           }}
         >
           <h2>{ask.question}</h2>
-          {note && <p className="warn">{note}</p>}
+          {note && <p className="note warn">{note}</p>}
           {alternatives && alternatives.length > 1 && (
             <div className="chips">
               {[...new Set(alternatives)].map((x) => (
@@ -410,10 +403,10 @@ export function NextQuestion({
             onChange={(e) => setValue(e.target.value)}
           />
           <div className="row">
-            <button type="button" className="quiet" onClick={onSkip}>
+            <button type="button" className="btn ghost" onClick={onSkip}>
               {unsure}
             </button>
-            <button className="primary" disabled={!value.trim()}>
+            <button className="btn primary" disabled={!value.trim()}>
               Next
               <ArrowRight />
             </button>
@@ -431,7 +424,7 @@ export function NextQuestion({
               : "The brief is ready to review and copy."}
           </p>
           {skipped > 0 && (
-            <button className="quiet green" onClick={onRevisit}>
+            <button className="btn ghost" onClick={onRevisit}>
               Go back to skipped questions
             </button>
           )}

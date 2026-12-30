@@ -1,12 +1,36 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%233159e9%22/%3E%3Cpath d=%22M7 8h17v4H7zm0 6h14v4H7zm0 6h9v4H7z%22 fill=%22white%22/%3E%3C/svg%3E" /><title>BriefReady · Project workspace</title>
-    <meta name="theme-color" content="#3059e9" />
+    <title>BriefReady · Project workspace</title>
+    <meta
+      name="description"
+      content="Turn a client message into a brief where every line traces back to what the client said."
+    />
+    <meta name="color-scheme" content="dark light" />
+    <!-- The app has its own dark theme. This stops Dark Reader from recolouring it. -->
+    <meta name="darkreader-lock" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23121414%22/%3E%3Cpath d=%22M7 8.5h18v4H7z%22 fill=%22%2383e2ab%22/%3E%3Cpath d=%22M7 14.5h13v4H7z%22 fill=%22%23ffd863%22/%3E%3Cpath d=%22M7 20.5h8v4H7z%22 fill=%22%23ff9dba%22/%3E%3C/svg%3E"
+    />
+    <script>
+      // Before the first paint, so the page never flashes the wrong theme.
+      (function () {
+        var stored;
+        try {
+          stored = localStorage.getItem("briefready-theme");
+        } catch (e) {}
+        var dark =
+          stored === "Dark" ||
+          (stored !== "Light" &&
+            matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      })();
+    </script>
   </head>
-  <body style="margin: 0">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

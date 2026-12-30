@@ -1,3 +1,4 @@
+import "./navigation.mjs";
 import { chromium } from "playwright";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import assert from "node:assert/strict";

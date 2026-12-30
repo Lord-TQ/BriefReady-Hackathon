@@ -1,0 +1,360 @@
+/* The fictional websites shown inside the app. They keep their own colours in
+   both themes, because they stand for a client's site and not for this one. */
+@layer mock {
+  .sampleSite {
+    height: 280px;
+    border-radius: 14px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: #e1ecf6;
+    color: #12294e;
+    container-type: inline-size;
+  }
+  .sampleFrame {
+    position: sticky;
+    top: 0;
+    height: 280px;
+    overflow: hidden;
+  }
+  .sampleScene {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    padding: 6%;
+    gap: 6%;
+    background: inherit;
+    overflow: hidden;
+  }
+  .sampleScene > div {
+    width: 57%;
+    z-index: 1;
+  }
+  .sampleScene strong {
+    display: block;
+    font-size: clamp(20px, 7cqw, 54px);
+    line-height: 1.02;
+    margin: 16px 0;
+    letter-spacing: -0.045em;
+  }
+  .sampleScene i {
+    width: 36%;
+    aspect-ratio: 1;
+    border-radius: 50% 50% 6% 6%;
+    background:
+      radial-gradient(circle at 63% 31%, #fdf3c6 0 10%, transparent 11%),
+      linear-gradient(155deg, transparent 55%, #324b42 56% 70%, #122824 71%),
+      linear-gradient(30deg, #c97352 43%, #efc38f 44%);
+    box-shadow: 8px 8px 0 #0001;
+  }
+  .sampleScene:nth-child(2) {
+    flex-direction: row-reverse;
+    filter: hue-rotate(60deg);
+  }
+  .sampleScene:nth-child(3) {
+    filter: hue-rotate(180deg);
+  }
+  .sampleScene span {
+    font-size: 13px;
+    border-bottom: 1px solid;
+  }
+  .style1 {
+    background: white;
+    color: #111;
+  }
+  .style1 strong {
+    font-weight: 300;
+  }
+  .style1 i {
+    border-radius: 50%;
+    filter: grayscale(1);
+  }
+  .style2 {
+    background: #f9e9d5;
+    color: #603120;
+    font-family: Georgia, serif;
+  }
+  .style2 i {
+    border-radius: 0;
+    aspect-ratio: 3/4;
+  }
+  .style3 {
+    background: linear-gradient(120deg, #efeaff, #d5deff);
+    color: #352286;
+  }
+  .style3 i {
+    background: repeating-linear-gradient(30deg, #8d76e9 0 8%, #5442c8 9% 15%);
+    border-radius: 30%;
+  }
+  .style4 {
+    background: #1c2721;
+    color: #ebd6a5;
+    font-family: Georgia, serif;
+  }
+  .style4 strong {
+    font-style: italic;
+    font-weight: 400;
+  }
+  .style5 {
+    background: #dbff58;
+    color: #121811;
+  }
+  .style5 strong {
+    font-weight: 1000;
+    font-size: 10cqw;
+  }
+  .style5 i {
+    border-radius: 0;
+    background: #171a14;
+    clip-path: polygon(0 0, 100% 50%, 0 100%, 30% 50%);
+  }
+  .style6 {
+    background: #fdc4ca;
+    color: #72194b;
+  }
+  .style6 i {
+    border-radius: 50%;
+    background: repeating-radial-gradient(#e24e22 0 8%, #fbdf55 9% 15%);
+  }
+  .style7 {
+    background: #fff;
+    color: #452710;
+  }
+  .style7 i {
+    border-radius: 6px;
+    box-shadow:
+      12px 12px #dcae89,
+      24px 24px #ffe4c6;
+  }
+  .style7 span {
+    background: #382319;
+    color: white;
+    padding: 7px;
+  }
+  .style8 {
+    background: #10182b;
+    color: white;
+  }
+  .style8 i {
+    position: absolute;
+    width: 80%;
+    right: -22%;
+    border-radius: 50%;
+    filter: hue-rotate(180deg) brightness(0.7);
+  }
+  .sample-preview {
+    padding: 22px;
+    background: #f4eee4;
+    border-radius: 12px;
+  }
+  .sample-preview strong {
+    font:
+      600 28px Georgia,
+      serif;
+  }
+  .sample-swatches {
+    display: flex;
+    gap: 8px;
+  }
+  .sample-swatches span {
+    flex: 1;
+    padding: 40px 5px 10px;
+    text-align: center;
+    background: #92513d;
+    color: white;
+  }
+  .sample-swatches span:nth-child(2) {
+    background: #56654d;
+  }
+  .sample-swatches span:last-child {
+    background: #ddc999;
+    color: #302913;
+  }
+  .graph-frame {
+    max-width: 100%;
+    overflow: auto;
+    max-height: 460px;
+    border-radius: 14px;
+    background:
+      radial-gradient(#cdd9d1 1px, transparent 1px) 0 0/16px 16px,
+      #f4f7f3;
+    border: 1px solid var(--line);
+    cursor: grab;
+  }
+  .graph-plane {
+    position: relative;
+    transform-origin: top left;
+    width: 660px;
+    height: 580px;
+  }
+  .graph-plane svg {
+    width: 660px;
+    height: 580px;
+  }
+  .graph-plane button {
+    position: absolute;
+    width: 248px;
+    height: 114px;
+    border: 1px solid #c0ccc5;
+    background: white;
+    padding: 15px;
+    border-radius: 12px;
+    display: grid;
+    text-align: left;
+    font-size: 16px;
+    box-shadow: 0 3px 9px #23442d0c;
+  }
+  .graph-plane button.related {
+    border: 2px solid var(--green);
+  }
+  .graph-plane button[aria-pressed="true"] {
+    background: var(--green);
+    color: white;
+  }
+  .graph-plane button[aria-pressed="true"] small {
+    color: #eef8f2;
+  }
+  .graph-plane small {
+    font-size: 13px;
+  }
+  @page {
+    size: A4;
+    margin: 18mm;
+  }
+  .boutique {
+    margin: 16px 0;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #f8f5ee;
+    color: #34281e;
+  }
+  .boutique > .row,
+  .swatches {
+    display: flex;
+    justify-content: space-between;
+    padding: 17px;
+    align-items: center;
+  }
+  .boutique strong {
+    letter-spacing: 3px;
+    font-family: Georgia, serif;
+    font-size: 18px;
+  }
+  .boutique button {
+    font-size: 12px;
+    border-bottom: 1px solid #9d8873;
+    padding: 5px 0;
+    border-radius: 0;
+    color: inherit;
+  }
+  .collection {
+    padding: 20px 0 20px 6%;
+    display: grid;
+    align-items: center;
+    grid-template-columns: 45% 55%;
+    transition: background 0.3s;
+  }
+  .collection svg {
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(4px 8px 6px #61462e30);
+  }
+  .boutique h2 {
+    font:
+      normal clamp(24px, 2.6vw, 44px)/1.04 Georgia,
+      serif;
+    letter-spacing: -1px;
+    margin: 18px 0 24px;
+  }
+  .boutique .swatches {
+    justify-content: center;
+    gap: 18px;
+  }
+  .boutique .swatches button[aria-pressed="true"] {
+    background: none;
+    color: inherit;
+    border-color: currentColor;
+    border-width: 2px;
+  }
+  .boutique form {
+    padding: 22px;
+  }
+  .boutique textarea {
+    width: 100%;
+    padding: 14px;
+  }
+  dialog:has(.boutique) {
+    width: min(760px, 95vw);
+    max-height: 90vh;
+  }
+  .boutique .collection button svg {
+    width: 16px;
+  }
+  .reviewCanvas {
+    position: relative;
+    isolation: isolate;
+  }
+  .reviewCanvas iframe {
+    width: 100%;
+    display: block;
+    height: min(55vh, 560px);
+    border: 1px solid #ccd6e6;
+    border-radius: 12px;
+  }
+  .reviewCanvas .reviewGlass,
+  .reviewCanvas .reviewLines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent !important;
+    border: 0;
+    box-shadow: none;
+    cursor: crosshair;
+    padding: 0;
+    transform: none;
+  }
+  .reviewCanvas .reviewLines {
+    pointer-events: none;
+  }
+  .reviewPin {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    width: 26px;
+    height: 26px;
+    background: #2455ea;
+    color: white;
+    border: 2px solid white;
+    box-shadow: 0 2px 6px #17264745;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    font: 700 13px system-ui;
+  }
+  .reviewPin.target {
+    background: #077958;
+  }
+  .boutique.flipped .collection {
+    grid-template-columns: 55% 45%;
+  }
+  .boutique.flipped .collection > svg {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .boutique.above {
+    display: flex;
+    flex-direction: column;
+  }
+  .boutique.above .swatches {
+    order: -1;
+  }
+  .boutique.above > .row {
+    order: -2;
+  }
+  .reviewCanvas {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

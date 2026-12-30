@@ -38,7 +38,7 @@ Preserve the Understand → Analyse → Generate → Verify workflow. Verificati
 | Extraction | `src/extract.ts` implements browser rules and source spans. `gemini.ts` handles structured extraction, Zod validation, deterministic checks, at most one targeted repair and a separate review call to the same model. `requestGemini()` retries a passing provider failure once, never a 4xx. |
 | Shared reasoning | `src/types.ts` defines the data contracts. Both extraction paths feed `analyse()` in `src/pipeline.ts` for reconciliation, quality terms, contextual gaps and question ranking. `src/ontology.ts` lists the decisions each kind of job needs. Add a job type there, with a test in `tests/ontology.test.ts`. Keep this module usable in the browser and Node. |
 | Outputs | `sections()`, `tasks()` and `unresolved()` in `src/pipeline.ts` drive `src/main.tsx`. Check evidence highlighting, manual flags, copy, Markdown and print when changing these. |
-| Scope Replay | `src/replay.ts` handles follow-up findings, matching, date differences and draft generation. `src/ReplayPanel.tsx` handles review decisions and manual matching. Styles live in `src/style.css` and `src/replay.css`. |
+| Scope Replay | `src/replay.ts` handles follow-up findings, matching, date differences and draft generation. `src/ReplayPanel.tsx` handles review decisions and manual matching. Styles live in `src/app.css`, on the tokens in `src/theme.css`. |
 
 ## Product invariants
 

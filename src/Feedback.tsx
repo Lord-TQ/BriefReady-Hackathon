@@ -77,7 +77,7 @@ export function SubmitFeedback({
   return (
     <span className="sendFeedback">
       <Button
-        className="primary"
+        className="btn primary"
         disabled={busy || !text.trim() || sent === value}
         onClick={submit}
       >
