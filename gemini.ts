@@ -78,13 +78,44 @@ Preserve the following distinctions:
 - Undecided features each need a distinct named Unclear claim. Use concise noun phrases as values. Group a speaker's related responsibilities and quote the complete assignment including the speaker.`;
 // Overload, timeouts and garbled answers often pass on a second try. A used-up
 // quota or a refused request does not.
+export type GeminiMetrics = {
+  attempts: number;
+  retries: number;
+  failedAttempts: number;
+  responsesWithUsage: number;
+  promptTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+};
+
+export const geminiMetrics = (): GeminiMetrics => ({
+  attempts: 0,
+  retries: 0,
+  failedAttempts: 0,
+  responsesWithUsage: 0,
+  promptTokens: 0,
+  outputTokens: 0,
+  totalTokens: 0,
+});
+
 export async function requestGemini(...args: Parameters<typeof send>) {
+  const metrics = args[4];
+  async function attempt() {
+    if (metrics) metrics.attempts++;
+    try {
+      return await send(...args);
+    } catch (error) {
+      if (metrics) metrics.failedAttempts++;
+      throw error;
+    }
+  }
   try {
-    return await send(...args);
+    return await attempt();
   } catch (error) {
     if (/^Provider status 4/.test((error as Error).message)) throw error;
+    if (metrics) metrics.retries++;
     await new Promise((resolve) => setTimeout(resolve, 500));
-    return send(...args);
+    return attempt();
   }
 }
 async function send(
@@ -92,6 +123,7 @@ async function send(
   input: unknown,
   responseSchema: unknown,
   media?: unknown,
+  metrics?: GeminiMetrics,
 ) {
   const model = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
   const response = await fetch(
@@ -123,6 +155,17 @@ async function send(
   );
   if (!response.ok) throw Error("Provider status " + response.status);
   const body = await response.json();
+  const usage = body.usageMetadata;
+  if (metrics && Number.isFinite(usage?.totalTokenCount)) {
+    metrics.responsesWithUsage++;
+    metrics.promptTokens += Number.isFinite(usage.promptTokenCount)
+      ? usage.promptTokenCount
+      : 0;
+    metrics.outputTokens += Number.isFinite(usage.candidatesTokenCount)
+      ? usage.candidatesTokenCount
+      : 0;
+    metrics.totalTokens += usage.totalTokenCount;
+  }
   return JSON.parse(body.candidates[0].content.parts.at(-1).text);
 }
 const measurable =
@@ -355,14 +398,12 @@ function sourceLocations(source: string, quote: string) {
 // A model can settle a contradiction by itself, reporting one budget or date and
 // never mentioning the other. If it left out a value the local rules found in
 // conflict, put every side back as an open question.
-function withConflicts(source: string, claims: Claim[]) {
+function withConflicts(localClaims: Claim[], claims: Claim[]) {
   const overlaps = (a: Claim, b: Claim) =>
     a.evidence.some((x) =>
       b.evidence.some((y) => x.start < y.end && x.end > y.start),
     );
-  const disputed = analyse(source).claims.filter(
-    (c) => c.reason === conflicting,
-  );
+  const disputed = localClaims.filter((c) => c.reason === conflicting);
   for (const question of new Set(disputed.map((c) => c.question))) {
     const sides = disputed.filter((c) => c.question === question);
     if (sides.every((s) => claims.some((c) => overlaps(c, s)))) continue;
@@ -377,9 +418,9 @@ function withConflicts(source: string, claims: Claim[]) {
   return claims;
 }
 // The model skips "like Amazon", although it can multiply the work. Keep it open.
-function withExamples(source: string, claims: Claim[]) {
+function withExamples(localClaims: Claim[], claims: Claim[]) {
   return claims.concat(
-    analyse(source).claims.filter(
+    localClaims.filter(
       (e) =>
         e.reason === compared &&
         !claims.some(
@@ -525,8 +566,9 @@ export async function semantic(source: string, call = requestGemini) {
     );
   // The reviewer sees every side of a conflict. With one missing, it rejects an
   // unrelated claim instead.
+  const localClaims = analyse(source).claims;
   const restore = (claims: Claim[]) =>
-    withExamples(source, withConflicts(source, claims));
+    withExamples(localClaims, withConflicts(localClaims, claims));
   const claims = restore(
     candidates.map((c) => ({
       ...c,

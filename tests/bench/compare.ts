@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { requestGemini, semantic } from "../../gemini";
+import {
+  geminiMetrics,
+  requestGemini,
+  semantic,
+  type GeminiMetrics,
+} from "../../gemini";
 import { span } from "../../src/extract";
 import { analyse } from "../../src/pipeline";
 import { categories, type Result } from "../../src/types";
@@ -44,7 +49,11 @@ export async function compare(cases: BenchmarkCase[], call = requestGemini) {
   const local: ScoreRow[] = [];
   const raw: ScoreRow[] = [];
   const hybrid: ScoreRow[] = [];
-  const providerRequests: { id: string; stages: number }[] = [];
+  const providerRequests: {
+    id: string;
+    stages: number;
+    usage: GeminiMetrics;
+  }[] = [];
   const failures: {
     id: string;
     stage: "first pass" | "verified" | "not attempted";
@@ -65,11 +74,18 @@ export async function compare(cases: BenchmarkCase[], call = requestGemini) {
     }
     let first: { response: unknown; ms: number } | undefined;
     let stages = 0;
+    const metrics = geminiMetrics();
     const started = performance.now();
     try {
       const checked = await semantic(item.text, async (...args) => {
         const firstStage = ++stages === 1;
-        const response = await call(...args);
+        const response = await call(
+          args[0],
+          args[1],
+          args[2],
+          args[3],
+          metrics,
+        );
         if (firstStage) first = { response, ms: performance.now() - started };
         return response;
       });
@@ -93,7 +109,7 @@ export async function compare(cases: BenchmarkCase[], call = requestGemini) {
         });
       }
     }
-    providerRequests.push({ id: item.id, stages });
+    providerRequests.push({ id: item.id, stages, usage: metrics });
   }
   const common = hybrid
     .filter(({ id }) => raw.some((row) => row.id === id))
