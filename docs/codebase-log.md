@@ -26,3 +26,9 @@ Focused tests pass 3. TypeScript passed.
 src/understand/technology.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 5. TypeScript passed.
+
+## 3. Parse JS and TS syntax trees and collect framework routes, models and symbols
+
+src/understand/architecture.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 7. TypeScript passed.

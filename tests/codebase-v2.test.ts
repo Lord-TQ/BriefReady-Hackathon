@@ -75,3 +75,26 @@ test("framework, database, lock and deployment signals", () => {
       value,
     );
 });
+import { architecture } from "../src/understand/architecture";
+test("AST ignores commented routes, strings and imports and locates multiline endpoints", () => {
+  const a = architecture(
+    "apps/web/pages/Home.tsx",
+    "// app.get('/fake',fn)\n/* import x from 'vue' */\nexport const Home=()=>null;\nrouter.get(\n'/real', handler);\nconst s=\"app.post('/fake')\"",
+  );
+  assert.equal(a.partial, false);
+  assert.deepEqual(
+    a.facts.filter((x) => x.kind === "api").map((x) => [x.value, x.line]),
+    [["GET /real", 5]],
+  );
+  assert.ok(a.facts.some((x) => x.kind === "component" && x.value === "Home"));
+  assert.ok(!a.facts.some((x) => x.value === "Vue"));
+});
+test("models, Python routes and controllers", () => {
+  for (const [file, text, value] of [
+    ["a.py", "@app.post('/session')", "POST /session"],
+    ["schema.prisma", "model Account {", "Account"],
+    ["a.sql", "CREATE TABLE orders (", "orders"],
+    ["a.ts", "class ReportController {}", "ReportController"],
+  ])
+    assert.ok(architecture(file, text).facts.some((x) => x.value === value));
+});
