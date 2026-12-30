@@ -1,3 +1,4 @@
+import { Meeting } from "./SourceReview";
 import { Artwork } from "./Artwork";
 import { Importer } from "./import";
 import { join, locate, typed, type Part } from "./origin";
@@ -747,6 +748,7 @@ function App({
                     ? "Check AI interpretations before sharing."
                     : "Review all findings before sharing."}
                 </div>
+                {step === 1 && <Meeting result={result} />}
                 {result.warnings.map((w) => (
                   <p key={w} className="warn">
                     {w}
