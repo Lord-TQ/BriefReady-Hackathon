@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { transcribe, validateFile } from "../media";
 import { accept, join, kindOf, locate, typed, type Part } from "../src/origin";
 import { semantic } from "../gemini";
-import { analyse, sections } from "../src/pipeline";
+import { analyse, sections, tasks } from "../src/pipeline";
 import { span } from "../src/extract";
 import { mergePdfPages } from "../src/understand/documents";
 
@@ -58,6 +58,44 @@ test("audio retains cue order and flags inaudible words without inventing timest
     { location: null, text: "Correction: budget चालीस हज़ार रुपये." },
     { location: 6, text: "ऑनलाइन payment नको." },
   ]);
+});
+
+test("diarized voices use generic, stable labels and never establish approved work", async () => {
+  const segments = await transcribe(
+    "audio/wav",
+    Buffer.from("mock"),
+    async () => [
+      { location: 0, text: "Add checkout.", speaker: 4 },
+      { location: 2.5, text: "Keep the dashboard.", speaker: 7 },
+      { location: null, text: "Add login.", speaker: null },
+      { location: 6, text: "Add a contact form.", speaker: 4 },
+    ],
+  );
+  assert.deepEqual(
+    segments.map((s) => s.speakerLabel),
+    ["Speaker 1", "Speaker 2", "Unknown speaker", "Speaker 1"],
+  );
+  const parts = [{ name: "meeting.wav", kind: "audio/wav", segments }];
+  const source = join(parts);
+  assert.match(source, /^Speaker 1: Add checkout\.\nSpeaker 2:/);
+  assert.equal(tasks(analyse(source).claims).length, 0);
+  const proposed = [
+    {
+      category: "Feature",
+      value: "Checkout",
+      quote: "Add checkout",
+      status: "Confirmed",
+      reason: "",
+      question: "",
+    },
+  ];
+  const responses = [proposed, [], { reject: [], omitted: false }];
+  const result = await semantic(source, async () => responses.shift());
+  assert.equal(
+    result.extractionDiagnostics?.[0].issue.code,
+    "unestablished-speaker-approval",
+  );
+  assert.equal(tasks(result.claims).length, 0);
 });
 
 test("OCR keeps original scripts and table rows and does not invent image positions", async () => {

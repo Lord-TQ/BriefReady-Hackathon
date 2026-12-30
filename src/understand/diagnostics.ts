@@ -7,6 +7,7 @@ export type ExtractionIssueCode =
   | "unsupported-requirement"
   | "missing-uncertainty-reason"
   | "unclear-source-text"
+  | "unestablished-speaker-approval"
   | "vague-confirmation"
   | "lost-condition-or-uncertainty"
   | "lost-negation"

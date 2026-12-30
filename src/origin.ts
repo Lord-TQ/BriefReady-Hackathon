@@ -1,9 +1,11 @@
 import type { Span } from "./types";
+import { speakerLines, speakerPrefix } from "./understand/speakers";
 
 export type Segment = {
   location: number | null;
   text: string;
   section?: string;
+  speakerLabel?: string;
 };
 // One piece of the request: the typed message or a reviewed attachment.
 export type Part = { name: string; kind: string; segments: Segment[] };
@@ -59,14 +61,18 @@ export const typed = (text: string): Part => ({
 const dangling =
   /\b(?:a|an|the|to|and|or|but|of|for|with|like|my|our|is|are|in|on|at|by|from|so|because)$/i;
 const ended = /[.!?…:;]["”'’)]*$/;
+const segmentText = ({ speakerLabel, text }: Segment) =>
+  speakerLabel && !speakerPrefix.test(text) ? speakerLabel + ": " + text : text;
 function flow({ kind, segments }: Part) {
-  const lines = segments.map((s) => s.text.trimEnd());
+  const rendered = segments.map(segmentText);
+  const lines = rendered.map((text) => text.trimEnd());
   const punctuated = lines.some((l) => ended.test(l));
-  return segments
-    .map(({ text }, i) => {
+  return rendered
+    .map((text, i) => {
       if (!i) return text;
       const runsOn =
         kind.startsWith("audio") &&
+        !speakerPrefix.test(text) &&
         !ended.test(lines[i - 1]) &&
         (dangling.test(lines[i - 1]) || (punctuated && /^\p{Ll}/u.test(text)));
       return (runsOn ? " " : "\n") + text;
@@ -104,17 +110,14 @@ export function traceEvidence(parts: Part[], evidence: Span[]) {
             : "text";
     return part.segments.flatMap((segment, segmentIndex) => {
       const start = offset;
-      const end = start + Array.from(segment.text).length;
+      const text = segmentText(segment);
+      const end = start + Array.from(text).length;
       offset = end + 1;
       const hits = valid.filter(
         (quote) => quote.start < end && quote.end > start,
       );
       if (!hits.length || start === end) return [];
-      const attribution = [
-        ...segment.text.matchAll(
-          /^(client|customer|developer|designer|project manager|speaker\s+\d+):\s*/gim,
-        ),
-      ];
+      const attribution = [...text.matchAll(speakerLines)];
       const speakerLabel =
         attribution.length === 1 && attribution[0].index === 0
           ? attribution[0][1]

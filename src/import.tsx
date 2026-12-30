@@ -223,9 +223,13 @@ function Attachment({
                   }}
                 >
                   {place}
+                  {s.speakerLabel && " · " + s.speakerLabel}
                 </button>
               ) : (
-                <small>{place.replace("Image · ", "")}</small>
+                <small>
+                  {place.replace("Image · ", "")}
+                  {s.speakerLabel && " · " + s.speakerLabel}
+                </small>
               )}
               {/* The wrapper holds a copy of the text so the box fits it. */}
               <div className="grow" data-text={s.text}>
