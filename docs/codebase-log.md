@@ -32,3 +32,9 @@ Focused tests pass 5. TypeScript passed.
 src/understand/architecture.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 7. TypeScript passed.
+
+## 4. Grade feature signals conservatively and keep Google and password sign-in separate
+
+src/understand/features.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 8. TypeScript passed.

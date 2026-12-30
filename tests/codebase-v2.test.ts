@@ -98,3 +98,30 @@ test("models, Python routes and controllers", () => {
   ])
     assert.ok(architecture(file, text).facts.some((x) => x.value === value));
 });
+import { features } from "../src/understand/features";
+function signals(file: string, text: string) {
+  return architecture(file, text).facts.map((x, i) => ({
+    ...x,
+    file,
+    id: String(i),
+  }));
+}
+test("features distinguish calls from stubs, declarations and gaps", () => {
+  const rows = features(
+    [
+      ...signals("src/login.ts", "auth.signInWithPassword(input)"),
+      ...signals(
+        "src/payment.ts",
+        "// TODO\nstripe.paymentIntents.create(data)",
+      ),
+      ...signals("Dashboard.tsx", "export function Dashboard(){return null}"),
+    ],
+    false,
+  );
+  const grade = (name: string) => rows.find((x) => x.topic === name)?.status;
+  assert.equal(grade("authentication"), "implementation-evidence");
+  assert.equal(grade("googleLogin"), "no-evidence");
+  assert.equal(grade("dashboard"), "declaration-only");
+  assert.equal(grade("payment"), "partial");
+  assert.equal(features([], true)[0].status, "unknown");
+});
