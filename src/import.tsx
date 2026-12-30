@@ -6,6 +6,7 @@ import {
   X,
   Loader2,
   AudioLines,
+  Video,
   Image,
   FileText,
 } from "lucide-react";
@@ -133,7 +134,7 @@ async function read(
   }
   return available
     ? { cloud: true }
-    : { error: "Audio and images need a Gemini key on the server." };
+    : { error: "Audio, images and video need a Gemini key on the server." };
 }
 async function transcribe(item: Item): Promise<Partial<Item>> {
   const failed = "Could not transcribe. Check the file and connection.";
@@ -177,9 +178,17 @@ function Attachment({
 }) {
   const [url, setUrl] = useState("");
   const audio = useRef<HTMLAudioElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
   const isAudio = item.kind.startsWith("audio"),
-    isImage = item.kind.startsWith("image");
-  const Icon = isAudio ? AudioLines : isImage ? Image : FileText;
+    isImage = item.kind.startsWith("image"),
+    isVideo = item.kind === "video/mp4";
+  const Icon = isAudio
+    ? AudioLines
+    : isImage
+      ? Image
+      : isVideo
+        ? Video
+        : FileText;
   useEffect(() => {
     const next = URL.createObjectURL(item.file);
     setUrl(next);
@@ -203,6 +212,9 @@ function Attachment({
       </div>
       {isImage && url && <img src={url} alt={item.name} />}
       {isAudio && url && <audio ref={audio} controls src={url} />}
+      {isVideo && url && (
+        <video ref={video} controls preload="metadata" src={url} />
+      )}
       {item.error && <p className="warn">{item.error}</p>}
       <div className="segments">
         {item.segments.map((s, i) => {
@@ -210,26 +222,32 @@ function Attachment({
             s.section ??
             (item.kind === word ? "Text" : label(item.kind, s.location));
           const start = s.location;
+          const channel =
+            s.channel === "frame-text"
+              ? "Frame text"
+              : s.channel === "speech"
+                ? "Speech"
+                : undefined;
+          const cue = [place, channel, s.speakerLabel]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <React.Fragment key={i}>
-              {isAudio && start !== null ? (
+              {(isAudio || isVideo) && start !== null ? (
                 <button
                   className="ref"
                   aria-label={"Play from " + place}
                   onClick={() => {
-                    if (!audio.current) return;
-                    audio.current.currentTime = start;
-                    audio.current.play();
+                    const player = audio.current ?? video.current;
+                    if (!player) return;
+                    player.currentTime = start;
+                    player.play();
                   }}
                 >
-                  {place}
-                  {s.speakerLabel && " · " + s.speakerLabel}
+                  {cue}
                 </button>
               ) : (
-                <small>
-                  {place.replace("Image · ", "")}
-                  {s.speakerLabel && " · " + s.speakerLabel}
-                </small>
+                <small>{cue.replace("Image · ", "")}</small>
               )}
               {/* The wrapper holds a copy of the text so the box fits it. */}
               <div className="grow" data-text={s.text}>
@@ -372,7 +390,9 @@ export function Importer({
         }}
       >
         <Paperclip />
-        {available ? "Attach audio, image or document" : "Attach document"}
+        {available
+          ? "Attach audio, image, video or document"
+          : "Attach document"}
       </button>
       <dialog
         ref={modal}
@@ -395,12 +415,12 @@ export function Importer({
             <h2>Add attachments</h2>
             <p>
               {available
-                ? "Attach voice notes, screenshots and documents, up to " +
+                ? "Attach voice notes, screenshots, videos and documents, up to " +
                   most +
-                  " files of 8 MB each."
+                  " files of 8 MB each. MP4 clips can be up to 60 seconds."
                 : "Attach up to " +
                   most +
-                  " documents of 8 MB each. Audio and images need a Gemini key on the server."}{" "}
+                  " documents of 8 MB each. Audio, images and video need a Gemini key on the server."}{" "}
               Word, text and text-layer PDF files are read in your browser.
             </p>
             <div className="tools">

@@ -6,6 +6,7 @@ export type Segment = {
   text: string;
   section?: string;
   speakerLabel?: string;
+  channel?: "speech" | "frame-text";
 };
 // One piece of the request: the typed message or a reviewed attachment.
 export type Part = { name: string; kind: string; segments: Segment[] };
@@ -23,6 +24,7 @@ const kinds = new Map([
   ["webp", "image/webp"],
   ["mp3", "audio/mpeg"],
   ["m4a", "audio/mp4"],
+  ["mp4", "video/mp4"],
   ["wav", "audio/wav"],
   ["ogg", "audio/ogg"],
   ["opus", "audio/ogg"],
@@ -41,10 +43,10 @@ export function kindOf(name: string, type: string) {
 }
 export function label(kind: string, n: number | null) {
   if (n === null)
-    return kind.startsWith("audio")
+    return /^(audio|video)\//.test(kind)
       ? "Time unavailable"
       : "Location unavailable";
-  if (kind.startsWith("audio"))
+  if (/^(audio|video)\//.test(kind))
     return (
       Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0")
     );
@@ -71,7 +73,9 @@ function flow({ kind, segments }: Part) {
     .map((text, i) => {
       if (!i) return text;
       const runsOn =
-        kind.startsWith("audio") &&
+        /^(audio|video)\//.test(kind) &&
+        segments[i - 1].channel !== "frame-text" &&
+        segments[i].channel !== "frame-text" &&
         !speakerPrefix.test(text) &&
         !ended.test(lines[i - 1]) &&
         (dangling.test(lines[i - 1]) || (punctuated && /^\p{Ll}/u.test(text)));
@@ -99,15 +103,17 @@ export function traceEvidence(parts: Part[], evidence: Span[]) {
   );
   let offset = 0;
   return parts.flatMap((part, partIndex) => {
-    const modality = part.kind.startsWith("audio/")
-      ? "audio"
-      : part.kind.startsWith("image/")
-        ? "image"
-        : part.kind === "application/pdf"
-          ? "pdf"
-          : part.kind === word
-            ? "document"
-            : "text";
+    const modality = part.kind.startsWith("video/")
+      ? "video"
+      : part.kind.startsWith("audio/")
+        ? "audio"
+        : part.kind.startsWith("image/")
+          ? "image"
+          : part.kind === "application/pdf"
+            ? "pdf"
+            : part.kind === word
+              ? "document"
+              : "text";
     return part.segments.flatMap((segment, segmentIndex) => {
       const start = offset;
       const text = segmentText(segment);
@@ -131,6 +137,7 @@ export function traceEvidence(parts: Part[], evidence: Span[]) {
           modality,
           location: segment.location,
           section: segment.section,
+          channel: segment.channel,
           speakerLabel,
           sourceRange: { start, end },
           ranges: hits.map((quote) => ({
@@ -151,6 +158,11 @@ export function locate(parts: Part[], evidence: Span[]) {
       segment.name,
       place === "Text" ? undefined : place,
       segment.speakerLabel,
+      segment.channel === "frame-text"
+        ? "Frame text"
+        : segment.channel === "speech"
+          ? "Speech"
+          : undefined,
     ]
       .filter(Boolean)
       .join(" · ");

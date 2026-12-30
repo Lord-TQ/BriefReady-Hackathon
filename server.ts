@@ -34,7 +34,9 @@ app.post(
     if (!Buffer.isBuffer(req.body) || !validateFile(mime, req.body))
       return res.status(400).json({
         error:
-          "The file could not be read. Check its format and size, then attach a valid copy.",
+          mime === "video/mp4"
+            ? "Choose a playable MP4 with duration metadata, up to 60 seconds and 8 MB."
+            : "The file could not be read. Check its format and size, then attach a valid copy.",
       });
     try {
       const segments = await transcribe(mime, req.body);

@@ -307,7 +307,7 @@ try {
   });
   await scanned.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
   await scanned
-    .getByRole("button", { name: "Attach audio, image or document" })
+    .getByRole("button", { name: "Attach audio, image, video or document" })
     .click();
   await scanned.getByLabel("Choose files").setInputFiles({
     name: "mixed.pdf",
@@ -325,6 +325,38 @@ try {
     "Build a portfolio website.",
   );
   await scanned.close();
+  const videoPage = await browser.newPage();
+  await videoPage.route("**/api/config", (route) =>
+    route.fulfill({ json: { gemini: true } }),
+  );
+  await videoPage.route("**/api/transcribe", (route) => {
+    assert.equal(route.request().headers()["content-type"], "video/mp4");
+    assert.equal(route.request().headers()["x-upload-consent"], "yes");
+    return route.fulfill({
+      json: [
+        { location: 0, channel: "speech", text: "Build a website." },
+        { location: 2, channel: "frame-text", text: "No checkout." },
+      ],
+    });
+  });
+  await videoPage.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
+  await videoPage
+    .getByRole("button", { name: /Attach audio, image, video/ })
+    .click();
+  await videoPage.getByLabel("Choose files").setInputFiles({
+    name: "walkthrough.mp4",
+    mimeType: "video/mp4",
+    buffer: Buffer.from("mock mp4"),
+  });
+  await videoPage.locator("video").waitFor();
+  await videoPage.getByRole("button", { name: /Send to Gemini/ }).click();
+  await videoPage.getByText("0:02 · Frame text", { exact: true }).waitFor();
+  await videoPage.getByRole("button", { name: /I reviewed/ }).click();
+  assert.match(
+    await videoPage.getByLabel("Client request").inputValue(),
+    /Build a website\.\nNo checkout\./,
+  );
+  await videoPage.close();
   // Typed text, a Word brief, a voice note and a screenshot in one request.
   // Transcription is mocked, so this runs without a key.
   const brief = {
@@ -365,7 +397,7 @@ try {
   await mixedPage
     .getByLabel("Client request")
     .fill("Build a website for my salon.");
-  await press("Attach audio, image or document");
+  await press("Attach audio, image, video or document");
   const picker = mixedPage.getByLabel("Choose files");
   await picker.setInputFiles([
     brief,

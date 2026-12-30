@@ -47,11 +47,12 @@ The link carries the questions in its URL fragment, without the request or brief
 
 ## Audio, images and documents
 
-Select **Attach audio, image or document** under the request, or under a Scope Replay follow-up. Add up to four files at a time. Their text goes below anything already typed, so one request can combine a message, a voice note, a screenshot and a Word brief.
+Select **Attach audio, image, video or document** under the request, or under a Scope Replay follow-up. Add up to four files at a time. Their text goes below anything already typed.
 
 | Input | Formats | Read by |
 |---|---|---|
 | Audio | MP3, M4A, WAV, OGG, OPUS, WEBM, or record up to 60 seconds | Gemini |
+| Video | MP4 up to 60 seconds and 8 MB with readable duration metadata | Gemini, with separate speech and visible text cues |
 | Image | PNG, JPG, WEBP | Gemini |
 | Document | DOCX, TXT, MD, text-layer PDF up to 30 pages | Your browser |
 | Scanned PDF | PDF | Gemini |
