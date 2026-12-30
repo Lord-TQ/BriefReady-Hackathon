@@ -411,3 +411,17 @@ test("PRE, MID and POST comparisons require shared identity and retain both evid
     }),
   );
 });
+test("generic array operations do not establish product search and imports on one line survive", () => {
+  const facts = signals(
+    "app.js",
+    "import React from 'react'; import express from 'express'; items.filter(fn);payments.test(s);",
+  );
+  assert.deepEqual(
+    facts
+      .filter((x) => x.kind === "stack")
+      .map((x) => x.value)
+      .sort(),
+    ["Express", "React"],
+  );
+  assert.equal(facts.filter((x) => x.kind === "call").length, 0);
+});

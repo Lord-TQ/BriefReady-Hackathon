@@ -1,16 +1,16 @@
 import type { Signal } from "./technology";
 export const vocabulary = {
   authentication:
-    /auth(?:entication|orization)?|log\s?in|sign[- ]?in|passport|session|oauth|google auth/i,
+    /\bauth(?:entication)?\b|authService|next-auth|supabase\.auth|log\s?in|sign[- ]?in|passport|session|oauth|google auth/i,
   registration: /register|registration|sign[- ]?up|createUser/i,
   dashboard: /dashboard/i,
   search: /search|filter/i,
   payment: /payment|checkout|stripe|razorpay|invoice|paypal/i,
-  cart: /\bcarts?\b|addToCart|shoppingCart/i,
+  cart: /CartPage|CartItem|\bcarts?\b|addToCart|shoppingCart/i,
   booking: /bookings?|reservations?|bookSlot/i,
   notification: /notif|sendEmail/i,
   upload: /upload/i,
-  report: /report|analytics/i,
+  report: /reports?\b|reportPage|analytics/i,
   admin: /admin/i,
   profile: /profile/i,
   integration:

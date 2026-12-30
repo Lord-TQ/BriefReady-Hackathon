@@ -86,3 +86,9 @@ Focused tests pass 17. TypeScript passed.
 src/understand/codeChanges.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 18. TypeScript passed.
+
+## 12a. Reduce incidental call matches and retain multiple imports per line
+
+src/understand/architecture.ts, src/understand/features.ts, src/understand/technology.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 19. TypeScript passed.

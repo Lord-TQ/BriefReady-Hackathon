@@ -28,6 +28,9 @@ export function architecture(file: string, text: string) {
   add("module", base, 1, "path");
   const js = /\.[cm]?[jt]sx?$/.test(file);
   const imports = new Map<number, string>();
+  function recordImport(line: number, dep: string) {
+    imports.set(line, (imports.get(line) ?? "") + "require('" + dep + "');");
+  }
   const pattern: [RegExp, Signal["kind"]][] = [
     [
       /^(?:src|server|client|app|apps|backend|frontend|api|routes|components|packages|auth|features|screens)$/i,
@@ -62,6 +65,12 @@ export function architecture(file: string, text: string) {
     );
   }
   function call(name: string, line: number, method: Signal["method"]) {
+    if (
+      /\.(?:filter|test|exec|map|toLowerCase|includes|find|match|replace)$/.test(
+        name,
+      )
+    )
+      return;
     if (auth.test(name))
       add(
         /authorize|Permission/.test(name)
@@ -87,7 +96,7 @@ export function architecture(file: string, text: string) {
         plugins: [
           "typescript",
           "decorators-legacy",
-          ...(/\.[jt]sx$/.test(file) ? ["jsx" as const] : []),
+          ...(/\.(?:[jt]sx|js)$/.test(file) ? ["jsx" as const] : []),
         ],
       });
       const pending: Node[] = [root.program];
@@ -98,10 +107,7 @@ export function architecture(file: string, text: string) {
           node.type === "ImportDeclaration" ||
           (node.type === "ExportNamedDeclaration" && node.source)
         )
-          imports.set(
-            node.source!.loc!.start.line,
-            "import '" + node.source!.value + "'",
-          );
+          recordImport(node.source!.loc!.start.line, node.source!.value);
         if (
           node.type === "ClassDeclaration" ||
           node.type === "FunctionDeclaration"
@@ -122,7 +128,7 @@ export function architecture(file: string, text: string) {
           const name = text.slice(node.callee.start!, node.callee.end!),
             first = node.arguments[0];
           if (name === "require" && first?.type === "StringLiteral")
-            imports.set(first.loc!.start.line, "import '" + first.value + "'");
+            recordImport(first.loc!.start.line, first.value);
           const m =
             /^(?:app|router|server|fastify)\.(get|post|put|patch|delete|options|head)$/i.exec(
               name,
