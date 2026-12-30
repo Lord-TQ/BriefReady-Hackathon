@@ -401,3 +401,22 @@ aside.impact {
 .pair q + q {
   margin-top: 8px;
 }
+.impact-trace {
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.impact-trace summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--green);
+  padding: 10px 0;
+}
+.impact-trace article {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.impact-trace p {
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 6px 0;
+}

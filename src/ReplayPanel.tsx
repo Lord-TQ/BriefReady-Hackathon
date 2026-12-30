@@ -412,6 +412,33 @@ export function Replay({
                 </div>
               </div>
               <div className="impact-body">
+                <details className="impact-trace">
+                  <summary>
+                    Decision impact · {plan.proposed.length} proposed
+                  </summary>
+                  {changes.map((c) => (
+                    <article key={c.next.id}>
+                      <strong>
+                        {c.kind} ·{" "}
+                        {choices[c.next.id] ??
+                          (c.kind === "Repeated"
+                            ? "Repeated"
+                            : "Pending review")}
+                      </strong>
+                      <p>Original · {c.prior?.value ?? "No linked finding"}</p>
+                      <p>Requested · {c.next.value}</p>
+                      {c.next.affects?.length ? (
+                        <p>Affects · {c.next.affects.join(", ")}</p>
+                      ) : null}
+                      {c.clarification && <p>{c.clarification}</p>}
+                      {shift(c) && <p>Requested date change · {shift(c)}</p>}
+                    </article>
+                  ))}
+                  <p>
+                    Effort, cost, dependency and rework estimates are
+                    unavailable. Date differences describe the request only.
+                  </p>
+                </details>
                 <div className="switch">
                   {["Impact", "Client reply", "Revision"].map((t, i) => (
                     <button

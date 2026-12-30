@@ -9,6 +9,22 @@ export function Insights(props: Props) {
   const [tab, setTab] = useState("Codebase");
   const panels: Record<string, React.ReactNode> = {
     Codebase: <Codebase {...props} />,
+    Impact: (
+      <Card>
+        <h2>Decision impact</h2>
+        <p>
+          Compare a follow-up, then choose Propose, Ask client or Keep original.
+          The preview updates as you change each decision.
+        </p>
+        {props.current ? (
+          <Button className="primary" onClick={() => props.replay()}>
+            Open impact simulator
+          </Button>
+        ) : (
+          <Button onClick={() => props.go(0)}>Analyse a request first</Button>
+        )}
+      </Card>
+    ),
     Dependencies: <Dependencies />,
     Readiness: <Readiness />,
   };
