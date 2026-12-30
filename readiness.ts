@@ -144,14 +144,23 @@ export function readinessRoutes(
         sum + value.length ** 2 / 4 + source.length * (evidence.length + 1),
       0,
     );
-    if (cost > 150_000_000)
+    // Each open decision is compared with each task.
+    const found = state.result!.claims;
+    const pairs =
+      found.filter((c) => c.status !== "Confirmed").length *
+      found.filter(isWork).length;
+    if (cost > 150_000_000 || pairs > 20_000)
       return res
         .status(422)
         .json({ error: "This project is too large to check." });
     const claims = current(state);
     const { workItems } = understand(source, claims);
-    const graph = buildDependencyGraph(claims, workItems);
-    const { edges, byDecision, byTask, cycles } = graph;
+    const { boosts: _, ...dependencies } = buildDependencyGraph(
+      claims,
+      workItems,
+      [],
+      source,
+    );
     const verification = verifyClaims(source, claims, warnings, {
       reviewed: byGemini(mode),
     });
@@ -160,11 +169,17 @@ export function readinessRoutes(
       decided(id),
       { revision: state.sourceRevision, project: id },
     );
-    const tasks = evaluateReadiness(claims, workItems, verification, graph, {
-      currentRevision: state.sourceRevision,
-      approvals: records,
-      project: id,
-    }).map((task) =>
+    const tasks = evaluateReadiness(
+      claims,
+      workItems,
+      verification,
+      dependencies,
+      {
+        currentRevision: state.sourceRevision,
+        approvals: records,
+        project: id,
+      },
+    ).map((task) =>
       note && task.state === "Awaiting approval"
         ? { ...task, reason: note }
         : task,
@@ -192,7 +207,7 @@ export function readinessRoutes(
           ),
         };
       }),
-      dependencies: { edges, byDecision, byTask, cycles },
+      dependencies,
     });
   });
 }

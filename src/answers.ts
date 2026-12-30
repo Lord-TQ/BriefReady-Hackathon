@@ -324,7 +324,8 @@ export function applyAnswers(
         return [
           {
             ...base,
-            id: i ? target.id + "-" + (i + 1) : target.id,
+            // A dot, because "R03-2" would clash with the second task of R03.
+            id: i ? target.id + "." + (i + 1) : target.id,
             category:
               nativeNegative.test(text) || negative.test(text)
                 ? ("Exclusion" as const)
@@ -371,10 +372,13 @@ export function applyAnswers(
   next = enforce(source, next, { reviewed });
   next = [...next, ...unlocked(result, next, Object.values(answers))];
   const derived = understand(source, next);
-  const depGraph = buildDependencyGraph(next, derived.workItems);
-  const selection = selectQuestions(next, {
-    dependencyBoosts: depGraph.boosts,
-  });
+  const { boosts: dependencyBoosts, ...dependencies } = buildDependencyGraph(
+    next,
+    derived.workItems,
+    [],
+    source,
+  );
+  const selection = selectQuestions(next, { dependencyBoosts });
   const nextById = new Map(next.map((c) => [c.id, c]));
   const questions = selection.questions.map((q) => {
     const target = nextById.get(q.id)!;
@@ -391,7 +395,7 @@ export function applyAnswers(
     next,
     derived.workItems,
     verification,
-    depGraph,
+    dependencies,
     { currentRevision: result.sourceRevision ?? 1 },
   );
   return {
@@ -403,12 +407,7 @@ export function applyAnswers(
     questions,
     suppressedQuestions: selection.suppressed,
     deferredQuestions: selection.deferred,
-    dependencies: {
-      edges: depGraph.edges,
-      byDecision: depGraph.byDecision,
-      byTask: depGraph.byTask,
-      cycles: depGraph.cycles,
-    },
+    dependencies,
     verification,
     readiness,
   };

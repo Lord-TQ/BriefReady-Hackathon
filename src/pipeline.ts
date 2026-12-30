@@ -141,7 +141,11 @@ function reconcile(claims: Claim[], source: string) {
         norm(p.value) === norm(c.value),
     );
     if (prior) {
-      prior.evidence.push(...c.evidence);
+      // Repeated wording can give the very same quote again.
+      const seen = new Set(prior.evidence.map((s) => s.start + "-" + s.end));
+      prior.evidence.push(
+        ...c.evidence.filter((s) => !seen.has(s.start + "-" + s.end)),
+      );
       continue;
     }
     out.push(c);
@@ -459,10 +463,13 @@ export function analyse(
   }
   const uniqueWarnings = [...new Set(warnings)];
   const derived = understand(source, claims);
-  const depGraph = buildDependencyGraph(claims, derived.workItems);
-  const selection = selectQuestions(claims, {
-    dependencyBoosts: depGraph.boosts,
-  });
+  const { boosts: dependencyBoosts, ...dependencies } = buildDependencyGraph(
+    claims,
+    derived.workItems,
+    [],
+    source,
+  );
+  const selection = selectQuestions(claims, { dependencyBoosts });
   const claimById = new Map(claims.map((c) => [c.id, c]));
   // Preserve shared Claim references expected by gemini.ts when attaching localizedQuestion.
   const questions = selection.questions.map((q) => {
@@ -478,7 +485,7 @@ export function analyse(
     claims,
     derived.workItems,
     verification,
-    depGraph,
+    dependencies,
     { currentRevision: 1 },
   );
   return {
@@ -491,12 +498,7 @@ export function analyse(
     questions,
     suppressedQuestions: selection.suppressed,
     deferredQuestions: selection.deferred,
-    dependencies: {
-      edges: depGraph.edges,
-      byDecision: depGraph.byDecision,
-      byTask: depGraph.byTask,
-      cycles: depGraph.cycles,
-    },
+    dependencies,
     verification,
     readiness,
     mode,

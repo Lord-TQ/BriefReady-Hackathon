@@ -29,7 +29,7 @@ export const spans = z.array(
   z.strictObject({ quote: z.string(), start: whole, end: whole }),
 );
 export const claim = z.looseObject({
-  id: z.string().max(200),
+  id: z.string().regex(/^[A-Za-z][\w.-]{0,199}$/),
   category: z.enum(categories),
   value: z.string(),
   status: z.enum(["Confirmed", "Unclear", "Missing"]),

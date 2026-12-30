@@ -304,3 +304,38 @@ test("each requirement shows what is confirmed, verified, approved and ready", a
   assert.equal(content.version, body.version);
   assert.equal(content.sourceRevision, body.sourceRevision);
 });
+
+test("approval does not skip the decisions an app still needs", async (t) => {
+  const app = "Create a mobile app for our gym. Add a photo gallery.";
+  const users = await serve(t, ":memory:", analysed(app));
+  await decide(users, "approved");
+  const { body } = await users.owner("GET", users.at + "/readiness");
+  const [mobile, gallery] = body.tasks as (Task & {
+    id: string;
+    hardBlockers: string[];
+  })[];
+  assert.equal(mobile.state, "Blocked by dependency");
+  assert.equal(gallery.state, ready);
+  const names = mobile.hardBlockers.map(
+    (id) =>
+      body.requirements.find((r: { id: string }) => r.id === id)
+        .value as string,
+  );
+  assert.deepEqual(names.sort(), ["Platforms", "User accounts"]);
+  assert.deepEqual(body.dependencies.invalid, []);
+});
+
+test("a crafted project cannot keep the server busy", async (t) => {
+  const state = analysed(request);
+  const work = state.result.claims.find((c) => /contact/.test(c.value))!;
+  const open = state.result.claims.find((c) => c.status === "Missing")!;
+  for (let i = 0; i < 200; i++)
+    state.result.claims.push(
+      { ...work, id: "W" + i },
+      { ...open, id: "D" + i, decision: "store.provider" },
+    );
+  const users = await serve(t, ":memory:", state);
+  const { status, body } = await users.owner("GET", users.at + "/readiness");
+  assert.equal(status, 422);
+  assert.match(body.error, /too large/);
+});

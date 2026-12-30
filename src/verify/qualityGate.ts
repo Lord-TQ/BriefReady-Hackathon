@@ -35,11 +35,13 @@ export type VerificationSummary = {
 const isWorkClaim = (c: Claim) =>
   c.category === "Deliverable" || c.category === "Feature";
 
+type Answer = { question: string; at: number; from: number; to: number };
 // One request, prepared once for all of its findings.
 type Request = {
   points: readonly string[];
   // Where the line around each point starts.
   lines: Uint32Array;
+  answers: Answer[];
   facts: ReturnType<typeof overview>;
 };
 function prepare(source: string): Request {
@@ -47,28 +49,39 @@ function prepare(source: string): Request {
   const lines = new Uint32Array(points.length + 1);
   for (let i = 1; i <= points.length; i++)
     lines[i] = points[i - 1] === "\n" ? i : lines[i - 1];
-  return { points, lines, facts: overview(source) };
+  return { points, lines, answers: answersIn(points), facts: overview(source) };
 }
-const marker = "\n\nClient answer · ";
-// The question a quote answers, when `applyAnswers()` added it to the source.
-function answered(points: readonly string[], start: number) {
-  if (start < marker.length) return;
-  const from = Math.max(0, start - 6000);
-  const before = points.slice(from, start).join("");
-  const at = before.lastIndexOf(marker);
-  if (at < 0) return;
-  const [question, ...rest] = before.slice(at + marker.length).split("\n");
-  // A blank line ends the answer.
-  if (!rest.length || rest.slice(0, -1).includes("")) return;
-  return { question, at: from + Array.from(before.slice(0, at)).length };
+const marker = Array.from("\n\nClient answer · ");
+// The answers that `applyAnswers()` added to the source, with their questions.
+function answersIn(points: readonly string[]) {
+  const found: Answer[] = [];
+  for (let at = 0; at < points.length; at++) {
+    if (!marker.every((point, i) => points[at + i] === point)) continue;
+    const start = at + marker.length;
+    let from = start;
+    while (from < points.length && points[from] !== "\n") from++;
+    if (from === points.length) break;
+    const question = points.slice(start, from++).join("");
+    // A blank line ends the answer.
+    let to = from;
+    while (
+      to < points.length &&
+      !(points[to] === "\n" && points[to - 1] === "\n")
+    )
+      to++;
+    found.push({ question, at, from, to });
+  }
+  return found;
 }
 // The words that settle a finding now. The client's latest answer replaces what
 // it answers. A correction comes first in the evidence, after older quotes.
-function currentWords(points: readonly string[], claim: Claim) {
+function currentWords(request: Request, claim: Claim) {
   const all = { spans: claim.evidence, question: undefined, context: "" };
   if (claim.status !== "Confirmed") return all;
-  const answers = claim.evidence.map((s) => answered(points, s.start));
-  const last = answers.reduce(
+  const answers = claim.evidence.map(({ start }) =>
+    request.answers.findLast((a) => a.from <= start && start <= a.to),
+  );
+  const last = answers.reduce<Answer | undefined>(
     (a, b) => (b && (!a || b.at > a.at) ? b : a),
     undefined,
   );
@@ -189,7 +202,7 @@ function check(
     };
   }
 
-  const { spans, question, context } = currentWords(points, claim);
+  const { spans, question, context } = currentWords(request, claim);
   const combinedQuotes = tidy(spans.map((s) => s.quote).join(" "));
   const value = tidy(claim.value);
   const confirmed = claim.status === "Confirmed";
@@ -225,12 +238,17 @@ function check(
 
   // 4. The facts and the subject must match the client's words.
   if (confirmed) {
+    // One finding can hold hundreds of equal quotes from a repetitive request.
+    const said = new Set(spans.map((s) => whole(points, s.start, s.end)));
     const problem = unsupported(claim, {
-      said: spans.map((s) => whole(points, s.start, s.end)).join("\n"),
+      said: [...said].join("\n"),
       question,
       context: context + "\n" + (options.context?.(claim) ?? ""),
       request: request.facts,
-      around: spans.map((s) => clause(points, s.start, s.end)).join("\n"),
+      around: spans
+        .slice(0, 20)
+        .map((s) => clause(points, s.start, s.end))
+        .join("\n"),
       reviewed: !!options.reviewed,
     });
     if (problem) return outcome(problem.status, problem.reason);

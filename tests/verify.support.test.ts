@@ -179,3 +179,18 @@ test("crafted text cannot stall the checks", () => {
         assert.ok(took < 1000, `${piece} × ${size}: ${Math.round(took)} ms`);
       }
 });
+
+test("a long repetitive request is checked without stalling", () => {
+  const source = (
+    "Build a website " + "the gallery must be fast and modern ".repeat(700)
+  ).slice(0, 23_900);
+  const started = performance.now();
+  const { claims } = analyse(source);
+  // It took 30 seconds before repeated quotes were merged.
+  assert.ok(performance.now() - started < 10_000);
+  for (const { evidence } of claims)
+    assert.equal(
+      new Set(evidence.map((s) => s.start + "-" + s.end)).size,
+      evidence.length,
+    );
+});
