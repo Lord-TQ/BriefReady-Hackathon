@@ -1,3 +1,4 @@
+import { review } from "./api";
 import React, { useState } from "react";
 import {
   ArrowRight,
@@ -88,7 +89,11 @@ export function Replay({
     setIncoming(undefined);
     setView(0);
   }
+  const pending = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => pending.current?.abort(), []);
   async function submit() {
+    const controller = new AbortController();
+    pending.current = controller;
     setBusy(true);
     setError("");
     try {
@@ -96,19 +101,17 @@ export function Replay({
         setIncoming(analyse(text));
         return;
       }
-      const r = await fetch("/api/analyse", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source: text, consent: true }),
-      });
-      if (!r.ok) throw Error();
-      setIncoming(await r.json());
-    } catch {
-      setError(
-        "Verification failed. Retry or turn off Gemini to compare locally.",
-      );
+      const response = await review(text, ai, controller.signal);
+      if (!controller.signal.aborted) setIncoming(response);
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setError(
+          error instanceof Error
+            ? error.message
+            : "Verification failed. Retry or compare locally.",
+        );
     } finally {
-      setBusy(false);
+      if (!controller.signal.aborted) setBusy(false);
     }
   }
   return (
@@ -212,7 +215,21 @@ export function Replay({
                 Gemini review <small>Sends the follow-up to Google</small>
               </label>
             )}
-            {error && <p className="warn">{error}</p>}
+            {busy && (
+              <button
+                onClick={() => {
+                  pending.current?.abort();
+                  setBusy(false);
+                }}
+              >
+                Cancel comparison
+              </button>
+            )}
+            {error && (
+              <p role="alert" className="warn">
+                {error}
+              </p>
+            )}
             <button
               className="primary"
               onClick={submit}

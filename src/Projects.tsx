@@ -1,3 +1,6 @@
+import { juniper } from "./juniper";
+import { join } from "./origin";
+import { Account } from "./Account";
 import type { SessionProps } from "./RoleViews";
 import { useEffect, useState, type ComponentType } from "react";
 import { LayoutDashboard, FolderOpen, FileText, Settings2 } from "lucide-react";
@@ -67,7 +70,8 @@ export function Projects({
     go("Requirements");
   }
   const [visited, visit] = useState([0]);
-  const inWorkspace = page === "Requirements" || page in destinations;
+  const inWorkspace =
+    page === "Requirements" || page === "Dependencies" || page in destinations;
   const dashboard = page === "Dashboard" || page === "Projects";
   return (
     <>
@@ -89,19 +93,30 @@ export function Projects({
             })}
             <select
               aria-label="Project views"
-              value={page in destinations ? page : ""}
+              value={
+                page === "Dependencies"
+                  ? "Insights"
+                  : page in destinations
+                    ? page
+                    : ""
+              }
               onChange={(e) => go(e.target.value)}
             >
               <option value="" disabled>
                 Views & stages
               </option>
               {Object.keys(destinations).map((x) => (
-                <option key={x}>{x}</option>
+                <option key={x} value={x}>
+                  {x}
+                  {x === "Client" || x === "Developer" ? " · Preview" : ""}
+                </option>
               ))}
             </select>
             <button
               className="settings-link"
               aria-label="Project settings"
+              aria-current={page === "Settings" ? "page" : undefined}
+              title="Project, account and privacy settings"
               onClick={() => go("Settings")}
             >
               <Settings2 />
@@ -116,7 +131,7 @@ export function Projects({
           visited.includes(i) && (
             <div key={i} hidden={!inWorkspace || active !== i}>
               <Workspace
-                role={page}
+                role={i === active ? page : "Inactive"}
                 previous={
                   p.parent === undefined ? undefined : () => open(p.parent!)
                 }
@@ -143,12 +158,7 @@ export function Projects({
                 projectName={p.name}
                 isSample={!!p.demo}
                 workspace={() => go("Requirements")}
-                initialText={
-                  p.seed ??
-                  (p.demo
-                    ? "Build a website for Juniper Studio with a gallery and a contact form. No online payments."
-                    : "")
-                }
+                initialText={p.seed ?? (p.demo ? join(juniper) : "")}
                 update={(openCount) =>
                   update(i, {
                     openCount,
@@ -197,6 +207,16 @@ export function Projects({
                     <tr key={i}>
                       <td>
                         <Button onClick={() => open(i)}>{p.name}</Button>
+                        {p.demo && (
+                          <Button
+                            onClick={() => {
+                              open(i);
+                              go("Dependencies");
+                            }}
+                          >
+                            View dependency graph
+                          </Button>
+                        )}
                       </td>
                       <td>
                         <Badge>
@@ -243,6 +263,7 @@ export function Projects({
                   Open requirements
                 </Button>
               </Card>
+              {page === "Settings" && <Account />}
             </>
           )}
           {creating && (

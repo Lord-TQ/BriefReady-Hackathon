@@ -14,7 +14,10 @@ import {
   type ReviewProps,
 } from "./Register";
 import "./roles.css";
-import { Insights } from "./Insights";
+import { lazy, Suspense } from "react";
+const Insights = lazy(() =>
+  import("./Insights").then((module) => ({ default: module.Insights })),
+);
 import { Lifecycle } from "./Lifecycle";
 export type SessionProps = {
   projectName: string;
@@ -51,7 +54,12 @@ export function RoleViews(props: Props) {
   const [type, setType] = useState("Feedback");
   const [messages, setMessages] = useState<Record<string, string>>({});
   const message = messages[type] ?? "";
-  if (role === "Insights") return <Insights {...props} />;
+  if (role === "Insights" || role === "Dependencies")
+    return (
+      <Suspense fallback={<p role="status">Loading project insights…</p>}>
+        <Insights key={role} {...props} />
+      </Suspense>
+    );
   if (["PRE", "MID", "POST"].includes(role))
     return (
       <Lifecycle

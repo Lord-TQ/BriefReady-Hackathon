@@ -478,6 +478,7 @@ try {
   });
   await mixedPage.reload();
   await press(/^Attach/);
+  mixedPage.once("dialog", (dialog) => dialog.accept());
   await press(/Record/);
   await mixedPage.waitForTimeout(800);
   await press(/Stop recording/);

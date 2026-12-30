@@ -16,7 +16,7 @@ export function Lifecycle(props: StageProps) {
         <div>
           <small>
             {isSample
-              ? "Demo project · MID"
+              ? "Demo project · Simulated milestone"
               : "Session project · Stage unrecorded"}
           </small>
           <h1>{projectName}</h1>
@@ -45,9 +45,7 @@ export function Lifecycle(props: StageProps) {
             " unresolved findings"
           : "Analysis pending"}{" "}
         ·{" "}
-        {isSample
-          ? "Demo · Discovery complete · Homepage review pending"
-          : "Milestones unavailable"}{" "}
+        {isSample ? "Demo · Homepage review pending" : "Milestones unavailable"}{" "}
         · Session only
       </div>
       {role === "PRE" && <Discovery {...props} />}
@@ -161,6 +159,15 @@ function Development(props: StageProps) {
         </Card>
         <Card>
           <h2>Feedback & changes</h2>
+          {isSample && !text && kind === "Modification request" && (
+            <Button
+              onClick={() =>
+                write(kind, "Add online payments to the product gallery.")
+              }
+            >
+              Use demo payment request
+            </Button>
+          )}
           <label>
             Review type
             <select value={kind} onChange={(e) => select(e.target.value)}>
@@ -232,6 +239,19 @@ function Maintenance(props: StageProps) {
       <div className="role-stack">
         <Card>
           <h2>Request a change</h2>
+          {props.isSample && !messages["Bug report"] && (
+            <Button
+              onClick={() => {
+                select("Bug report");
+                write(
+                  "Bug report",
+                  "After launch the contact form fails on Safari. Fix the form so clients receive a confirmation after sending an enquiry.",
+                );
+              }}
+            >
+              Use demo bug report
+            </Button>
+          )}
           <label>
             Request type
             <select value={kind} onChange={(e) => select(e.target.value)}>

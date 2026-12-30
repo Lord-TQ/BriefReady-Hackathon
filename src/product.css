@@ -294,3 +294,55 @@ progress {
     overflow-wrap: anywhere;
   }
 }
+
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 18px;
+  margin: 18px 0;
+  align-items: start;
+}
+.account-grid fieldset {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 16px 0;
+}
+.account-grid select {
+  width: 100%;
+  margin: 8px 0;
+}
+.account-grid p {
+  line-height: 1.6;
+}
+
+.demo-guide {
+  padding: 16px 20px;
+  background: var(--wash);
+  border-left: 4px solid var(--green);
+  border-radius: 8px;
+  color: #164e40;
+  margin-top: 20px;
+}
+.demo-guide p {
+  margin: 6px 0 0;
+  line-height: 1.55;
+}
+.project-page td .product-button {
+  margin: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.project-nav select {
+  min-height: 42px;
+}
+.account-grid :is(input, select, fieldset) {
+  max-width: 100%;
+  min-width: 0;
+}
+.account-grid button:disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: #f3f4f1;
+}

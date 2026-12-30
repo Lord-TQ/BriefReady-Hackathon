@@ -6,7 +6,9 @@ import sample from "./sampleScan.json";
 import "./insights.css";
 
 export function Insights(props: Props) {
-  const [tab, setTab] = useState("Codebase");
+  const [tab, setTab] = useState(
+    props.role === "Dependencies" ? "Dependencies" : "Codebase",
+  );
   const panels: Record<string, React.ReactNode> = {
     Codebase: <Codebase {...props} />,
     Impact: (

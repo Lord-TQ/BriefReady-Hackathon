@@ -90,3 +90,34 @@ Commits d2aba9d through f102b7c. Changed src/Insights.tsx, src/insights.css, src
 - node tests/lifecycle.mjs passed at 1366 and 390 pixels. It covers MID to replay, changed follow-ups, downloaded revision and evidence content, synthetic API inventory, readiness filtering, graph selection and zoom, timeline, maintenance intake and parent preservation. Browser testing used local data and mocks. Live provider, authentication and persistence were outside this run.
 - Use npm start after building. For a different local origin set TEST_URL before running the browser scripts. This run used http://127.0.0.1:4174.
 - Frontend branch frontend/product-experience, draft PR #5. Phase 7 awaits approval.
+
+## Phase 7 — Integration checklist
+
+| Feature | Status | How to verify |
+| --- | --- | --- |
+| Sign in, registration, recovery, sign out and invitations | Awaiting backend API | Project settings shows disabled account controls. No passwords, tokens or invitations are submitted. |
+| Client and Developer navigation | Frontend preview, awaiting backend API | Both views are open. Require server-supplied membership and permissions on each protected operation before using private projects. |
+| Project creation, selection, edits, decisions, source references and history | Integrated in session only, awaiting backend API | Switch projects to inspect drafts. Refresh loses changes. Need project, source, revision, approval and audit endpoints with server acknowledgements. |
+| Privacy and consent | Integrated in browser | Project settings explains sharing and session reset. Recording prompts before mic access. Text review and media transmission require separate actions. Server deletion, retention and encryption are unverified. |
+| Configuration, analysis, replay and transcription | Integrated via /api/config, /api/analyse and /api/transcribe | Gemini requires server configuration. Review calls validate responses and expose retry via resubmission. No automatic retries of paid operations. Local rules work independently. |
+| Diagnostics, meeting details, multilingual cues and citations | Integrated where Understand supplies fields | Absent metadata is unavailable. No automatic inference of missing evidence. |
+| Repository ingestion and snapshots | Labelled scanner fixture or attached Understand output | Awaiting secure repository access API and project-linked scans. |
+| Registry, conflicts and assumptions | Local analysis and draft responses, awaiting Analyse records | No persisted resolution or approval. |
+| Readiness, dependencies, milestones and cost estimates | Labelled examples or unavailable | Awaiting Generate and Verify results and project timeline API. Replay compares supplied text locally or with optional review. |
+| Exports | Integrated locally | Downloads are user-controlled copies, outside session reset. |
+
+## Phase 8 — Demo and verification checklist
+
+1. Open Projects → Juniper Studio. Analyse the fictional message and simulated voice transcript with Gemini off. Inspect supporting evidence, then open Conflicts and draft a budget correction. Review Decisions and the editable brief. No real recording is included.
+2. Under Views & stages, open PRE for the handoff and Developer for the sample tasks. Projects → View dependency graph opens the demo diagram directly.
+3. In MID preview the milestone. Use the demo payment request and open Scope Replay. Compare the new request with the payment exclusion, review the impact, then propose or clarify changes. Download the revision after reviewing each change.
+4. In POST use the demo bug report. Start a new cycle and analyse the Safari issue. Previous project restores the parent context. Insights → Codebase → View demo scan is illustrative, not a scan of a deployed client site.
+5. Project settings shows account availability, data handling and the session reset action. Export before refreshing.
+
+### Reproduction
+
+Run npm test and npm run build. Start npm start and set TEST_URL if using a port other than 4173. Run npm run test:browser and node tests/{product,workspaces,lifecycle,final}.mjs individually. Use synthetic inputs and leave live test flags off.
+
+178 tests passed. All five Edge suites passed locally on port 4174. Product navigation and final walkthrough checks include widths of 375, 768 and 1366 pixels. Workspace and lifecycle checks cover 390 and 1366 pixels. Checks include keyboard dialog dismissal and focus return, reduced-motion mode, page overflow, configuration retry, denied access and incomplete analysis. Provider responses were mocked for error and transcription checks. No live sign-in, private repository, Gemini or persistence test was performed. Automated checks do not establish full screen-reader or WCAG conformance.
+
+Insights loads on demand. Vite reported the initial JS chunk at 430.87 kB after splitting, compared with 447.69 kB before the final demo changes. The build still emits lucide-react directive warnings. No runtime speed claim is implied.
