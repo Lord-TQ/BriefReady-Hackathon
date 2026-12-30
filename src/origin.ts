@@ -1,6 +1,10 @@
 import type { Span } from "./types";
 
-export type Segment = { location: number | null; text: string; section?: string };
+export type Segment = {
+  location: number | null;
+  text: string;
+  section?: string;
+};
 // One piece of the request: the typed message or a reviewed attachment.
 export type Part = { name: string; kind: string; segments: Segment[] };
 
@@ -34,9 +38,14 @@ export function kindOf(name: string, type: string) {
   return known ?? ([...kinds.values()].includes(plain) ? plain : "");
 }
 export function label(kind: string, n: number | null) {
-  if (n === null) return kind.startsWith("audio") ? "Time unavailable" : "Location unavailable";
+  if (n === null)
+    return kind.startsWith("audio")
+      ? "Time unavailable"
+      : "Location unavailable";
   if (kind.startsWith("audio"))
-    return Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
+    return (
+      Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0")
+    );
   if (kind === "application/pdf") return "Page " + n;
   return kind.startsWith("image") ? "Image · ~" + n + "% from top" : "Text";
 }
@@ -72,27 +81,76 @@ export const join = (parts: Part[]) =>
 
 // Code-point offsets into join(parts). Never infer an end time from the next cue.
 export function traceEvidence(parts: Part[], evidence: Span[]) {
- const source=Array.from(join(parts));
- const valid=evidence.filter(e=>Number.isInteger(e.start)&&Number.isInteger(e.end)&&
- e.start>=0&&e.end>e.start&&e.end<=source.length&&source.slice(e.start,e.end).join("")===e.quote);
- let offset=0;
- return parts.flatMap((p,partIndex)=>{
- const modality=p.kind.startsWith("audio/")?"audio":p.kind.startsWith("image/")?"image":
- p.kind==="application/pdf"?"pdf":p.kind===word?"document":"text";
- return p.segments.flatMap((segment,segmentIndex)=>{
- const start=offset,end=start+Array.from(segment.text).length;
- offset=end+1;
- const hits=valid.filter(e=>e.start<end&&e.end>start);
- if(!hits.length||start===end)return [];
- return [{partIndex,segmentIndex,name:p.name,kind:p.kind,modality,location:segment.location,section:segment.section,
- ranges:hits.map(e=>({start:Math.max(start,e.start)-start,end:Math.min(end,e.end)-start}))}];
- });
- });
+  const source = Array.from(join(parts));
+  const valid = evidence.filter(
+    ({ start, end, quote }) =>
+      Number.isInteger(start) &&
+      Number.isInteger(end) &&
+      start >= 0 &&
+      end > start &&
+      end <= source.length &&
+      source.slice(start, end).join("") === quote,
+  );
+  let offset = 0;
+  return parts.flatMap((part, partIndex) => {
+    const modality = part.kind.startsWith("audio/")
+      ? "audio"
+      : part.kind.startsWith("image/")
+        ? "image"
+        : part.kind === "application/pdf"
+          ? "pdf"
+          : part.kind === word
+            ? "document"
+            : "text";
+    return part.segments.flatMap((segment, segmentIndex) => {
+      const start = offset;
+      const end = start + Array.from(segment.text).length;
+      offset = end + 1;
+      const hits = valid.filter(
+        (quote) => quote.start < end && quote.end > start,
+      );
+      if (!hits.length || start === end) return [];
+      const attribution = [
+        ...segment.text.matchAll(
+          /^(client|customer|developer|designer|project manager|speaker\s+\d+):\s*/gim,
+        ),
+      ];
+      const speakerLabel =
+        attribution.length === 1 && attribution[0].index === 0
+          ? attribution[0][1]
+          : undefined;
+      return [
+        {
+          partIndex,
+          segmentIndex,
+          name: part.name,
+          kind: part.kind,
+          modality,
+          location: segment.location,
+          section: segment.section,
+          speakerLabel,
+          sourceRange: { start, end },
+          ranges: hits.map((quote) => ({
+            start: Math.max(start, quote.start) - start,
+            end: Math.min(end, quote.end) - start,
+          })),
+        },
+      ];
+    });
+  });
 }
 export function locate(parts: Part[], evidence: Span[]) {
- return traceEvidence(parts,evidence).map(s=>{
- const place=s.section ?? (s.kind===word ? "Text" : label(s.kind,s.location));
- if(parts.length===1)return place;
- return place==="Text"?s.name:s.name+" · "+place;
- }).join(", ");
+  const places = traceEvidence(parts, evidence).map((segment) => {
+    const place =
+      segment.section ??
+      (segment.kind === word ? "Text" : label(segment.kind, segment.location));
+    return [
+      segment.name,
+      place === "Text" ? undefined : place,
+      segment.speakerLabel,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  });
+  return [...new Set(places)].join(", ");
 }

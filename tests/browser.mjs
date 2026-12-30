@@ -272,6 +272,23 @@ try {
     await page.getByLabel("Client request").inputValue(),
     /portfolio/,
   );
+  await click(/Analyse request/);
+  await page.getByRole("heading", { name: "Scope analysis" }).waitFor();
+  await click(/Edit request/);
+  await click(/^Clear$/);
+  await click(/^Attach/);
+  await page.getByLabel("Choose files").setInputFiles({
+    name: "replacement.pdf",
+    mimeType: "application/pdf",
+    buffer: pdf,
+  });
+  await page.getByLabel("Review replacement.pdf segment 1").waitFor();
+  await click(/I reviewed/);
+  await page.getByText(/Previous results are out of date/).waitFor();
+  await click(/Restore previous request/);
+  await click(/^(?:2 )?Analysis$/);
+  assert.match(await page.locator(".original").innerText(), /request\.pdf/);
+  await click(/Edit request/);
   const scanned = await browser.newPage();
   await scanned.route("**/api/config", (route) =>
     route.fulfill({ json: { gemini: true } }),

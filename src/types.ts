@@ -40,6 +40,7 @@ export type Candidate = {
 export type Result = {
   language?: string;
   extractionDiagnostics?: ExtractionDiagnostic[];
+  sourceRevision?: number;
   // The request, followed by any client answers.
   source: string;
   // The untouched request, set once answers have been added.

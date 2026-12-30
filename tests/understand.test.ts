@@ -100,6 +100,35 @@ test("split speech retains both original cues", () => {
     [0, 2],
   );
 });
+
+test("provenance identifies only labels written in reviewed speaker cues", () => {
+  const parts = [
+    {
+      name: "meeting.wav",
+      kind: "audio/wav",
+      segments: [
+        { location: 2.5, text: "Client: 🚀 Add a dashboard." },
+        {
+          location: null,
+          text: "Developer: I'd prefer a redesign.\nClient: Keep the current layout.",
+        },
+      ],
+    },
+  ];
+  const source = join(parts);
+  const quote = "Add a dashboard";
+  const passage = span(source, source.indexOf(quote), quote);
+  const [first] = traceEvidence(parts, [passage]);
+  assert.equal(first.location, 2.5);
+  assert.equal(first.speakerLabel, "Client");
+  assert.equal(locate(parts, [passage]), "meeting.wav · 0:02 · Client");
+  const mixed = "Keep the current layout";
+  const [second] = traceEvidence(parts, [
+    span(source, source.indexOf(mixed), mixed),
+  ]);
+  assert.equal(second.location, null);
+  assert.equal(second.speakerLabel, undefined);
+});
 for (const s of [
   "Mujhe ek website chahiye jisme products dikhe but online payment nahi chahiye.",
   "मुझे एक वेबसाइट चाहिए जिसमें उत्पाद दिखें लेकिन ऑनलाइन भुगतान नहीं चाहिए।",

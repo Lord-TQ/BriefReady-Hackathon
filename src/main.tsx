@@ -136,6 +136,7 @@ function App() {
     [previousOrigin, setPreviousOrigin] = useState<Part[]>();
   const names = (parts: Part[]) => parts.map((p) => p.name).join(", ");
   const [source, setSource] = useState(""),
+    [sourceRevision, setSourceRevision] = useState(0),
     [result, setResult] = useState<Result>(),
     [step, setStep] = useState(0);
   const [ai, setAI] = useState(false),
@@ -162,13 +163,18 @@ function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [step]);
-  const current = result && (result.request ?? result.source) === source;
-  function change(s: string, from?: Part[]) {
+  const current =
+    result?.sourceRevision === sourceRevision &&
+    (result.request ?? result.source) === source;
+  function change(s: string, from?: Part[], restoredRevision?: number) {
+    const revision = restoredRevision ?? run.current + 1;
     setOrigin(from);
     setSource(s);
+    setSourceRevision(revision);
     setError("");
     run.current++;
     setBusy(false);
+    return revision;
   }
   function reset() {
     if (
@@ -235,7 +241,7 @@ function App() {
       setFlagged([]);
       restart();
       setPreviousOrigin(origin);
-      setResult(data);
+      setResult({ ...data, sourceRevision });
       setFilter(undefined);
       setFocus(undefined);
       setChecked([]);
@@ -255,7 +261,15 @@ function App() {
       bits: React.ReactNode[] = [];
     let pos = 0;
     for (const s of [...focus.evidence].sort((a, b) => a.start - b.start)) {
-      if (s.start < pos) continue;
+      if (
+        !Number.isInteger(s.start) ||
+        !Number.isInteger(s.end) ||
+        s.start < pos ||
+        s.end <= s.start ||
+        s.end > chars.length ||
+        chars.slice(s.start, s.end).join("") !== s.quote
+      )
+        continue;
       bits.push(
         chars.slice(pos, s.start).join(""),
         <mark
@@ -332,7 +346,9 @@ function App() {
   const checklist = list
     .map((c) => "- [" + (checked.includes(c.id) ? "x" : " ") + "] " + c.value)
     .join("\n");
-  const qs = questions.map((c, i) => i + 1 + ". " + (c.localizedQuestion ?? c.question)).join("\n");
+  const qs = questions
+    .map((c, i) => i + 1 + ". " + (c.localizedQuestion ?? c.question))
+    .join("\n");
   const outputs = [brief, checklist, qs];
   function download() {
     const a = document.createElement("a");
@@ -467,8 +483,11 @@ function App() {
                 <button
                   className="demo-strip"
                   onClick={() => {
-                    change(baseline);
-                    setResult(analyse(baseline));
+                    const revision = change(baseline);
+                    setResult({
+                      ...analyse(baseline),
+                      sourceRevision: revision,
+                    });
                     restart();
                     setDemo(true);
                     setVersion((v) => v + 1);
@@ -604,6 +623,7 @@ function App() {
                           change(
                             result.request ?? result.source,
                             previousOrigin,
+                            result.sourceRevision,
                           )
                         }
                       >

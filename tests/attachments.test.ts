@@ -89,7 +89,7 @@ test("OCR keeps original scripts and table rows and does not invent image positi
   const quote = "बजट | ₹२५,०००";
   assert.equal(
     locate([part], [span(source, source.indexOf(quote), quote)]),
-    "Location unavailable",
+    "client-notes.png · Location unavailable",
   );
 });
 
@@ -158,8 +158,11 @@ test("findings point to the attachment they came from", () => {
   assert.equal(from("Deliverable"), "Typed message");
   assert.equal(from("Budget"), "voice.m4a · 1:05");
   assert.equal(from("Feature"), "brief.docx");
-  // One attachment on its own does not repeat its name.
-  assert.equal(locate([voice], [{ quote: "Hi", start: 0, end: 2 }]), "0:00");
+  // A single attachment still identifies the evidence source.
+  assert.equal(
+    locate([voice], [{ quote: "Hi", start: 0, end: 2 }]),
+    "voice.m4a · 0:00",
+  );
 });
 test("attachments that disagree stay open", () => {
   const { claims } = analyse(
