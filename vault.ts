@@ -31,7 +31,7 @@ export const databaseKey =
     }
     return decode(text, file);
   };
-function decode(text: string, name: string) {
+export function decode(text: string, name: string) {
   const key = Buffer.from(text.trim(), "base64");
   if (key.length !== 32)
     throw Error(name + " must hold 32 random bytes in base64.");

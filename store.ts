@@ -148,17 +148,92 @@ const visible = `FROM projects WHERE (workspace = :workspace OR id IN
 const role = `CASE WHEN workspace = :workspace THEN 'owner' ELSE
   (SELECT role FROM members
    WHERE project_id = projects.id AND workspace = :workspace) END AS role`;
+// Every encrypted column, and the SQL for the context that ties a value to its
+// place. A key change goes through this list.
+export const sealed = [
+  ["vault", "proof", "'vault'"],
+  ["projects", "name", "'name:' || id"],
+  ["projects", "state", "'state:' || id"],
+  ["records", "title", "'title:' || project_id || ':' || number"],
+  ["records", "content", "'content:' || project_id || ':' || number"],
+  ["records", "reply", "'reply:' || project_id || ':' || number"],
+  ["scans", "content", "'scan:' || project_id || ':' || number"],
+] as const;
 export const digest = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 
-export function openStore(path: string, key: KeySource) {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+function connect(path: string) {
   const db = new DatabaseSync(path);
   // Wait for another server's save. Node 22.13 ignores the timeout option.
   db.exec("PRAGMA busy_timeout = 2000");
   // Overwrite deleted data instead of leaving it in free pages.
   db.exec("PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON;");
-  const { seal, open } = prepare(db, key);
+  return db;
+}
+// Encrypts everything again with another key, or changes nothing.
+export function rekey(path: string, from: Buffer, to: Buffer) {
+  const db = connect(path);
+  const old = prepare(db, () => from);
+  const next = vault(to);
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    for (const [table, column, context] of sealed) {
+      const rows = db
+        .prepare(
+          `SELECT rowid AS row, ${context} AS context FROM ${table}
+           WHERE ${column} IS NOT NULL`,
+        )
+        .all() as { row: number; context: string }[];
+      const read = db.prepare(
+        `SELECT ${column} AS value FROM ${table} WHERE rowid = ?`,
+      );
+      const write = db.prepare(
+        `UPDATE ${table} SET ${column} = ? WHERE rowid = ?`,
+      );
+      for (const { row, context } of rows) {
+        const { value } = read.get(row) as { value: Uint8Array };
+        write.run(next.seal(old.open(value, context), context), row);
+      }
+    }
+    db.exec("COMMIT");
+  } finally {
+    // Closing undoes an unfinished change.
+    db.close();
+  }
+}
+// Whether this key opens the database. Changes nothing.
+export function unlocks(path: string, key: Buffer) {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const { proof } = db.prepare("SELECT proof FROM vault").get() as {
+      proof: Uint8Array;
+    };
+    vault(key).open(proof, "vault");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    db.close();
+  }
+}
+
+export function openStore(path: string, key: KeySource) {
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  const db = connect(path);
+  const { seal: encrypt, open } = prepare(db, key);
+  // A server left running through a key change must not write with the old key.
+  const opened = (
+    db.prepare("SELECT proof FROM vault").get() as { proof: Uint8Array }
+  ).proof;
+  const same = db.prepare("SELECT 1 FROM vault WHERE proof = ?");
+  const seal = (text: string, context: string) => {
+    if (!same.get(opened))
+      // The code is what the server log shows.
+      throw Object.assign(Error("The database key was changed."), {
+        code: "KEY_CHANGED_RESTART_SERVER",
+      });
+    return encrypt(text, context);
+  };
   const list = db.prepare(
     `SELECT ${summary}, ${role} ${visible}
      ORDER BY updated_at DESC, rowid DESC`,
@@ -180,7 +255,8 @@ export function openStore(path: string, key: KeySource) {
   const erase = db.prepare(
     "DELETE FROM projects WHERE workspace = ? AND id = ?",
   );
-  // Several statements that must all happen, or none.
+  // Several statements that must all happen, or none. Encrypt inside one, so a
+  // key change cannot land between encrypting and writing.
   function atomic<T>(run: () => T) {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -228,35 +304,43 @@ export function openStore(path: string, key: KeySource) {
     ) {
       const now = new Date().toISOString();
       const id = randomUUID();
-      return named(
-        insert.get(
-          id,
-          workspace,
-          seal(name, "name:" + id),
-          parentId ?? null,
-          openCount ?? null,
-          state === undefined ? null : seal(state, "state:" + id),
-          now,
-          now,
+      return atomic(() =>
+        named(
+          insert.get(
+            id,
+            workspace,
+            seal(name, "name:" + id),
+            parentId ?? null,
+            openCount ?? null,
+            state === undefined ? null : seal(state, "state:" + id),
+            now,
+            now,
+          ),
         ),
       );
     },
     // Undefined when the project is gone or a newer version is already saved.
     // Check the role first.
-    update(workspace: string, id: string, version: number, changes: Changes) {
-      const saved = get(workspace, id);
-      if (!saved) return;
-      const next = changes.state === undefined ? saved : changes;
-      const row = save.get(
-        seal(changes.name ?? saved.name, "name:" + id),
-        next.openCount ?? null,
-        next.state == null ? null : seal(next.state, "state:" + id),
-        new Date().toISOString(),
-        id,
-        version,
-      );
-      return row && named({ ...row, role: saved.role });
-    },
+    update: (
+      workspace: string,
+      id: string,
+      version: number,
+      changes: Changes,
+    ) =>
+      atomic(() => {
+        const saved = get(workspace, id);
+        if (!saved) return;
+        const next = changes.state === undefined ? saved : changes;
+        const row = save.get(
+          seal(changes.name ?? saved.name, "name:" + id),
+          next.openCount ?? null,
+          next.state == null ? null : seal(next.state, "state:" + id),
+          new Date().toISOString(),
+          id,
+          version,
+        );
+        return row && named({ ...row, role: saved.role });
+      }),
     remove: (workspace: string, id: string) =>
       erase.run(workspace, id).changes > 0,
     member: (workspace: string, id: string) =>
@@ -320,28 +404,30 @@ export function openStore(path: string, key: KeySource) {
       reply: string | undefined,
       workspace: string,
     ) {
-      const row = db
-        .prepare(
-          `UPDATE records SET status = ?, reply = coalesce(?, reply),
+      return atomic(() => {
+        const row = db
+          .prepare(
+            `UPDATE records SET status = ?, reply = coalesce(?, reply),
            decided_at = coalesce(decided_at, ?),
            decided_by = coalesce(decided_by, (SELECT id FROM members
              WHERE project_id = records.project_id AND workspace = ?
              AND role = 'client'))
            WHERE project_id = ? AND number = ? AND status = ?
            RETURNING ${entry}`,
-        )
-        .get(
-          status,
-          reply === undefined
-            ? null
-            : seal(reply, "reply:" + id + ":" + number),
-          new Date().toISOString(),
-          workspace,
-          id,
-          number,
-          from,
-        );
-      return row && titled(id, row);
+          )
+          .get(
+            status,
+            reply === undefined
+              ? null
+              : seal(reply, "reply:" + id + ":" + number),
+            new Date().toISOString(),
+            workspace,
+            id,
+            number,
+            from,
+          );
+        return row && titled(id, row);
+      });
     },
     records: (id: string) =>
       db

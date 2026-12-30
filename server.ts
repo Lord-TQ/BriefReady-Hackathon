@@ -16,6 +16,24 @@ import {
 if (existsSync(".env")) process.loadEnvFile(".env");
 const app = express();
 app.disable("x-powered-by");
+// Without this, Express shows error details to visitors.
+if (process.argv.includes("--production")) app.set("env", "production");
+// Hosted behind an HTTPS proxy: believe what it says about each visitor, so the
+// cookie is Secure and limits count people instead of the proxy.
+const proxies = process.env.TRUST_PROXY;
+if (proxies) {
+  if (!/^[1-9]$/.test(proxies))
+    throw Error(
+      "TRUST_PROXY must be the number of proxies in front of the server, usually 1.",
+    );
+  app.set("trust proxy", Number(proxies));
+  app.use((req, res, next) => {
+    if (req.secure) res.set("Strict-Transport-Security", "max-age=31536000");
+    else if (req.path.startsWith("/api"))
+      return res.status(403).json({ error: "Open this site over HTTPS." });
+    next();
+  });
+}
 app.use("/api", (_, res, next) => {
   res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
   next();
