@@ -1,3 +1,5 @@
+import type { Saved } from "./projectApi";
+import type { Scanner } from "./useScanner";
 import { useState } from "react";
 import {
   ArrowUpRight,
@@ -20,6 +22,8 @@ const Insights = lazy(() =>
 );
 import { Lifecycle } from "./Lifecycle";
 export type SessionProps = {
+  saved?: Saved;
+  onSaved: (s: Saved) => void;
   projectName: string;
   previous?: () => void;
   history: { name: string; open: () => void }[];
@@ -32,6 +36,7 @@ export type SessionProps = {
 export type Props = Omit<ReviewProps, "result"> & {
   result?: ReviewProps["result"];
 } & SessionProps & {
+    scanner: Scanner;
     current: boolean;
     request: string;
     brief: React.ReactNode;
@@ -236,7 +241,7 @@ function Developer(
       (!priority || String(c.priority) === priority) &&
       (!category || category === c.category),
   );
-  const context = result.codebaseContext;
+  const context = props.scanner.scan;
   const notes = Object.entries(drafts.notes).filter(
     ([, note]) => note.choice || note.comment,
   );
@@ -337,6 +342,9 @@ function Developer(
         </Card>
         <Card>
           <h2>Codebase references</h2>
+          <Button onClick={() => props.navigate("Insights")}>
+            Inspect repository evidence
+          </Button>
           {context && context.request === result.source ? (
             <>
               <p>

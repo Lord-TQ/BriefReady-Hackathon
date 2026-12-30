@@ -1,3 +1,4 @@
+import { listProjects, restore, explain, type Saved } from "./projectApi";
 import { juniper } from "./juniper";
 import { join } from "./origin";
 import { Account } from "./Account";
@@ -29,6 +30,7 @@ const destinations: Record<string, string> = {
 };
 type Project = {
   name: string;
+  saved?: Saved;
   demo?: boolean;
   parent?: number;
   seed?: string;
@@ -55,6 +57,37 @@ export function Projects({
   const [draft, setDraft] = useState("");
   const [filter, choose] = useState("All");
   const [creating, create] = useState(false);
+  const [remote, setRemote] = useState<Saved[]>([]),
+    [loading, setLoading] = useState(false),
+    [problem, setProblem] = useState("");
+  async function browse(id?: string) {
+    setLoading(true);
+    setProblem("");
+    try {
+      if (!id) {
+        const items = await listProjects();
+        setRemote(items);
+        if (!items.length)
+          setProblem("No saved developer projects in this browser.");
+        return;
+      }
+      const existing = projects.findIndex((p) => p.saved?.id === id);
+      if (existing >= 0) {
+        open(existing);
+        return;
+      }
+      const saved = await restore(id);
+      setProjects((list) => [
+        ...list,
+        { saved, name: saved.name, activity: "Saved on server" },
+      ]);
+      open(projects.length);
+    } catch (e) {
+      setProblem(explain(e));
+    } finally {
+      setLoading(false);
+    }
+  }
   const name = projects[active].name;
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -131,6 +164,10 @@ export function Projects({
           visited.includes(i) && (
             <div key={i} hidden={!inWorkspace || active !== i}>
               <Workspace
+                saved={p.saved}
+                onSaved={(saved) =>
+                  update(i, { saved, activity: "Saved for scan" })
+                }
                 role={i === active ? page : "Inactive"}
                 previous={
                   p.parent === undefined ? undefined : () => open(p.parent!)
@@ -177,16 +214,36 @@ export function Projects({
           <div className="project-title">
             <h1>{page}</h1>
             {dashboard && (
-              <Button className="primary" onClick={() => create(true)}>
+              <Button
+                className="primary"
+                disabled={loading}
+                onClick={() => create(true)}
+              >
                 + New project
               </Button>
             )}
           </div>
           <Alert>
-            Session only · Refreshing clears these projects and edits.
+            Scanning saves a project snapshot on the server. Other edits stay in
+            this tab until you scan again.
           </Alert>
           {dashboard ? (
             <Card>
+              <div className="reg-tools">
+                <Button disabled={loading} onClick={() => browse()}>
+                  {loading ? "Loading…" : "Load saved projects"}
+                </Button>
+                {remote.map((p) => (
+                  <Button
+                    key={p.id}
+                    disabled={loading}
+                    onClick={() => browse(p.id)}
+                  >
+                    Open {p.name} · {p.id.slice(0, 8)}
+                  </Button>
+                ))}
+              </div>
+              {problem && <p role="status">{problem}</p>}
               <Tabs
                 labels={["All", "Drafts", "Demo"]}
                 value={filter}
@@ -238,7 +295,10 @@ export function Projects({
                           </>
                         )}
                       </td>
-                      <td>{p.activity}</td>
+                      <td>
+                        {p.activity}
+                        {p.saved && " · " + p.saved.id.slice(0, 8)}
+                      </td>
                     </tr>
                   ) : null,
                 )}
