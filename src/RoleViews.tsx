@@ -17,6 +17,9 @@ import "./roles.css";
 import { Lifecycle } from "./Lifecycle";
 export type SessionProps = {
   projectName: string;
+  previous?: () => void;
+  history: { name: string; open: () => void }[];
+  startCycle: (kind: string, text: string) => void;
   role: string;
   isSample: boolean;
   workspace: () => void;

@@ -26,6 +26,8 @@ const destinations: Record<string, string> = {
 type Project = {
   name: string;
   demo?: boolean;
+  parent?: number;
+  seed?: string;
   openCount?: number;
   activity: string;
 };
@@ -114,14 +116,37 @@ export function Projects({
             <div key={i} hidden={!inWorkspace || active !== i}>
               <Workspace
                 role={page}
+                previous={
+                  p.parent === undefined ? undefined : () => open(p.parent!)
+                }
+                history={projects.flatMap((child, j) =>
+                  child.parent === i
+                    ? [{ name: child.name, open: () => open(j) }]
+                    : [],
+                )}
+                startCycle={(kind, text) => {
+                  const count =
+                    projects.filter((x) => x.parent === i).length + 1;
+                  setProjects([
+                    ...projects,
+                    {
+                      name: p.name.slice(0, 32) + " · " + kind + " " + count,
+                      parent: i,
+                      seed: text,
+                      activity: "New maintenance cycle",
+                    },
+                  ]);
+                  open(projects.length);
+                }}
                 navigate={go}
                 projectName={p.name}
                 isSample={!!p.demo}
                 workspace={() => go("Requirements")}
                 initialText={
-                  p.demo
+                  p.seed ??
+                  (p.demo
                     ? "Build a website for Juniper Studio with a gallery and a contact form. No online payments."
-                    : ""
+                    : "")
                 }
                 update={(openCount) =>
                   update(i, {

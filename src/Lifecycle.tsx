@@ -25,6 +25,7 @@ export function Lifecycle(props: StageProps) {
       </div>
       {role === "PRE" && <Discovery {...props} />}
       {role === "MID" && <Development {...props} />}
+      {role === "POST" && <Maintenance {...props} />}
     </main>
   );
 }
@@ -190,6 +191,77 @@ function Development(props: StageProps) {
             Scope Replay compares original findings with requested changes and
             previews the impact on deliverables and questions.
           </p>
+        </Card>
+      </div>
+    </div>
+  );
+}
+function Maintenance(props: StageProps) {
+  const [kind, select] = useState("Maintenance request");
+  const { messages, write, history, startCycle, brief, request } = props;
+  const text = messages[kind] ?? "";
+  return (
+    <div className="role-layout">
+      <div className="role-stack">
+        <Card>
+          <h2>Request a change</h2>
+          <label>
+            Request type
+            <select value={kind} onChange={(e) => select(e.target.value)}>
+              {["Bug report", "Maintenance request", "New feature"].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Change description
+            <textarea
+              rows={5}
+              placeholder={
+                kind === "Bug report"
+                  ? "What happened? Include steps to reproduce and the expected result."
+                  : "Describe what should change."
+              }
+              value={text}
+              onChange={(e) => write(kind, e.target.value)}
+            />
+          </label>
+          <p>
+            Open a linked session project to attach references and analyse this
+            request. The original project stays available until refresh.
+          </p>
+          <Button
+            className="primary"
+            disabled={!text.trim()}
+            onClick={() => startCycle(kind, text)}
+          >
+            Start new cycle
+          </Button>
+        </Card>
+        <Card>
+          <h2>Session history</h2>
+          {history.length ? (
+            history.map((child, i) => (
+              <Button key={i} onClick={child.open}>
+                {child.name}
+              </Button>
+            ))
+          ) : (
+            <Empty>No linked requests yet.</Empty>
+          )}
+        </Card>
+      </div>
+      <div className="role-stack">
+        <Card>
+          <h2>Previous scope</h2>
+          <p>Delivery and final acceptance records are unavailable.</p>
+          {brief || (
+            <p className="request-summary">{request || "No previous brief."}</p>
+          )}
+          <details>
+            <summary>Original source</summary>
+            <p dir="auto">{request}</p>
+          </details>
         </Card>
       </div>
     </div>

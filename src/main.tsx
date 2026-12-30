@@ -485,6 +485,12 @@ function App({
           </div>
         </header>
         <main className="wrap">
+          {session.previous && (
+            <button className="quiet parent-cycle" onClick={session.previous}>
+              <ArrowLeft />
+              Previous project
+            </button>
+          )}
           {result && replayOpen && (
             <div hidden={step !== 3 || !current}>
               <Replay
