@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Props } from "./RoleViews";
 import { Button, Card, Empty, Badge } from "./ui";
 import { Decisions, conflicts } from "./Register";
@@ -23,6 +24,7 @@ export function Lifecycle(props: StageProps) {
         <Button onClick={() => props.go(0)}>Open requirements</Button>
       </div>
       {role === "PRE" && <Discovery {...props} />}
+      {role === "MID" && <Development {...props} />}
     </main>
   );
 }
@@ -86,6 +88,108 @@ function Discovery(props: StageProps) {
           <Button onClick={() => navigate("Developer")}>
             Developer workspace
           </Button>
+        </Card>
+      </div>
+    </div>
+  );
+}
+function Development(props: StageProps) {
+  const { isSample, result, brief, copy, messages, write, projectName } = props;
+  const [kind, select] = useState("Modification request");
+  const text = messages[kind] ?? "";
+  return (
+    <div className="role-layout">
+      <div className="role-stack">
+        <Card>
+          <h2>Milestone review</h2>
+          {isSample ? (
+            <>
+              <Badge>Demo · In progress</Badge>
+              <h3>Homepage review</h3>
+              <progress value={40} max={100} aria-label="Demo progress" /> 40%
+              <p>
+                Developer update · Gallery layout ready for comments. Contact
+                details pending.
+              </p>
+              <details>
+                <summary>Preview demo milestone</summary>
+                <div className="sample-preview">
+                  <strong>Juniper Studio</strong>
+                  <p>Selected collections</p>
+                  <div className="sample-swatches">
+                    <span>Clay</span>
+                    <span>Olive</span>
+                    <span>Sand</span>
+                  </div>
+                </div>
+              </details>
+            </>
+          ) : (
+            <Empty>
+              Milestones, updates and preview links require shared project
+              records.
+            </Empty>
+          )}
+        </Card>
+        <Card>
+          <h2>Feedback & changes</h2>
+          <label>
+            Review type
+            <select value={kind} onChange={(e) => select(e.target.value)}>
+              {[
+                "Modification request",
+                "Feedback",
+                "Change approval response",
+                "Final acceptance response",
+              ].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Response draft
+            <textarea
+              rows={4}
+              value={text}
+              onChange={(e) => write(kind, e.target.value)}
+              placeholder="Describe the change or your decision"
+            />
+          </label>
+          <p>
+            Session drafts only. Copy to share. Approval and final acceptance
+            require the project service.
+          </p>
+          <div className="reg-tools">
+            <Button
+              disabled={!text.trim()}
+              onClick={() => copy([projectName, kind, text].join("\n"))}
+            >
+              Copy response
+            </Button>
+            {result && (
+              <Button
+                className="primary"
+                onClick={() =>
+                  props.replay(kind === "Modification request" ? text : "")
+                }
+              >
+                Open Scope Replay
+              </Button>
+            )}
+          </div>
+          {!result && (
+            <Empty>Analyse a request before comparing a follow-up.</Empty>
+          )}
+        </Card>
+      </div>
+      <div className="role-stack">
+        <Card>
+          <h2>Current brief</h2>
+          {brief || <Empty>No current analysis.</Empty>}
+          <p>
+            Scope Replay compares original findings with requested changes and
+            previews the impact on deliverables and questions.
+          </p>
         </Card>
       </div>
     </div>

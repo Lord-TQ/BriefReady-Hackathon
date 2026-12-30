@@ -80,6 +80,7 @@ function App({
   const drafts = useReviewDrafts();
   const reviewGrid = useRef<HTMLDivElement>(null);
   const [demo, setDemo] = useState(false);
+  const [followupDraft, setFollowupDraft] = useState("");
   const [replayOpen, setReplayOpen] = useState(false);
   function openReplay() {
     setStep(3);
@@ -258,6 +259,7 @@ function App({
       if (id !== run.current) return;
       drafts.clear();
       setVersion((v) => v + 1);
+      setFollowupDraft("");
       setReplayOpen(false);
       setDemo(false);
       setFlagged([]);
@@ -340,6 +342,7 @@ function App({
     setEdits({});
     drafts.clear();
     setVersion((v) => v + 1);
+    setFollowupDraft("");
     setReplayOpen(false);
     setDemo(false);
     setChecked(checked.filter((id) => id !== c.id));
@@ -427,6 +430,7 @@ function App({
     setFlagged(flagged.filter((id) => !given[id]?.trim()));
     drafts.clear();
     setVersion((v) => v + 1);
+    setFollowupDraft("");
     setReplayOpen(false);
     setDemo(false);
     setFocus(undefined);
@@ -440,6 +444,7 @@ function App({
     setFresh([]);
     drafts.clear();
     setVersion((v) => v + 1);
+    setFollowupDraft("");
     setReplayOpen(false);
   }
   function inspect(c: Claim) {
@@ -483,6 +488,7 @@ function App({
           {result && replayOpen && (
             <div hidden={step !== 3 || !current}>
               <Replay
+                suggested={followupDraft}
                 key={version}
                 base={claims}
                 result={result}
@@ -1296,7 +1302,8 @@ function App({
             setStep(n);
             session.workspace();
           }}
-          replay={() => {
+          replay={(message) => {
+            setFollowupDraft(message ?? "");
             openReplay();
             session.workspace();
           }}

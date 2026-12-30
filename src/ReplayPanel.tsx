@@ -30,6 +30,7 @@ import {
 import "./replay.css";
 
 export function Replay({
+  suggested,
   result,
   base,
   available,
@@ -38,6 +39,7 @@ export function Replay({
   demo,
   edited,
 }: {
+  suggested?: string;
   result: Result;
   base: Claim[];
   available: boolean;
@@ -46,7 +48,7 @@ export function Replay({
   demo: boolean;
   edited: boolean;
 }) {
-  const [text, setText] = useState(demo ? followup : "");
+  const [text, setText] = useState(demo ? followup : (suggested ?? ""));
   const [incoming, setIncoming] = useState<Result | undefined>(() =>
     demo ? analyse(followup) : undefined,
   );
@@ -140,6 +142,17 @@ export function Replay({
           Your manual edits stay in the original brief. This revision starts
           from source findings only.
         </p>
+      )}
+      {!incoming && suggested && suggested !== text && (
+        <button
+          className="quiet"
+          onClick={() => {
+            if (!text || confirm("Replace this follow-up with the MID draft?"))
+              setText(suggested);
+          }}
+        >
+          Use MID draft
+        </button>
       )}
       {!incoming ? (
         <div className="grid composer">

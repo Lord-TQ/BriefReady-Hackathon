@@ -29,7 +29,7 @@ export type Props = Omit<ReviewProps, "result"> & {
     request: string;
     brief: React.ReactNode;
     go: (step: number) => void;
-    replay: () => void;
+    replay: (message?: string) => void;
   };
 export function RoleViews(props: Props) {
   const {
@@ -195,7 +195,9 @@ export function RoleViews(props: Props) {
               </Button>
               <p>Session only. Share the copied message with your team.</p>
               {current && (
-                <Button onClick={props.replay}>Compare a follow-up</Button>
+                <Button onClick={() => props.replay()}>
+                  Compare a follow-up
+                </Button>
               )}
             </Card>
           </div>
@@ -318,7 +320,7 @@ function Developer(
               <p>{text}</p>
             </article>
           ))}
-          <Button onClick={props.replay}>Compare a follow-up</Button>
+          <Button onClick={() => props.replay()}>Compare a follow-up</Button>
         </Card>
         <Card>
           <h2>Codebase references</h2>

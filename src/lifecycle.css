@@ -23,3 +23,31 @@
 .cycle article {
   line-height: 1.55;
 }
+.sample-preview {
+  padding: 22px;
+  background: #f4eee4;
+  border-radius: 12px;
+}
+.sample-preview strong {
+  font:
+    600 28px Georgia,
+    serif;
+}
+.sample-swatches {
+  display: flex;
+  gap: 8px;
+}
+.sample-swatches span {
+  flex: 1;
+  padding: 40px 5px 10px;
+  text-align: center;
+  background: #92513d;
+  color: white;
+}
+.sample-swatches span:nth-child(2) {
+  background: #56654d;
+}
+.sample-swatches span:last-child {
+  background: #ddc999;
+  color: #302913;
+}
