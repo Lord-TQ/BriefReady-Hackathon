@@ -86,6 +86,8 @@ Gemini analysis returns an `extractionDiagnostics` array for integration. It con
 
 - `npm test` runs the local regression suite and mocked provider checks.
 - `npm run build` checks TypeScript and builds static assets.
+
+- `node --import tsx tests/briefready.bench.ts development` scores the six-case development set. Run with `holdout` for the separate eight-case synthetic set. The report uses counts for precision, recall, quote anchoring and support, and records per-case misses. The holdout is kept fixed for comparisons and has yet to be independently reviewed.
 - With the server running, `npm run test:browser` exercises desktop and mobile layouts, PDF and Word import, mixed attachments with mocked transcription, evidence, review, edits, clipboard and stale state. It uses Edge on Windows when present. Otherwise install the Playwright browser with `npx playwright install chromium`.
 - Set LIVE_GEMINI to 1 for an optional live browser test. This sends a synthetic screenshot and text to the configured provider. The default browser test requires no provider.
 
