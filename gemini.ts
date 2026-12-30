@@ -136,6 +136,7 @@ async function send(
   media?: unknown,
   metrics?: GeminiMetrics,
   deadline?: AbortSignal,
+  maxOutputTokens?: number,
 ) {
   const model = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
   const response = await fetch(
@@ -158,6 +159,7 @@ async function send(
         ],
         generationConfig: {
           temperature: 0,
+          maxOutputTokens,
           responseMimeType: "application/json",
           responseSchema,
         },

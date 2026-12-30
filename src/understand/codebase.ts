@@ -1,214 +1,204 @@
-import { lstat, open, opendir, realpath } from "node:fs/promises";
-import { basename, extname, join, relative, resolve, sep } from "node:path";
-
-export type RepositoryFact = {
-  kind: "stack" | "module" | "component" | "api" | "authentication-reference";
-  value: string;
-  file: string;
-  line?: number;
-};
-export type RepositoryContext = {
-  observed: RepositoryFact[];
-  candidates: { file: string; reason: string }[];
-  inspectedFiles: number;
-  bounded: boolean;
-};
-
-const skipped =
-  /^(?:node_modules|vendor|dist|build|coverage|tests?|test-results|__tests__|fixtures?|docs?|scripts|examples?|venv|__pycache__|secrets?|credentials?|private)$/i;
-const protectedName =
-  /(?:^|[._-])(?:secrets?|credentials?|env|private[-_]?key)(?:[._-]|$)/i;
-const modules =
-  /^(?:src|server|client|app|apps|backend|frontend|api|routes|components|packages|services|models|controllers|auth|features|pages|screens)$/i;
-const sourceKinds = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".py"]);
-const dependencies: Record<string, string> = {
-  react: "React",
-  "react-native": "React Native",
-  next: "Next.js",
-  vue: "Vue",
-  express: "Express",
-  fastify: "Fastify",
-  vite: "Vite",
-  typescript: "TypeScript",
-  "@supabase/supabase-js": "Supabase client",
-  "next-auth": "Auth.js",
-  passport: "Passport",
-};
-const maxBytes = 128 * 1024;
-const maxEntries = 3_000;
-const maxRead = 120;
-
-async function boundedText(path: string, root: string) {
-  if (!(await lstat(path)).isFile()) return;
-  const resolved = await realpath(path);
-  const within = relative(root, resolved);
-  if (
-    !within ||
-    within === ".." ||
-    within.startsWith(".." + sep) ||
-    resolve(root, within) !== resolved
-  )
-    return;
-  const handle = await open(resolved, "r");
-  try {
-    const buffer = Buffer.alloc(maxBytes + 1);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    if (bytesRead <= maxBytes && !buffer.subarray(0, bytesRead).includes(0))
-      return buffer.toString("utf8", 0, bytesRead);
-  } finally {
-    await handle.close();
-  }
-}
-
-function facts(file: string, text: string): RepositoryFact[] {
-  if (basename(file) === "package.json") {
-    try {
-      const pkg = JSON.parse(text);
-      return Object.entries(dependencies).flatMap(([name, value]) =>
-        Object.hasOwn(pkg.dependencies ?? {}, name) ||
-        Object.hasOwn(pkg.devDependencies ?? {}, name)
-          ? [{ kind: "stack" as const, value, file }]
-          : [],
-      );
-    } catch {
-      return [];
+import { codebaseSchema } from "./codeContract";
+import type { Result } from "../types";
+import { architecture } from "./architecture";
+import {
+  digest,
+  sensitive,
+  ingest,
+  type Limits,
+  type RepositoryInput,
+} from "./repository";
+import { features } from "./features";
+import { mapMultilingual } from "./relevance";
+import { reviewCode, type ReviewOptions } from "./codeReview";
+import type { Claim } from "../types";
+import type { Signal } from "./technology";
+type Parsed = ReturnType<typeof architecture>;
+export class ParseCache {
+  #rows = new Map<string, Parsed>();
+  parse(file: string, text: string, hash: string) {
+    const name = file.split("/").at(-1)!;
+    const key = name + ":" + hash;
+    let row = this.#rows.get(key);
+    const cached = !!row;
+    if (!row) {
+      row = architecture(name, text);
+      if (this.#rows.size >= 500)
+        this.#rows.delete(this.#rows.keys().next().value!);
+      this.#rows.set(key, row);
     }
+    const dirs = file.includes("/")
+      ? architecture(file, "").facts.filter(
+          (f) => f.method === "path" && f.value !== name,
+        )
+      : [];
+    return { ...row, cached, facts: [...dirs, ...row.facts] };
   }
-  if (basename(file) === "requirements.txt") {
-    return ["FastAPI", "Django", "Flask"].flatMap((value) =>
-      new RegExp("^\\s*" + value + "\\b", "im").test(text)
-        ? [{ kind: "stack" as const, value, file }]
-        : [],
-    );
-  }
-  const line = (index: number) => text.slice(0, index).split("\n").length;
-  const results: RepositoryFact[] = [];
-  for (const match of text.matchAll(
-    /^[^\S\r\n]*@?(?:app|router)\.(get|post|put|patch|delete)\(\s*["'](\/[a-z0-9_/:{}.-]{0,120})["']/gim,
-  ))
-    results.push({
-      kind: "api",
-      value: match[1].toUpperCase() + " " + match[2],
-      file,
-      line: line(match.index!),
-    });
-  for (const match of text.matchAll(
-    /\b(?:auth\.(?:signInWithOAuth|signInWithPassword|getSession)|passport\.authenticate|getServerSession)\s*\(/g,
-  ))
-    results.push({
-      kind: "authentication-reference",
-      value: match[0].replace(/\s*\($/, ""),
-      file,
-      line: line(match.index!),
-    });
-  if (/\.[jt]sx$/.test(file))
-    for (const match of text.matchAll(
-      /\bexport\s+(?:default\s+)?(?:function|class|const)\s+([A-Z][\w$]*)/g,
-    ))
-      results.push({
-        kind: "component",
-        value: match[1],
-        file,
-        line: line(match.index!),
-      });
-  return results;
 }
+export type ScanOptions = ReviewOptions & {
+  limits?: Partial<Limits>;
+  claims?: Claim[];
+  cache?: ParseCache;
+};
 
-export async function inspectCodebase(
-  path: string,
+export function anchored(file: string, lines: string[], fact: Signal) {
+  return (
+    fact.excerpt.length > 0 &&
+    (fact.method === "path"
+      ? file.split("/").includes(fact.excerpt)
+      : !!lines[fact.line - 1]?.includes(fact.excerpt))
+  );
+}
+function locate(fact: Signal, file: string, id: string) {
+  const path = fact.method === "path";
+  return {
+    ...fact,
+    file,
+    id,
+    line: path ? 0 : fact.line,
+    endLine: path ? 0 : fact.line,
+    origin: "observed" as const,
+    strength: path
+      ? ("weak" as const)
+      : fact.method === "ast" || fact.method === "manifest"
+        ? ("strong" as const)
+        : ("medium" as const),
+    explanation: path
+      ? "Repository path only"
+      : fact.method === "ast"
+        ? "Syntax node in source"
+        : fact.method === "source"
+          ? "Static source pattern"
+          : "Declared in " + fact.method,
+  };
+}
+export async function inspectRepository(
+  input: RepositoryInput,
   request = "",
-): Promise<RepositoryContext> {
-  const root = await realpath(path);
-  const directories = [root];
-  const observed: RepositoryFact[] = [];
-  let entries = 0,
-    inspectedFiles = 0,
-    bounded = false;
-  for (const directory of directories) {
-    if (!(await lstat(directory)).isDirectory()) continue;
-    const physical = await realpath(directory);
-    const within = relative(root, physical);
-    if (
-      within === ".." ||
-      within.startsWith(".." + sep) ||
-      resolve(root, within) !== physical
+  options: ScanOptions = {},
+) {
+  if (typeof request !== "string" || request.length > 24000)
+    throw Error("Expected a request up to 24,000 characters");
+  if (
+    /(?:api[-_ ]?key|token|secret|password)\s*[:=]|BEGIN [A-Z ]*PRIVATE KEY|ghp_|github_pat_|AIza|AQ\.[\w-]{20,}|Bearer\s+\S{8,}/i.test(
+      request,
     )
-      continue;
-    const folder = await opendir(physical);
-    for await (const entry of folder) {
-      if (++entries > maxEntries) {
-        bounded = true;
-        break;
-      }
-      if (
-        entry.name.startsWith(".") ||
-        skipped.test(entry.name) ||
-        protectedName.test(entry.name) ||
-        /\.(?:test|spec)\.[^.]+$/i.test(entry.name) ||
-        entry.isSymbolicLink()
-      )
-        continue;
-      const absolute = join(directory, entry.name);
-      const file = relative(root, absolute).split(sep).join("/");
-      if (entry.isDirectory()) {
-        if (modules.test(entry.name))
-          observed.push({ kind: "module", value: entry.name, file });
-        if (file.split("/").length < 8) directories.push(absolute);
-        else bounded = true;
-      } else if (
-        entry.isFile() &&
-        (entry.name === "package.json" ||
-          entry.name === "requirements.txt" ||
-          sourceKinds.has(extname(entry.name)))
-      ) {
-        if (inspectedFiles >= maxRead) {
-          bounded = true;
+  )
+    throw Error("Remove sensitive data from the request");
+  const { id, files, coverage, limits, testDirs } = await ingest(
+    input,
+    options.limits,
+  );
+  const observed: ReturnType<typeof locate>[] = [];
+  const inventory = [...files.keys()]
+    .sort()
+    .map((file) => ({ file, hash: digest(files.get(file)!) }));
+  testDirs.sort();
+  const snapshot = digest(JSON.stringify({ inventory, testDirs }));
+  let rejected = 0,
+    partial = 0;
+  const cache = options.cache ?? new ParseCache();
+  let reused = 0,
+    batches = 0;
+  for (let i = 0; i < inventory.length; i += 32) {
+    batches++;
+    await new Promise<void>((done) => setImmediate(done));
+    for (const { file, hash } of inventory.slice(i, i + 32)) {
+      const text = files.get(file)!,
+        lines = text.split("\n");
+      const result = cache.parse(file, text, hash);
+      if (result.cached) reused++;
+      if (result.partial) partial++;
+      const seen = new Set<string>();
+      for (const f of result.facts) {
+        if (observed.length >= 10000) {
+          partial++;
+          break;
+        }
+        const key = JSON.stringify(f);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (
+          sensitive.test(f.value) ||
+          sensitive.test(f.excerpt) ||
+          !anchored(file, lines, f)
+        ) {
+          rejected++;
           continue;
         }
-        inspectedFiles++;
-        const text = await boundedText(absolute, root);
-        if (text === undefined) bounded = true;
-        else observed.push(...facts(file, text));
+        observed.push(locate(f, file, "E" + (observed.length + 1)));
       }
     }
-    if (entries > maxEntries) break;
   }
-  const auth =
-    /\b(?:login|sign[- ]?in|authentication|oauth|google login)\b/i.test(
-      request,
+  const bounded = !!(
+    coverage.limited ||
+    coverage.unreadable ||
+    coverage.unsafe ||
+    partial ||
+    rejected
+  );
+  const mapping = mapMultilingual(request, observed, options.claims);
+  const review = await reviewCode(mapping, observed, options);
+  const warnings = [
+    "Static evidence only. Runtime functionality and deployed configuration are unverified.",
+    "Only selected production file types are inspected. Tests and private paths are excluded.",
+  ];
+  if (bounded || !files.size)
+    warnings.push(
+      "Incomplete scan. Check coverage before interpreting missing evidence.",
     );
-  const topics = [
-    ...request
-      .toLowerCase()
-      .matchAll(
-        /\b(?:dashboard|checkout|payment|search|notification|report|invoice|booking|profile)s?\b/g,
-      ),
-  ].map(([topic]) => topic.replace(/s$/, ""));
-  const matches = new Map<string, string>();
-  for (const fact of observed) {
-    if (
-      auth &&
-      (fact.kind === "authentication-reference" ||
-        /\/(?:auth|login|sign[- ]?in)\b/i.test("/" + fact.file))
-    ) {
-      matches.set(
-        fact.file,
-        "Observed authentication evidence may relate to the requested sign-in change.",
-      );
-      continue;
-    }
-    const tokens = (fact.file + " " + fact.value)
-      .toLowerCase()
-      .split(/[^a-z]+/);
-    const topic = topics.find(
-      (word) => tokens.includes(word) || tokens.includes(word + "s"),
+  if (!["reviewed", "local"].includes(review.status))
+    warnings.push(
+      "Gemini review unavailable or withheld. Local mappings retained.",
     );
-    if (topic)
-      matches.set(
-        fact.file,
-        "The observed path or symbol mentions " + topic + " from the request.",
-      );
-  }
-  const candidates = [...matches].map(([file, reason]) => ({ file, reason }));
-  return { observed, candidates, inspectedFiles, bounded };
+  const ids = (...kinds: Signal["kind"][]) =>
+    observed.filter((x) => kinds.includes(x.kind)).map((x) => x.id);
+  return codebaseSchema.parse({
+    version: 2 as const,
+    repository: { id, snapshot, kind: input.kind },
+    inventory,
+    testDirs,
+    coverage: { ...coverage, reused, batches, partial, rejected, limits },
+    inspectedFiles: files.size,
+    bounded,
+    observed,
+    technology: ids("stack"),
+    api: ids("api"),
+    database: ids("schema", "model"),
+    constraints: ids("constraint"),
+    architecture: ids(
+      "module",
+      "package",
+      "configuration",
+      "controller",
+      "page",
+      "service",
+      "component",
+      "function",
+      "authorization",
+      "integration",
+      "authentication-reference",
+    ),
+    features: features(observed, bounded || !files.size),
+    ...mapping,
+    review,
+    warnings,
+  });
+}
+export type RepositoryContext = Awaited<ReturnType<typeof inspectRepository>>;
+export type RepositoryFact = RepositoryContext["observed"][number];
+export function inspectCodebase(path: string, request = "") {
+  return inspectRepository({ kind: "local", path }, request);
+}
+
+export async function attachCodebase(
+  result: Result,
+  input: RepositoryInput,
+  options: Omit<ScanOptions, "claims"> = {},
+) {
+  const codebaseContext = await inspectRepository(input, result.source, {
+    ...options,
+    claims: result.claims,
+  });
+  return { ...result, codebaseContext };
 }
