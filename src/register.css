@@ -144,3 +144,18 @@
 .proposal-editor button:disabled {
   opacity: 0.55;
 }
+.jump {
+  margin: 14px 0;
+}
+.original-section summary {
+  cursor: pointer;
+  color: var(--green);
+}
+.original-section p {
+  white-space: pre-wrap;
+}
+@media print {
+  .original-section {
+    display: none;
+  }
+}

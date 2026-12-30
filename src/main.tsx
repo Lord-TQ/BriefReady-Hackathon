@@ -1023,6 +1023,30 @@ function App({
                         </button>
                       </div>
                       <div className={tab === 0 ? "" : "hidden"}>
+                        <select
+                          className="jump"
+                          aria-label="Jump to brief section"
+                          value=""
+                          onChange={(event) => {
+                            const index = Number(event.target.value);
+                            const field =
+                              event.currentTarget.parentElement?.querySelectorAll(
+                                "textarea",
+                              )[index];
+                            field?.focus();
+                            field?.scrollIntoView({ block: "center" });
+                          }}
+                        >
+                          <option value="" disabled>
+                            Jump to section · {pending.length} unresolved
+                          </option>
+                          {rows.map((s, i) => (
+                            <option key={s.title} value={i}>
+                              {s.title}
+                              {s.title in edits ? " · Edited" : ""}
+                            </option>
+                          ))}
+                        </select>
                         <p className="mode">
                           <PencilLine />
                           Edit any section. Changes are marked as yours and kept
@@ -1083,6 +1107,27 @@ function App({
                                 })
                               }
                             />
+                            {s.title in edits && (
+                              <details className="original-section">
+                                <summary>Generated text and evidence</summary>
+                                <p>{s.body}</p>
+                                <div className="tools">
+                                  {s.ids.map((id) => (
+                                    <button
+                                      key={id}
+                                      className="ref"
+                                      onClick={() =>
+                                        inspect(
+                                          claims.find((c) => c.id === id)!,
+                                        )
+                                      }
+                                    >
+                                      {id}
+                                    </button>
+                                  ))}
+                                </div>
+                              </details>
+                            )}
                             <p className="print">{edits[s.title] ?? s.body}</p>
                           </div>
                         ))}
