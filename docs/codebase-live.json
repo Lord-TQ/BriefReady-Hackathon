@@ -1,0 +1,87 @@
+{
+  "cases": 8,
+  "metrics": {
+    "technology": {
+      "correct": 12,
+      "returned": 12,
+      "expected": 12
+    },
+    "featureGrade": {
+      "correct": 12,
+      "returned": 12,
+      "expected": 12
+    },
+    "retrieval": {
+      "correct": 12,
+      "returned": 12,
+      "expected": 12
+    }
+  },
+  "misses": [],
+  "anchors": {
+    "exact": 70,
+    "total": 70
+  },
+  "coverage": {
+    "read": 20,
+    "eligible": 20
+  },
+  "ms": [
+    19.44,
+    1444.73,
+    2.89,
+    1.82,
+    6.05,
+    1.61,
+    2.1,
+    1.88
+  ],
+  "largeScan": {
+    "ms": 64,
+    "read": 500,
+    "eligible": 600,
+    "limited": 100,
+    "reused": 499
+  },
+  "security": {
+    "traversal": true,
+    "corrupt": true,
+    "url": true,
+    "oversized": true,
+    "privacy": true,
+    "unsupported": true
+  },
+  "reviews": [
+    {
+      "id": "portal",
+      "status": "reviewed",
+      "metrics": {
+        "attempts": 1,
+        "retries": 0,
+        "failedAttempts": 0,
+        "responsesWithUsage": 1,
+        "promptTokens": 115,
+        "outputTokens": 98,
+        "totalTokens": 213
+      },
+      "interpretations": [
+        {
+          "id": "E4",
+          "quote": "LoginPage",
+          "topic": "authentication",
+          "relation": "related-declaration"
+        },
+        {
+          "id": "E6",
+          "quote": "auth.signInWithPassword",
+          "topic": "authentication",
+          "relation": "related-call"
+        }
+      ]
+    }
+  ],
+  "unsupportedLinks": {
+    "unsupported": 0,
+    "links": 2
+  }
+}

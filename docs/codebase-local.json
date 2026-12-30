@@ -1,0 +1,59 @@
+{
+  "cases": 8,
+  "metrics": {
+    "technology": {
+      "correct": 12,
+      "returned": 12,
+      "expected": 12
+    },
+    "featureGrade": {
+      "correct": 12,
+      "returned": 12,
+      "expected": 12
+    },
+    "retrieval": {
+      "correct": 12,
+      "returned": 12,
+      "expected": 12
+    }
+  },
+  "misses": [],
+  "anchors": {
+    "exact": 70,
+    "total": 70
+  },
+  "coverage": {
+    "read": 20,
+    "eligible": 20
+  },
+  "ms": [
+    23.9,
+    5.68,
+    2.82,
+    1.51,
+    6.92,
+    1.42,
+    1.78,
+    1.25
+  ],
+  "largeScan": {
+    "ms": 68,
+    "read": 500,
+    "eligible": 600,
+    "limited": 100,
+    "reused": 499
+  },
+  "security": {
+    "traversal": true,
+    "corrupt": true,
+    "url": true,
+    "oversized": true,
+    "privacy": true,
+    "unsupported": true
+  },
+  "reviews": [],
+  "unsupportedLinks": {
+    "unsupported": 0,
+    "links": 0
+  }
+}

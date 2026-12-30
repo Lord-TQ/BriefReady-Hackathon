@@ -85,7 +85,7 @@ Gemini analysis returns an `extractionDiagnostics` array for integration. It con
 
 ## Validation
 
-Use \`node --import tsx scripts/inspect-source.ts "path-to-authorized-repo" "Add Google login"\` to generate a local JSON handoff from source you can access. It reads a bounded set of manifests and static files, ignores hidden and credential files and skips symlinks. The output distinguishes observed declarations and references from candidate files for the requested change.
+See the [Codebase context v2 guide](docs/codebase.md) for read-only local, ZIP and GitHub scanning, optional Gemini consent, benchmark results and the UAGV integration contract. Run `node --import tsx scripts/inspect-source.ts . "Add Google login"` from BriefReady to try it locally.
 
 - `npm test` runs the local regression suite and mocked provider checks.
 - `npm run build` checks TypeScript and builds static assets.

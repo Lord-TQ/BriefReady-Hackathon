@@ -110,3 +110,9 @@ Focused tests pass 20. TypeScript passed.
 scripts/inspect-source.ts, src/understand/codeContract.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 21. TypeScript passed.
+
+## 14. Document the UAGV handoff, CLI, preliminary measurements and remaining limits
+
+README.md, docs/codebase-live.json, docs/codebase-local.json, docs/codebase.md
+
+Focused tests pass 21. TypeScript passed.
