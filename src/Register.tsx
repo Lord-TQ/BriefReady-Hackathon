@@ -109,6 +109,7 @@ export function Register(props: ReviewProps) {
   const [panel, show] = useState("");
   const panels: Record<string, React.ReactNode> = {
     "All findings": <Findings {...props} />,
+    "Work items": <Work {...props} />,
   };
   return (
     <section className="register" aria-label="Requirement register">
@@ -127,5 +128,57 @@ export function Register(props: ReviewProps) {
       </div>
       {panel && <div className="reg-content">{panels[panel]}</div>}
     </section>
+  );
+}
+export function Work({ result, claims, inspect }: ReviewProps) {
+  const items = result.workItems ?? [];
+  const shared = claims.filter((c) => result.constraintIds?.includes(c.id));
+  return (
+    <>
+      <h2>Provisional work · {items.length}</h2>
+      {result.classification && (
+        <p>
+          {[
+            result.classification.state,
+            ...result.classification.domains.map((x) => x.label),
+          ].join(" · ")}
+        </p>
+      )}
+      {!items.length && <Empty>No work items supplied for this request.</Empty>}
+      <div className="reg-grid">
+        {items.map((w) => {
+          const claim = claims.find((c) => c.id === w.claimId);
+          return (
+            <article key={w.id}>
+              <small>
+                {w.id} · {[w.scope, ...w.intents].join(" · ")}
+              </small>
+              <h3>{w.task}</h3>
+              <Badge>{claim?.status ?? w.status}</Badge>
+              {w.evidence.map((x, i) => (
+                <q key={i} dir="auto">
+                  {x.quote}
+                </q>
+              ))}
+              {claim && (
+                <Button onClick={() => inspect(claim)}>
+                  Source {claim.id}
+                </Button>
+              )}
+            </article>
+          );
+        })}
+      </div>
+      {shared.length > 0 && (
+        <details>
+          <summary>Project constraints · {shared.length}</summary>
+          {shared.map((c) => (
+            <p key={c.id}>
+              {c.value} · {c.status}
+            </p>
+          ))}
+        </details>
+      )}
+    </>
   );
 }
