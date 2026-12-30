@@ -7,7 +7,6 @@ import type { Props } from "./RoleViews";
 import { Button, Card, Empty, Badge } from "./ui";
 import { Decisions, conflicts } from "./Register";
 import { ConflictReview } from "./ReviewDrafts";
-import "./lifecycle.css";
 export type StageProps = Props & {
   messages: Record<string, string>;
   write: (key: string, text: string) => void;
@@ -28,22 +27,6 @@ export function Lifecycle(props: StageProps) {
           <h1>{projectName}</h1>
         </div>
         <Button onClick={() => props.go(0)}>Open requirements</Button>
-      </div>
-      <div className="stage-rail" role="navigation" aria-label="Lifecycle">
-        {[
-          ["PRE", "Discovery"],
-          ["MID", "Development"],
-          ["POST", "Maintenance"],
-        ].map(([id, label]) => (
-          <button
-            key={id}
-            aria-current={id === role ? "page" : undefined}
-            onClick={() => props.navigate(id)}
-          >
-            <strong>{id}</strong>
-            {label}
-          </button>
-        ))}
       </div>
       <div className="stage-summary">
         {props.result
@@ -74,7 +57,7 @@ function Discovery(props: StageProps) {
             {request || "Start with a message, recording or document."}
           </p>
           <div className="reg-tools">
-            <Button className="primary" onClick={() => go(0)}>
+            <Button className="btn primary" onClick={() => go(0)}>
               Request & attachments
             </Button>
             <Button onClick={() => navigate("Projects")}>Projects</Button>
@@ -92,7 +75,10 @@ function Discovery(props: StageProps) {
         )}
         {result && (
           <Card>
-            <Decisions {...props} />
+            <details>
+              <summary>Review each finding · {claims.length}</summary>
+              <Decisions {...props} />
+            </details>
           </Card>
         )}
       </div>
@@ -201,7 +187,7 @@ function Development(props: StageProps) {
             <SubmitFeedback title={kind} text={text} />
             {result && (
               <Button
-                className="primary"
+                className="btn primary"
                 onClick={() =>
                   props.replay(kind === "Modification request" ? text : "")
                 }
@@ -289,7 +275,7 @@ function Maintenance(props: StageProps) {
             Copy text
           </Button>
           <Button
-            className="primary"
+            className="btn primary"
             disabled={
               !text.trim() || (!!props.saved && props.viewMode === "Client")
             }

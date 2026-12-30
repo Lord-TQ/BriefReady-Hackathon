@@ -3,7 +3,6 @@ import { Search, ListFilter } from "lucide-react";
 import type { Claim, Result } from "./types";
 import { Badge, Button, Empty } from "./ui";
 import { sections, conflicting } from "./pipeline";
-import "./register.css";
 import {
   ProposalEditor,
   ConflictReview,

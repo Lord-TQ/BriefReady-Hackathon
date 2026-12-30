@@ -11,9 +11,10 @@ import { Decisions } from "./Register";
 import { useScanner } from "./useScanner";
 import { juniper } from "./juniper";
 import { configuration, review, ServiceError } from "./api";
-import { Skeleton, ErrorMessage } from "./ui";
+import { ask, Dialog, Skeleton, ErrorMessage } from "./ui";
+import { MarkedText, Tally } from "./MarkedText";
+import { Logo } from "./WorkspaceChrome";
 import { Diagnostics, Meeting } from "./SourceReview";
-import { Artwork } from "./Artwork";
 import { Importer } from "./import";
 import { join, locate, typed, type Part } from "./origin";
 import { about, saveMarkdown, ProjectExports } from "./ProjectExports";
@@ -63,15 +64,24 @@ import {
   Info,
   CornerDownRight,
 } from "lucide-react";
-import "@fontsource-variable/inter";
-import "@fontsource-variable/manrope";
-import "./style.css";
+import "@fontsource-variable/hanken-grotesk";
+import "@fontsource-variable/source-serif-4";
+import "./theme.css";
+import "./previews.css";
+import "./app.css";
 import { examples, type Result, type Claim, type Status } from "./types";
 import { analyse, prioritise, tasks, sections, unresolved } from "./pipeline";
 import { assessInput, requestLimit } from "./understand/inputQuality";
 import { singlePassLimit } from "./understand/segmentation";
 
-const steps = ["Request", "Analysis", "Brief"];
+// The four steps every request goes through, and the page behind each.
+const steps = [
+  ["Requirements", "Request"],
+  ["Analysis", "Analysis"],
+  ["Decisions", "Decisions"],
+  ["Brief", "Brief"],
+];
+const stepPages = ["Requirements", "Analysis", "Brief", "Replay"];
 const statuses: Status[] = ["Confirmed", "Unclear", "Missing"];
 const icons = [Globe2, Bug, Layers3, Palette];
 const captions = [
@@ -85,12 +95,21 @@ import { Register } from "./Register";
 import { RoleViews, type SessionProps } from "./RoleViews";
 function App({
   initialText,
+  initialOrigin,
+  run: autorun,
   update,
   ...session
 }: SessionProps & {
   initialText: string;
+  initialOrigin?: Part[];
+  run?: boolean;
   update: (count?: number, ready?: number, blocked?: number) => void;
 }) {
+  // The page decides the step, so Back and Forward work inside a project.
+  const step = Math.max(0, stepPages.indexOf(session.role));
+  const setStep = (n: number) => session.navigate(stepPages[n]);
+  const role = useRef(session.role);
+  role.current = session.role;
   const standing = useStanding(session.saved, session.role);
   const stored = session.saved?.state;
   const drafts = useReviewDrafts(stored?.drafts);
@@ -117,7 +136,9 @@ function App({
   }
   // Set while the request still matches its attachments.
   const [origin, setOrigin] = useState<Part[] | undefined>(
-      session.isSample && !session.maintenance ? juniper : stored?.origin,
+      session.isSample && !session.maintenance
+        ? juniper
+        : (stored?.origin ?? initialOrigin),
     ),
     [previousOrigin, setPreviousOrigin] = useState<Part[] | undefined>(
       stored?.previousOrigin,
@@ -125,8 +146,7 @@ function App({
   const names = (parts: Part[]) => parts.map((p) => p.name).join(", ");
   const [source, setSource] = useState(stored?.source ?? initialText),
     [sourceRevision, setSourceRevision] = useState(stored?.sourceRevision ?? 0),
-    [result, setResult] = useState<Result | undefined>(stored?.result),
-    [step, setStep] = useState(0);
+    [result, setResult] = useState<Result | undefined>(stored?.result);
   const [ai, setAI] = useState(false),
     [available, setAvailable] = useState(false),
     [busy, setBusy] = useState(false);
@@ -139,7 +159,6 @@ function App({
   }
   const [failure, setFailure] = useState<Result["extractionDiagnostics"]>();
   const [error, setError] = useState(""),
-    [help, setHelp] = useState(false),
     [focus, setFocus] = useState<Claim>(),
     [filter, setFilter] = useState<Status>();
   const [edits, setEdits] = useState<Record<string, string>>(
@@ -173,13 +192,18 @@ function App({
       reviewRequest.current?.abort();
     };
   }, [attempt]);
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [step]);
   const current =
     result?.sourceRevision === sourceRevision &&
     (result.request ?? result.source) === source;
   useEffect(() => {
+    if (
+      session.role === "Inactive" ||
+      (!session.isSample &&
+        !standing.data &&
+        session.saved?.state?.result &&
+        !standing.error)
+    )
+      return;
     if (sourceRevision || result)
       update(
         current ? adaptive.questions.length : undefined,
@@ -204,10 +228,13 @@ function App({
     setBusy(false);
     return revision;
   }
-  function reset() {
+  async function reset() {
     if (
       (source || result) &&
-      !confirm("Start over? This clears the request, edits and checklist.")
+      !(await ask("Start over? This clears the request, edits and checklist.", {
+        yes: "Start over",
+        danger: true,
+      }))
     )
       return;
     change("");
@@ -240,9 +267,10 @@ function App({
     if (
       result &&
       (Object.keys(edits).length || checked.length || replayOpen) &&
-      !confirm(
-        "A new analysis replaces your edits, checklist and any Scope Replay decisions. Copy them first if needed.",
-      )
+      !(await ask("Analyse again?", {
+        body: "A new analysis replaces your edits, checklist and any Scope Replay decisions. Copy them first if needed.",
+        yes: "Analyse again",
+      }))
     )
       return;
     const id = ++run.current;
@@ -270,7 +298,8 @@ function App({
       setFocus(undefined);
       setChecked([]);
       setEdits({});
-      setStep(1);
+      // Someone who moved on while Gemini was working stays where they are.
+      if (role.current === "Requirements") setStep(1);
       setTab(0);
     } catch (e) {
       if (id === run.current && e instanceof ServiceError)
@@ -287,41 +316,6 @@ function App({
       if (id === run.current) setBusy(false);
     }
   }
-  function highlight() {
-    if (!result || !focus?.evidence.length) return result?.source;
-    const chars = Array.from(result.source),
-      bits: React.ReactNode[] = [];
-    let pos = 0;
-    for (const s of [...focus.evidence].sort((a, b) => a.start - b.start)) {
-      if (
-        !Number.isInteger(s.start) ||
-        !Number.isInteger(s.end) ||
-        s.start < pos ||
-        s.end <= s.start ||
-        s.end > chars.length ||
-        chars.slice(s.start, s.end).join("") !== s.quote
-      )
-        continue;
-      bits.push(
-        chars.slice(pos, s.start).join(""),
-        <mark
-          key={s.start}
-          ref={(el) => {
-            if (el) el.scrollIntoView({ block: "nearest" });
-          }}
-        >
-          {s.quote}
-        </mark>,
-      );
-      pos = s.end;
-    }
-    return (
-      <>
-        {bits}
-        {chars.slice(pos).join("")}
-      </>
-    );
-  }
   const claims = (result?.claims || []).map((c) =>
     flagged.includes(c.id)
       ? {
@@ -333,12 +327,12 @@ function App({
         }
       : c,
   );
-  function flag(c: Claim) {
+  async function flag(c: Claim) {
     if (
       (Object.keys(edits).length || replayOpen) &&
-      !confirm(
-        "Changing the analysis resets your draft edits and Scope Replay. Copy them before continuing.",
-      )
+      !(await ask("Change this finding?", {
+        body: "Changing the analysis resets your draft edits and Scope Replay. Copy them before continuing.",
+      }))
     )
       return;
     setEdits({});
@@ -414,12 +408,12 @@ function App({
       ? adaptive.questions
       : prioritise(claims, claims.length)
   ).filter((c) => !skipped.includes(c.id));
-  function answer(given: Answers, list = asked) {
+  async function answer(given: Answers, list = asked) {
     if (
       replayOpen &&
-      !confirm(
-        "Adding answers resets Scope Replay. Copy its draft before continuing.",
-      )
+      !(await ask("Add this answer?", {
+        body: "Adding answers resets Scope Replay. Copy its draft before continuing.",
+      }))
     )
       return;
     const next = applyAnswers(result!, claims, list, given);
@@ -480,11 +474,8 @@ function App({
   );
   useEffect(() => {
     if (!current) return;
-    if (session.role === "Brief") {
-      setTab(0);
-      setStep(2);
-    }
-    if (session.role === "Replay") openReplay();
+    if (session.role === "Brief") setTab(0);
+    if (session.role === "Replay") setReplayOpen(true);
   }, [session.role, current]);
   const sharing = (
     <Sharing
@@ -498,8 +489,15 @@ function App({
     />
   );
   useEffect(() => {
-    if (session.role === "Requirements" && session.intake) setStep(0);
-  }, [session.intake]);
+    if (autorun && !result && source.trim()) void submit();
+  }, []);
+  // A finding picked in the message is brought into view in the list.
+  useEffect(() => {
+    if (focus)
+      reviewGrid.current
+        ?.querySelector(".claim.chosen")
+        ?.scrollIntoView({ block: "nearest" });
+  }, [focus]);
   function inspect(c: Claim) {
     setFilter(undefined);
     setFocus(c);
@@ -510,39 +508,74 @@ function App({
       <ProjectBar
         session={session}
         state={snapshot}
-        load={(t) => {
+        load={async (t) => {
           if (current) {
             setVersion((v) => v + 1);
             setFollowupDraft(t);
             session.navigate("Replay");
           } else if (
             !source ||
-            confirm("Replace the current request with this message?")
+            (await ask("Replace the current request with this message?", {
+              yes: "Replace",
+            }))
           ) {
             change(t);
-            session.workspace();
             setStep(0);
           }
         }}
       />
-      {["Brief", "Replay", "Decisions"].includes(session.role) && !current && (
-        <main className="wrap welcome surface">
-          <h1>Start with a request</h1>
-          <p>
-            Analyse your latest request to review decisions, prepare the brief
-            and compare future changes.
-          </p>
-          <button
-            className="primary"
-            onClick={() => {
-              setStep(0);
-              session.workspace();
-            }}
-          >
-            Open requirements <ArrowRight />
-          </button>
-        </main>
+      {steps.some(([page]) => page === session.role) && (
+        <div className="steps">
+          <div className="wrap" role="group" aria-label="Steps">
+            {steps.map(([page, label], i) => (
+              <button
+                key={page}
+                aria-current={session.role === page ? "step" : undefined}
+                className={
+                  current && (i < 2 || (i === 2 && !adaptive.questions.length))
+                    ? "done"
+                    : ""
+                }
+                disabled={i > 0 && !current}
+                onClick={() => session.navigate(page)}
+              >
+                <b aria-hidden="true">
+                  {current &&
+                  (i < 2 || (i === 2 && !adaptive.questions.length)) ? (
+                    <Check />
+                  ) : (
+                    i + 1
+                  )}
+                </b>
+                {label}
+                {i === 2 && current && adaptive.questions.length > 0 && (
+                  <em className="count amber" aria-hidden="true">
+                    {adaptive.questions.length}
+                  </em>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
+      {["Analysis", "Brief", "Replay", "Decisions"].includes(session.role) &&
+        !current && (
+          <main className="wrap welcome surface">
+            <h1>Start with a request</h1>
+            <p>
+              Analyse your latest request to review decisions, prepare the brief
+              and compare future changes.
+            </p>
+            <button
+              className="btn primary"
+              onClick={() => {
+                setStep(0);
+              }}
+            >
+              Open requirements <ArrowRight />
+            </button>
+          </main>
+        )}
       {session.role === "Decisions" && current && (
         <main className="wrap decisionsPage">
           <h1>Decisions</h1>
@@ -590,7 +623,7 @@ function App({
               />
 
               {queue[0] && (
-                <details className="surface why">
+                <details className="surface why" open>
                   <summary>Why this question?</summary>
                   <p>{queue[0].reason}</p>
                   {queue[0].evidence.map((x, i) => (
@@ -599,7 +632,7 @@ function App({
                 </details>
               )}
               <button
-                className="primary"
+                className="btn primary"
                 onClick={() => session.navigate("Brief")}
               >
                 Review project brief <ArrowRight />
@@ -629,47 +662,15 @@ function App({
         className={"editorPage step" + step}
         hidden={
           session.role !== "Requirements" &&
-          !(current && ["Brief", "Replay"].includes(session.role))
+          !(current && ["Analysis", "Brief", "Replay"].includes(session.role))
         }
       >
-        <header>
-          <div className="bar wrap">
-            <button className="brand" onClick={() => setStep(0)}>
-              <span>
-                <ClipboardCheck size={23} />
-              </span>
-              Brief<span className="green">Ready</span>
-            </button>
-            <nav>
-              {steps.map((s, i) => (
-                <React.Fragment key={s}>
-                  {i > 0 && <i />}
-                  <button
-                    className={step === i ? "active" : ""}
-                    disabled={i > 0 && !current}
-                    onClick={() => {
-                      setStep(i);
-                      session.workspace();
-                    }}
-                  >
-                    <b>{i < step ? <Check size={14} /> : i + 1}</b>
-                    {s}
-                  </button>
-                </React.Fragment>
-              ))}
-            </nav>
-            <button className="quiet" onClick={() => setHelp(true)}>
-              <HelpCircle />
-              How it works
-            </button>
-          </div>
-        </header>
         <main className="wrap">
           {!session.isSample &&
             session.viewMode === "Developer" &&
             step === 0 && (
               <button
-                className="quiet"
+                className="btn ghost"
                 onClick={() => session.navigate("Insights")}
               >
                 {scanner.scan
@@ -680,7 +681,10 @@ function App({
               </button>
             )}
           {session.previous && (
-            <button className="quiet parent-cycle" onClick={session.previous}>
+            <button
+              className="btn ghost parent-cycle"
+              onClick={session.previous}
+            >
               <ArrowLeft />
               Previous project
             </button>
@@ -730,10 +734,10 @@ function App({
                             : "";
                           const note =
                             previous?.startsWith("Design request #") &&
-                            confirm(
+                            (await ask(
                               "Include the previous design in this revision? " +
                                 previous,
-                            )
+                            ))
                               ? previous
                               : "";
                           const record = await projectApi(
@@ -845,7 +849,7 @@ function App({
                       </h2>
                       {source ? (
                         <button
-                          className="quiet"
+                          className="btn ghost"
                           disabled={busy}
                           onClick={() => change("")}
                         >
@@ -853,7 +857,7 @@ function App({
                         </button>
                       ) : (
                         <button
-                          className="quiet green"
+                          className="btn ghost"
                           onClick={async () => {
                             try {
                               change(await navigator.clipboard.readText());
@@ -955,7 +959,7 @@ function App({
                         <Skeleton>
                           Waiting for analysis and verification…
                         </Skeleton>
-                        <button className="quiet" onClick={cancelReview}>
+                        <button className="btn ghost" onClick={cancelReview}>
                           Cancel review
                         </button>
                       </>
@@ -966,13 +970,15 @@ function App({
                       <p
                         role="status"
                         key={x.code}
-                        className={x.code === "empty-request" ? "mode" : "warn"}
+                        className={
+                          x.code === "empty-request" ? "mode" : "note warn"
+                        }
                       >
                         {x.message}
                       </p>
                     ))}
                     {result && !current && (
-                      <p className="warn">
+                      <p className="note warn">
                         Previous results are out of date.{" "}
                         <button
                           onClick={() =>
@@ -995,7 +1001,7 @@ function App({
                           : "Local rules · Analysed in browser"}
                       </small>
                       <button
-                        className="primary"
+                        className="btn primary"
                         disabled={
                           busy || !source.trim() || source.length > requestLimit
                         }
@@ -1068,53 +1074,24 @@ function App({
                     )}
                   </aside>
                 </div>
-                <div className="benefits">
-                  {[
-                    [
-                      ScanText,
-                      "Traceable findings",
-                      "Check each claim against the original.",
-                    ],
-                    [
-                      ListChecks,
-                      "Editable brief",
-                      "Copy the scope and deliverables.",
-                    ],
-                    [
-                      MessagesSquare,
-                      "Client questions",
-                      "Ask what matters most first.",
-                    ],
-                  ].map(([Icon, t, d]: any) => (
-                    <div key={t}>
-                      <Icon />
-                      <div>
-                        <strong>{t}</strong>
-                        <small>{d}</small>
-                      </div>
-                    </div>
-                  ))}
-                </div>
               </>
             ) : (
               result && (
                 <>
                   <div className="top row">
                     <button
-                      className="quiet"
+                      className="btn ghost"
                       onClick={() => {
                         setStep(step - 1);
-                        session.workspace();
                       }}
                     >
                       <ArrowLeft />
                       {step === 1 ? "Edit request" : "Review analysis"}
                     </button>
                     <button
-                      className="quiet"
+                      className="btn ghost"
                       onClick={() => {
                         reset();
-                        session.workspace();
                       }}
                     >
                       <Plus />
@@ -1125,17 +1102,18 @@ function App({
                     <div>
                       <h1>{step === 1 ? "Scope analysis" : "Project brief"}</h1>
                       <p>{result.labels.join("  ·  ")}</p>
+                      {step === 1 && <Tally claims={claims} />}
                     </div>
                     {step === 1 ? (
                       <div className="reg-tools">
                         <button
-                          className="product-button"
+                          className="btn"
                           onClick={() => session.navigate("Decisions")}
                         >
                           Resolve questions
                         </button>
                         <button
-                          className="primary"
+                          className="btn primary"
                           onClick={() => session.navigate("Brief")}
                         >
                           Open brief
@@ -1220,12 +1198,12 @@ function App({
                   {result.inputQuality
                     ?.filter((x) => !result.warnings.includes(x.message))
                     .map((x) => (
-                      <p key={x.code} className="warn">
+                      <p key={x.code} className="note warn">
                         {x.message}
                       </p>
                     ))}
                   {result.warnings.map((w) => (
-                    <p key={w} className="warn">
+                    <p key={w} className="note warn">
                       {w}
                     </p>
                   ))}
@@ -1263,7 +1241,12 @@ function App({
                           <small>{names(previousOrigin)}</small>
                         )}
                         <div className="source" dir="auto">
-                          {highlight()}
+                          <MarkedText
+                            text={result.source}
+                            claims={claims}
+                            focus={focus}
+                            pick={setFocus}
+                          />
                         </div>
                         <div className="hint">
                           {focus ? (
@@ -1397,7 +1380,7 @@ function App({
                             ))}
                           </div>
                           <button
-                            className="primary"
+                            className="btn primary"
                             disabled={!outputs[tab]}
                             onClick={() => copy(outputs[tab])}
                           >
@@ -1643,7 +1626,6 @@ function App({
           current={current}
           inspect={(c) => {
             inspect(c);
-            session.workspace();
           }}
           drafts={drafts}
           copy={copy}
@@ -1667,14 +1649,10 @@ function App({
               </div>
             ) : null
           }
-          go={(n) => {
-            setStep(n);
-            session.workspace();
-          }}
+          go={setStep}
           replay={(message) => {
             setFollowupDraft(message ?? "");
             openReplay();
-            session.workspace();
           }}
         />
       </div>
@@ -1683,57 +1661,21 @@ function App({
           {notice}
         </div>
       )}
-      {(help || manual) && (
-        <dialog open>
-          <button
-            aria-label="Close"
-            className="close"
-            onClick={() => {
-              setManual("");
-              setHelp(false);
-            }}
-          >
-            <X />
-          </button>
-          {manual ? (
-            <>
-              <h2>Copy manually</h2>
-              <textarea
-                autoFocus
-                onFocus={(e) => e.target.select()}
-                readOnly
-                value={manual}
-              />
-            </>
-          ) : (
-            <>
-              <h2>
-                <CheckCircle2 />
-                How it works
-              </h2>
-              <p>
-                1. Paste a request or attach audio, images and documents. Local
-                analysis uses English language rules. Optional Gemini analysis
-                sends your text to Google. Remove confidential information
-                first.
-              </p>
-              <p>
-                2. Select findings to check their exact source. Missing
-                decisions have a reason instead of a quote. Reviewers can miss
-                context or make mistakes.
-              </p>
-              <p>
-                3. Edit your draft and copy each output separately. Edits stay
-                labelled. Save your work before refreshing or starting over.
-              </p>
-            </>
-          )}
-        </dialog>
+      {manual && (
+        <Dialog title="Copy manually" close={() => setManual("")}>
+          <textarea
+            autoFocus
+            rows={10}
+            aria-label="Text to copy"
+            onFocus={(e) => e.target.select()}
+            readOnly
+            value={manual}
+          />
+        </Dialog>
       )}
     </FeedbackProvider>
   );
 }
-import "./redesign.css";
 import { Projects } from "./Projects";
 const invite = window.location.hash.match(/^#answer=(.*)$/)?.[1];
 window.addEventListener("hashchange", () => window.location.reload());

@@ -24,6 +24,15 @@ export type Saved = {
   role: "owner" | "developer";
   state?: Snapshot | null;
 };
+// The list also covers projects this browser reviews as a client.
+export type Listed = Omit<Saved, "role" | "state"> & {
+  role: Saved["role"] | "client";
+  openCount?: number | null;
+  approvedScope?: number | null;
+  pending?: number;
+  inbox?: number;
+  updatedAt?: string;
+};
 type Entry = {
   number: number;
   repository: CodebaseContext["repository"];
@@ -65,21 +74,23 @@ export async function api(path: string, init: RequestInit = {}) {
     throw Error("Incomplete response. Check saved projects before retrying.");
   return body;
 }
-function saved(s: Saved) {
+function listed(s: Listed) {
   return (
     s &&
     /^[0-9a-f-]{36}$/i.test(s.id) &&
     Number.isInteger(s.version) &&
     typeof s.name === "string" &&
-    ["owner", "developer"].includes(s.role)
+    ["owner", "developer", "client"].includes(s.role)
   );
 }
-let starting: Promise<Saved[]> | undefined;
+const saved = (s: Saved) =>
+  listed(s) && ["owner", "developer"].includes(s.role);
+let starting: Promise<Listed[]> | undefined;
 export function listProjects() {
   return (starting ??= (async () => {
     const list = await api("");
     if (!Array.isArray(list)) throw Error("Invalid project list.");
-    return list.filter(saved);
+    return list.filter(listed);
   })().finally(() => {
     starting = undefined;
   }));

@@ -25,8 +25,8 @@
   "private": true,
   "dependencies": {
     "@babel/parser": "^7.29.21",
-    "@fontsource-variable/inter": "^6.0.1",
-    "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource-variable/hanken-grotesk": "^6.0.2",
+    "@fontsource-variable/source-serif-4": "^6.0.3",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

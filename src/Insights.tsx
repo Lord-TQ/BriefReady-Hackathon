@@ -6,7 +6,6 @@ import type { Props } from "./RoleViews";
 import type { CodebaseContext } from "./understand/codeContract";
 import { Badge, Button, Card, Empty } from "./ui";
 import sample from "./sampleScan.json";
-import "./insights.css";
 
 export function Insights(props: Props) {
   const [tab, setTab] = useState(
@@ -35,7 +34,7 @@ export function Insights(props: Props) {
           The preview updates as you change each decision.
         </p>
         {props.current ? (
-          <Button className="primary" onClick={() => props.replay()}>
+          <Button className="btn primary" onClick={() => props.replay()}>
             Open impact simulator
           </Button>
         ) : (
@@ -185,7 +184,7 @@ function Codebase({
                 )}
                 {q.invalid && <p role="alert">{q.invalid}</p>}
                 <Button
-                  className="primary"
+                  className="btn primary"
                   disabled={!q.ready || !!q.busy}
                   onClick={() => {
                     setExample(false);

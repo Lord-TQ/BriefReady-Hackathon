@@ -17,7 +17,6 @@ import {
   Decisions,
   type ReviewProps,
 } from "./Register";
-import "./roles.css";
 import { lazy, Suspense } from "react";
 const Insights = lazy(() =>
   import("./Insights").then((module) => ({ default: module.Insights })),
@@ -25,7 +24,7 @@ const Insights = lazy(() =>
 import { Lifecycle } from "./Lifecycle";
 export type SessionProps = {
   maintenance: boolean;
-  intake: number;
+  run?: boolean;
   intent?: string;
   viewMode: string;
   saved?: Saved;
@@ -39,7 +38,6 @@ export type SessionProps = {
   startCycle: (kind: string, text: string) => void;
   role: string;
   isSample: boolean;
-  workspace: () => void;
   navigate: (page: string) => void;
 };
 export type Props = Omit<ReviewProps, "result"> & {
@@ -96,7 +94,7 @@ export function RoleViews(props: Props) {
           </small>
           <h1>{projectName}</h1>
         </div>
-        <Button className="primary" onClick={() => go(0)}>
+        <Button className="btn primary" onClick={() => go(0)}>
           <NotebookPen />
           {request ? "Edit request" : "Start request"}
         </Button>

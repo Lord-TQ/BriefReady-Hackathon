@@ -3,7 +3,6 @@ import { AnswerFields } from "./AnswerForm";
 import { type Answers, type Ask } from "./answers";
 import { Button } from "./ui";
 import { Check, ArrowRight } from "lucide-react";
-import "./discovery.css";
 export function Quiz({
   budget,
   list,
@@ -86,7 +85,7 @@ export function Quiz({
           {current ? (
             <>
               {step < list.length - 1 && (
-                <Button className="primary" onClick={() => set(step + 1)}>
+                <Button className="btn primary" onClick={() => set(step + 1)}>
                   {answers[current.id]?.trim() ? "Next" : "Skip for now"}{" "}
                   <ArrowRight />
                 </Button>
@@ -96,7 +95,7 @@ export function Quiz({
           ) : (
             <Button
               disabled={busy || !count}
-              className="primary"
+              className="btn primary"
               onClick={submit}
             >
               Submit answers
@@ -301,7 +300,7 @@ export function Catalogue({
             {styles[style]} · {motions[motion]}
           </p>
           <Button
-            className="primary"
+            className="btn primary"
             disabled={busy}
             onClick={() =>
               send(

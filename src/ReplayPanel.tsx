@@ -20,6 +20,7 @@ import type { Result, Claim } from "./types";
 import { sections, analyse } from "./pipeline";
 import { about, saveMarkdown } from "./ProjectExports";
 import { Importer } from "./import";
+import { ask } from "./ui";
 import { join, typed } from "./origin";
 import {
   compare,
@@ -30,7 +31,6 @@ import {
   shift,
   type Choice,
 } from "./replay";
-import "./replay.css";
 
 export function Replay({
   projectName,
@@ -85,12 +85,12 @@ export function Replay({
     else n[id] = choice;
     setChoices(n);
   }
-  function edit() {
+  async function edit() {
     if (
       done &&
-      !confirm(
-        "Editing the follow-up clears only these review decisions. Continue?",
-      )
+      !(await ask("Edit the follow-up?", {
+        body: "This clears only the review decisions on this page.",
+      }))
     )
       return;
     setLinks({});
@@ -126,7 +126,7 @@ export function Replay({
   return (
     <div className="replay">
       <div className="row top">
-        <button className="quiet" onClick={back}>
+        <button className="btn ghost" onClick={back}>
           <ArrowLeft />
           Back to brief
         </button>
@@ -144,30 +144,33 @@ export function Replay({
           </p>
         </div>
         {incoming && (
-          <button className="quiet" onClick={edit}>
+          <button className="btn ghost" onClick={edit}>
             <RotateCcw />
             Edit follow-up
           </button>
         )}
       </div>
       {edited && (
-        <p className="warn">
+        <p className="note warn">
           Your manual edits stay in the original brief. This revision starts
           from source findings only.
         </p>
       )}
       {incoming && suggested && suggested !== text && (
-        <p className="warn">
+        <p className="note warn">
           This comparison uses an earlier follow-up. Select Edit follow-up, then
           Use MID draft to review the new message.
         </p>
       )}
       {!incoming && suggested && suggested !== text && (
         <button
-          className="quiet"
+          className="btn ghost"
           disabled={busy}
-          onClick={() => {
-            if (!text || confirm("Replace this follow-up with the MID draft?"))
+          onClick={async () => {
+            if (
+              !text ||
+              (await ask("Replace this follow-up with the MID draft?"))
+            )
               setText(suggested);
           }}
         >
@@ -235,12 +238,12 @@ export function Replay({
               </button>
             )}
             {error && (
-              <p role="alert" className="warn">
+              <p role="alert" className="note warn">
                 {error}
               </p>
             )}
             <button
-              className="primary"
+              className="btn primary"
               onClick={submit}
               disabled={busy || !text.trim()}
             >
@@ -269,7 +272,7 @@ export function Replay({
             </div>
           </details>
           {incoming.warnings.map((w) => (
-            <p key={w} className="warn">
+            <p key={w} className="note warn">
               {w}
             </p>
           ))}
@@ -370,7 +373,7 @@ export function Replay({
                 wrong.
               </small>
               {!changes.length && (
-                <p className="warn">
+                <p className="note warn">
                   No comparable findings. Try a more specific request.
                 </p>
               )}
@@ -616,7 +619,7 @@ export function Replay({
                           : "Nothing to clarify."}
                       </p>
                     )}
-                    <button className="primary" onClick={() => setView(1)}>
+                    <button className="btn primary" onClick={() => setView(1)}>
                       Preview reply <ArrowRight />
                     </button>
                   </>
@@ -626,7 +629,7 @@ export function Replay({
                       {view === 1 ? plan.reply : plan.draft}
                     </div>
                     <button
-                      className="primary"
+                      className="btn primary"
                       disabled={!changes.length || !!plan.pending.length}
                       onClick={() => copy(view === 1 ? plan.reply : plan.draft)}
                     >
@@ -635,7 +638,7 @@ export function Replay({
                     </button>
                     {view === 2 && (
                       <button
-                        className="quiet"
+                        className="btn ghost"
                         disabled={!changes.length || !!plan.pending.length}
                         onClick={() =>
                           saveMarkdown(
@@ -650,7 +653,7 @@ export function Replay({
                     {view === 2 && shareRevision && (
                       <>
                         <button
-                          className="product-button"
+                          className="btn"
                           disabled={
                             sharing ||
                             !!plan.pending.length ||
@@ -658,9 +661,10 @@ export function Replay({
                           }
                           onClick={async () => {
                             if (
-                              !confirm(
-                                "Save the current draft and submit the proposed scope for client approval? A pending scope will be superseded.",
-                              )
+                              !(await ask("Request approval?", {
+                                body: "This saves the draft and submits the proposed scope for client approval. A pending scope will be superseded.",
+                                yes: "Submit for approval",
+                              }))
                             )
                               return;
                             lock(true);
