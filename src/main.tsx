@@ -1,3 +1,4 @@
+import { Skeleton, ErrorMessage } from "./ui";
 import { Diagnostics, Meeting } from "./SourceReview";
 import { Artwork } from "./Artwork";
 import { Importer } from "./import";
@@ -101,6 +102,13 @@ function App({
   const [ai, setAI] = useState(false),
     [available, setAvailable] = useState(false),
     [busy, setBusy] = useState(false);
+  const reviewRequest = useRef<AbortController | null>(null);
+  function cancelReview() {
+    run.current++;
+    reviewRequest.current?.abort();
+    setBusy(false);
+    setError("Review interrupted. Your request is available to retry.");
+  }
   const [failure, setFailure] = useState<Result["extractionDiagnostics"]>();
   const [error, setError] = useState(""),
     [help, setHelp] = useState(false),
@@ -138,6 +146,7 @@ function App({
   }, [sourceRevision, result, flagged, current]);
   const issues = assessInput(source, !!origin?.length);
   function change(s: string, from?: Part[], restoredRevision?: number) {
+    reviewRequest.current?.abort();
     const revision = restoredRevision ?? run.current + 1;
     setOrigin(from);
     setSource(s);
@@ -189,6 +198,8 @@ function App({
     )
       return;
     const id = ++run.current;
+    const controller = new AbortController();
+    reviewRequest.current = controller;
     setBusy(true);
     setFailure(undefined);
     setError("");
@@ -197,6 +208,10 @@ function App({
       if (ai) {
         const res = await fetch("/api/analyse", {
           method: "POST",
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(260000),
+          ]),
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ source, consent: true }),
         });
@@ -219,6 +234,19 @@ function App({
           );
         }
         data = await res.json();
+        if (
+          !data ||
+          data.source !== source ||
+          typeof data.mode !== "string" ||
+          ![data.labels, data.questions, data.warnings, data.claims].every(
+            Array.isArray,
+          ) ||
+          data.claims.some(
+            (x) =>
+              !x || typeof x.value !== "string" || !Array.isArray(x.evidence),
+          )
+        )
+          throw Error("Incomplete analysis. Retry or use local rules.");
       } else data = analyse(source);
       if (id !== run.current) return;
       setVersion((v) => v + 1);
@@ -236,7 +264,13 @@ function App({
       setTab(0);
     } catch (e) {
       if (id === run.current)
-        setError(e instanceof Error ? e.message : "Please retry.");
+        setError(
+          e instanceof Error && e.name === "TimeoutError"
+            ? "Review timed out. Retry or use local rules."
+            : e instanceof Error
+              ? e.message
+              : "Please retry.",
+        );
     } finally {
       if (id === run.current) setBusy(false);
     }
@@ -601,12 +635,18 @@ function App({
                       </small>
                     </label>
                   )}
-                  <Diagnostics items={failure} />
-                  {error && (
-                    <p role="alert" className="warn">
-                      {error}
-                    </p>
+                  {busy && (
+                    <>
+                      <Skeleton>
+                        Waiting for analysis and verification…
+                      </Skeleton>
+                      <button className="quiet" onClick={cancelReview}>
+                        Cancel review
+                      </button>
+                    </>
                   )}
+                  <Diagnostics items={failure} />
+                  {error && <ErrorMessage>{error}</ErrorMessage>}
                   {issues.map((x) => (
                     <p
                       role="status"
