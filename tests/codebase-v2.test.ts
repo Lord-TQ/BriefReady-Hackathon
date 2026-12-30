@@ -229,3 +229,29 @@ test("Hindi, Marathi, Hinglish and anchored existing Gemini claims retain source
   );
   assert.equal(mapMultilingual("其他", facts, [claim]).candidates.length, 0);
 });
+import { inspectRepository, anchored } from "../src/understand/codebase";
+test("stable snapshot, exact line anchors, rejected forged evidence and inventory", async () => {
+  const data = {
+    "src/auth.ts":
+      "import express from 'express'\napp.get('/login',handler)\nauth.signInWithPassword(data)",
+    "models/schema.prisma": "model User {",
+  };
+  const a = await inspectRepository(await archive(data), "login");
+  const b = await inspectRepository(
+    await archive(Object.fromEntries(Object.entries(data).reverse())),
+  );
+  assert.equal(a.repository.snapshot, b.repository.snapshot);
+  assert.equal(a.api.length, 1);
+  assert.ok(a.database.length);
+  for (const f of a.observed)
+    assert.ok(
+      anchored(f.file, data[f.file as keyof typeof data].split("\n"), f),
+    );
+  assert.ok(
+    !anchored(
+      "x",
+      ["wrong"],
+      a.observed.find((x) => x.kind === "api")!,
+    ),
+  );
+});

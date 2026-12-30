@@ -56,3 +56,9 @@ Focused tests pass 10. TypeScript passed.
 src/understand/relevance.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 11. TypeScript passed.
+
+## 8. Anchor observed facts to exact source fragments and a content-addressed inventory
+
+src/understand/codebase.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 12. TypeScript passed.
