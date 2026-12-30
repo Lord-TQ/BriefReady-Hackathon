@@ -4,6 +4,7 @@ import { transcribe, validateFile } from "../media";
 import { accept, join, kindOf, locate, typed, type Part } from "../src/origin";
 import { semantic } from "../gemini";
 import { analyse, sections } from "../src/pipeline";
+import { span } from "../src/extract";
 
 const voice: Part = {
   name: "voice.m4a",
@@ -56,6 +57,39 @@ test("audio retains cue order and flags inaudible words without inventing timest
     { location: null, text: "Correction: budget चालीस हज़ार रुपये." },
     { location: 6, text: "ऑनलाइन payment नको." },
   ]);
+});
+
+test("OCR keeps original scripts and table rows and does not invent image positions", async () => {
+  const segments = await transcribe(
+    "image/png",
+    Buffer.from("mock"),
+    async (prompt) => {
+      assert.match(prompt, /Read each column in reading order/);
+      assert.match(
+        prompt,
+        /Never guess characters, positions or missing table cells/,
+      );
+      return [
+        { location: 30, text: "REQ-01 | Add dashboard" },
+        { location: null, text: "बजट | ₹२५,०००" },
+        { location: 1250, text: "Owner | [illegible initials]" },
+        { location: -5, text: "No checkout" },
+      ];
+    },
+  );
+  assert.deepEqual(segments, [
+    { location: 3, text: "REQ-01 | Add dashboard" },
+    { location: null, text: "बजट | ₹२५,०००" },
+    { location: null, text: "Owner | [unclear]" },
+    { location: null, text: "No checkout" },
+  ]);
+  const part = { name: "client-notes.png", kind: "image/png", segments };
+  const source = join([part]);
+  const quote = "बजट | ₹२५,०००";
+  assert.equal(
+    locate([part], [span(source, source.indexOf(quote), quote)]),
+    "Location unavailable",
+  );
 });
 test("audio and images are offered only when Gemini is available", () => {
   assert.equal(accept(false), ".txt,.md,.docx,.pdf");
