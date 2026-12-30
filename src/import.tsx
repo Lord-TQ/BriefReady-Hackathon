@@ -178,15 +178,16 @@ function Attachment({
       <div className="segments">
         {item.segments.map((s, i) => {
           const place = label(item.kind, s.location);
+          const start = s.location;
           return (
             <React.Fragment key={i}>
-              {isAudio ? (
+              {isAudio && start !== null ? (
                 <button
                   className="ref"
                   aria-label={"Play from " + place}
                   onClick={() => {
                     if (!audio.current) return;
-                    audio.current.currentTime = s.location;
+                    audio.current.currentTime = start;
                     audio.current.play();
                   }}
                 >

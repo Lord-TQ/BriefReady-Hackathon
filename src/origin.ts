@@ -1,6 +1,6 @@
 import type { Span } from "./types";
 
-export type Segment = { location: number; text: string };
+export type Segment = { location: number | null; text: string };
 // One piece of the request: the typed message or a reviewed attachment.
 export type Part = { name: string; kind: string; segments: Segment[] };
 
@@ -33,9 +33,10 @@ export function kindOf(name: string, type: string) {
   const plain = type.split(";")[0];
   return known ?? ([...kinds.values()].includes(plain) ? plain : "");
 }
-export function label(kind: string, n: number) {
+export function label(kind: string, n: number | null) {
+  if (n === null) return kind.startsWith("audio") ? "Time unavailable" : "Location unavailable";
   if (kind.startsWith("audio"))
-    return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+    return Math.floor(n / 60) + ":" + String(Math.floor(n % 60)).padStart(2, "0");
   if (kind === "application/pdf") return "Page " + n;
   return kind.startsWith("image") ? "Image · ~" + n + "% from top" : "Text";
 }

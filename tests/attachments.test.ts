@@ -33,6 +33,30 @@ test("browser file types map to what the server accepts", () => {
   ])
     assert.equal(kindOf(name, type), "");
 });
+
+test("audio retains cue order and flags inaudible words without inventing timestamps", async () => {
+  const segments = await transcribe(
+    "audio/wav",
+    Buffer.from("mock"),
+    async (prompt) => {
+      assert.match(prompt, /Keep language switches/);
+      assert.match(prompt, /both the old statement and its correction/);
+      return [
+        { location: 1.25, text: "Budget तीस हज़ार रुपये." },
+        { location: null, text: "[inaudible words]" },
+        { location: 0.5, text: "Correction: budget चालीस हज़ार रुपये." },
+        { location: 4, text: "[background noise]" },
+        { location: 6, text: "ऑनलाइन payment नको." },
+      ];
+    },
+  );
+  assert.deepEqual(segments, [
+    { location: 1.25, text: "Budget तीस हज़ार रुपये." },
+    { location: null, text: "[unclear]" },
+    { location: null, text: "Correction: budget चालीस हज़ार रुपये." },
+    { location: 6, text: "ऑनलाइन payment नको." },
+  ]);
+});
 test("audio and images are offered only when Gemini is available", () => {
   assert.equal(accept(false), ".txt,.md,.docx,.pdf");
   assert.match(accept(true), /\.webp.*\.m4a/);
