@@ -1,3 +1,4 @@
+import { juniper } from "./juniper";
 import { configuration, review, ServiceError } from "./api";
 import { Skeleton, ErrorMessage } from "./ui";
 import { Diagnostics, Meeting } from "./SourceReview";
@@ -101,7 +102,9 @@ function App({
     setPast([]);
   }
   // Set while the request still matches its attachments.
-  const [origin, setOrigin] = useState<Part[]>(),
+  const [origin, setOrigin] = useState<Part[] | undefined>(
+      session.isSample ? juniper : undefined,
+    ),
     [previousOrigin, setPreviousOrigin] = useState<Part[]>();
   const names = (parts: Part[]) => parts.map((p) => p.name).join(", ");
   const [source, setSource] = useState(initialText),
@@ -471,6 +474,17 @@ function App({
           {step !== 3 &&
             (step === 0 ? (
               <>
+                {session.isSample && (
+                  <aside className="demo-guide">
+                    <strong>Juniper Studio · Fictional walkthrough</strong>
+                    <p>
+                      Analyse the message and simulated voice note. Review the
+                      two budget figures in Conflicts, then use Views &amp;
+                      stages for PRE decisions, MID payment changes and a POST
+                      support request.
+                    </p>
+                  </aside>
+                )}
                 <div className="intro">
                   <div>
                     <div className="eyebrow">
