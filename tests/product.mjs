@@ -1,3 +1,4 @@
+import { requestUrl, nav, stageView } from "./navigation.mjs";
 import { chromium } from "playwright";
 import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -12,10 +13,10 @@ try {
     p.setDefaultTimeout(3000);
     const click = (name) =>
       p.getByRole("button", { name, exact: true }).click();
-    await p.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
+    await p.goto(requestUrl());
     await p.locator("textarea:visible").fill("Original draft");
-    await click("Dashboard");
-    await p.getByText("Scanning saves a project snapshot on the server", { exact: false }).waitFor();
+    await nav(p, "Dashboard");
+    await p.getByRole("heading", { name: "Recent projects" }).waitFor();
     assert.ok(
       await p.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -25,13 +26,13 @@ try {
     await p.getByLabel("Project name", { exact: true }).fill("Test studio");
     await click("Create project");
     assert.equal(await p.locator("textarea:visible").inputValue(), "");
-    await click("Projects");
+    await nav(p, "Projects");
     await click("My project");
     assert.equal(
       await p.locator("textarea:visible").inputValue(),
       "Original draft",
     );
-    await p.getByLabel("Project views").selectOption("PRE");
+    await stageView(p, "PRE");
     await click("Open requirements");
     await p.close();
     console.log(width, "project navigation passed");
@@ -43,7 +44,7 @@ try {
   await p.route("**/api/config", (route) =>
     route.fulfill({ json: { gemini: true } }),
   );
-  const url = process.env.TEST_URL || "http://127.0.0.1:4173/";
+  const url = requestUrl();
   await p.goto(url);
   const click = (name) => p.getByRole("button", { name }).first().click();
   await click(/^Attach/);

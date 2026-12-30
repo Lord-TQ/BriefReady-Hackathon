@@ -1,3 +1,5 @@
+import { Copy } from "lucide-react";
+import { SubmitFeedback } from "./Feedback";
 import type { Saved } from "./projectApi";
 import type { Scanner } from "./useScanner";
 import { useState } from "react";
@@ -22,7 +24,14 @@ const Insights = lazy(() =>
 );
 import { Lifecycle } from "./Lifecycle";
 export type SessionProps = {
+  maintenance: boolean;
+  intake: number;
+  intent?: string;
+  viewMode: string;
   saved?: Saved;
+  rename: (name: string) => void;
+  reload: () => void;
+  remove: () => void;
   onSaved: (s: Saved) => void;
   projectName: string;
   previous?: () => void;
@@ -36,6 +45,10 @@ export type SessionProps = {
 export type Props = Omit<ReviewProps, "result"> & {
   result?: ReviewProps["result"];
 } & SessionProps & {
+    available: boolean;
+    standing: ReturnType<typeof import("./useStanding").useStanding>;
+    readiness: import("./generate/readiness").TaskReadiness[];
+    dependencies: import("./generate/dependencies").DependencyGraph;
     scanner: Scanner;
     current: boolean;
     request: string;
@@ -59,7 +72,7 @@ export function RoleViews(props: Props) {
   const [type, setType] = useState("Feedback");
   const [messages, setMessages] = useState<Record<string, string>>({});
   const message = messages[type] ?? "";
-  if (role === "Insights" || role === "Dependencies")
+  if (["Insights", "Dependencies", "Readiness"].includes(role))
     return (
       <Suspense fallback={<p role="status">Loading project insights…</p>}>
         <Insights key={role} {...props} />
@@ -130,7 +143,12 @@ export function RoleViews(props: Props) {
                     Project brief
                   </h2>
                   {brief}
-                  <Button onClick={() => go(2)}>Open editable brief</Button>
+                  <Button onClick={() => props.navigate("Readiness")}>
+                    Check readiness
+                  </Button>
+                  <Button onClick={() => props.navigate("Brief")}>
+                    Open editable brief
+                  </Button>
                 </Card>
                 <Card>
                   <Decisions {...props} />
@@ -209,9 +227,10 @@ export function RoleViews(props: Props) {
                 disabled={!message.trim()}
                 onClick={() => copy([projectName, type, message].join("\n"))}
               >
+                <Copy />
                 Copy message
               </Button>
-              <p>Session only. Share the copied message with your team.</p>
+              <SubmitFeedback title={type} text={message} />
               {current && (
                 <Button onClick={() => props.replay()}>
                   Compare a follow-up
@@ -241,7 +260,8 @@ function Developer(
       (!priority || String(c.priority) === priority) &&
       (!category || category === c.category),
   );
-  const context = props.scanner.scan;
+  const context =
+    props.viewMode === "Developer" ? props.scanner.scan : undefined;
   const notes = Object.entries(drafts.notes).filter(
     ([, note]) => note.choice || note.comment,
   );
@@ -305,8 +325,7 @@ function Developer(
         <Card>
           <h2>Handoff status</h2>
           <p>
-            Approved scope, module assignments, dependencies, blocked work and
-            readiness await project records.
+            Check current blockers and verified work before assigning tasks.
           </p>
           {props.isSample ? (
             <DemoHandoff />

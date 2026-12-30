@@ -368,6 +368,16 @@ export function Importer({
   const recorder = useRef<MediaRecorder | null>(null),
     modal = useRef<HTMLDialogElement>(null),
     ids = useRef(0);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!recording) return;
+    setElapsed(0);
+    const timer = window.setInterval(
+      () => setElapsed((v) => Math.min(videoLimitSeconds, v + 1)),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [recording]);
   const locked = !!working || recording;
   useEffect(
     () => () => {
@@ -422,7 +432,12 @@ export function Importer({
     setError("");
     let stream: MediaStream | undefined;
     try {
+      setWorking("Waiting for microphone access");
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!modal.current?.open) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       const r = new MediaRecorder(stream);
       recorder.current = r;
       const chunks: Blob[] = [];
@@ -444,6 +459,8 @@ export function Importer({
       setError(
         "Microphone unavailable. Check permission or upload a recording.",
       );
+    } finally {
+      setWorking("");
     }
   }
   const parts = items
@@ -480,6 +497,20 @@ export function Importer({
           ? "Attach audio, image, video or document"
           : "Attach document"}
       </button>
+      {available && !open && (
+        <button
+          className="quiet"
+          disabled={locked}
+          onClick={() => {
+            setOpen(true);
+            modal.current?.showModal();
+            void record();
+          }}
+        >
+          <Mic />
+          Record voice note
+        </button>
+      )}
       <dialog
         ref={modal}
         onCancel={(e) => {
@@ -549,7 +580,7 @@ export function Importer({
                   {recording ? (
                     <>
                       <Square />
-                      Stop recording
+                      Stop recording · {elapsed}s / {videoLimitSeconds}s
                     </>
                   ) : (
                     <>

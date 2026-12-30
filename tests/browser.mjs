@@ -1,3 +1,4 @@
+import { requestUrl, nav, stageView } from "./navigation.mjs";
 import { chromium } from "playwright";
 import { existsSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -18,7 +19,7 @@ try {
   page.setDefaultTimeout(5500);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
+  await page.goto(requestUrl());
   const click = (name) => page.getByRole("button", { name }).first().click();
   await page.waitForSelector(".example");
   await page.evaluate(() => document.fonts.ready);
@@ -313,7 +314,7 @@ try {
       ],
     });
   });
-  await scanned.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
+  await scanned.goto(requestUrl());
   await scanned
     .getByRole("button", { name: "Attach audio, image, video or document" })
     .click();
@@ -347,7 +348,7 @@ try {
       ],
     });
   });
-  await videoPage.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
+  await videoPage.goto(requestUrl());
   await videoPage
     .getByRole("button", { name: /Attach audio, image, video/ })
     .click();

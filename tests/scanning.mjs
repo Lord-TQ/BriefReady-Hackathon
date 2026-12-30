@@ -1,3 +1,4 @@
+import { requestUrl, nav, stageView } from "./navigation.mjs";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { chromium } from "playwright";
@@ -15,7 +16,7 @@ try {
   const button = (name) =>
     p.getByRole("button", { name, exact: typeof name === "string" });
   const click = (name) => button(name).click();
-  const stage = (name) => p.getByLabel("Project views").selectOption(name);
+  const stage = (name) => stageView(p, name);
   const start = () => click(/^(Start|Retry) scan$/);
   const zip = p.getByLabel(/Source ZIP/);
   const upload = (buffer) =>
@@ -35,7 +36,7 @@ try {
       JSON.stringify({ dependencies: { express: "4.1" } }),
     )
     .generateAsync({ type: "nodebuffer" });
-  const target = process.env.TEST_URL || "http://127.0.0.1:4173";
+  const target = requestUrl();
   await p.goto(target);
   await click("Scan existing codebase");
   for (const s of [
@@ -62,7 +63,7 @@ try {
   assert.ok(
     await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   );
-  await click("Requirements");
+  await nav(p, "Requirements");
   const source = "Add Google login and fix checkout performance.";
   await p.getByRole("textbox", { name: "Client request" }).fill(source);
   await click("Analyse request");
@@ -76,12 +77,12 @@ try {
     .getByText(/checkout.ts ·/)
     .first()
     .waitFor();
-  await click("Projects");
+  await nav(p, "Projects");
   await click("Juniper Studio");
   await stage("Insights");
   await p.getByText(/Open a non-demo/).waitFor();
   assert.equal(await p.locator(".scan:visible").count(), 0);
-  await click("Projects");
+  await nav(p, "Projects");
   await click("+ New project");
   await p.getByLabel("Project name").fill("Second store");
   await click("Create project");
@@ -101,13 +102,16 @@ try {
     /checkout.ts/,
   );
   await p.reload();
-  await click("Projects");
+  await nav(p, "Projects");
   await click("Load saved projects");
-  await click(/^Open My project/);
+  await click(/^Open My project ·/);
   await button("View codebase evidence").waitFor();
   await click("View codebase evidence");
   await p.getByText("Saved scan 2", { exact: true }).waitFor();
   assert.match(await p.locator(".scan:visible").innerText(), /checkout.ts/);
+  await p.getByText("Compare saved snapshots").click();
+  await click("Compare scans");
+  await p.getByText("Snapshot differences").waitFor();
   await click(/^Scan 1 ·/);
   await p.getByText(/Earlier request/).waitFor();
   console.log(

@@ -63,7 +63,7 @@ export function useScanner(
       pending.current?.abort();
     };
   }, []);
-  async function start() {
+  async function start(consent = false) {
     if (busy || !ready || pending.current) return;
     const input = file ?? repo;
     const controller = new AbortController();
@@ -81,7 +81,12 @@ export function useScanner(
           ? "Uploading ZIP and inspecting source…"
           : "Downloading public repository and inspecting source…",
       );
-      const context = await submitScan(project.id, input, controller.signal);
+      const context = await submitScan(
+        project.id,
+        input,
+        controller.signal,
+        consent,
+      );
       show(context);
       notify(
         "Scan complete · Saved on server" + (file ? " · " + file.name : ""),
