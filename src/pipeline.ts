@@ -1,4 +1,8 @@
 import { understand } from "./understand/workItems";
+import { selectQuestions, type DependencyBoost } from "./generate/questions";
+import { buildDependencyGraph } from "./generate/dependencies";
+import { verifyClaims } from "./verify/qualityGate";
+import { evaluateReadiness } from "./generate/readiness";
 import { assessInput, requestLimit } from "./understand/inputQuality";
 import { meetingEvents } from "./understand/meeting";
 import { clashes, directions } from "./style";
@@ -427,8 +431,8 @@ export function analyse(
       (c.status === "Unclear" ? 6 : 0) +
       (/conflict|excluded/i.test(c.reason) ? 50 : 0) +
       (/asap|urgent/i.test(c.value) ? 10 : 0);
+    c.basePriority = c.priority;
   }
-  const questions = prioritise(claims);
   const inputQuality = assessInput(source);
   if (
     !claims.some(work) &&
@@ -449,16 +453,48 @@ export function analyse(
     )
       warnings.push(issue.message);
   }
+  const uniqueWarnings = [...new Set(warnings)];
+  const derived = understand(source, claims);
+  const depGraph = buildDependencyGraph(claims, derived.workItems);
+  const selection = selectQuestions(claims, {
+    dependencyBoosts: depGraph.boosts,
+  });
+  const claimById = new Map(claims.map((c) => [c.id, c]));
+  // Preserve shared Claim references expected by gemini.ts when attaching localizedQuestion.
+  const questions = selection.questions.map((q) => {
+    const target = claimById.get(q.id)!;
+    target.priority = q.priority;
+    target.priorityReason = q.priorityReason;
+    return target;
+  });
+  const verification = verifyClaims(source, claims, uniqueWarnings);
+  const readiness = evaluateReadiness(
+    claims,
+    derived.workItems,
+    verification,
+    depGraph,
+    { currentRevision: 1 },
+  );
   return {
     source,
     inputQuality,
     meetingEvents: meetingEvents(source),
     claims,
     labels,
-    ...understand(source, claims),
+    ...derived,
     questions,
+    suppressedQuestions: selection.suppressed,
+    deferredQuestions: selection.deferred,
+    dependencies: {
+      edges: depGraph.edges,
+      byDecision: depGraph.byDecision,
+      byTask: depGraph.byTask,
+      cycles: depGraph.cycles,
+    },
+    verification,
+    readiness,
     mode,
-    warnings: [...new Set(warnings)],
+    warnings: uniqueWarnings,
   };
 }
 // Conflicts still open, with every side of each. A settled or removed side
@@ -472,22 +508,12 @@ export function conflictGroups(claims: Claim[]) {
     .filter(([, sides]) => sides.length > 1)
     .map(([id, sides]) => ({ id, sides }));
 }
-export function prioritise(claims: Claim[], limit = 5) {
-  const seen = new Set<string>();
-  return claims
-    .filter((c) => c.status !== "Confirmed")
-    .sort((a, b) => (b.priority ?? 26) - (a.priority ?? 26))
-    .filter((c) => {
-      const key = ["Timeline", "Design", "Budget", "Performance"].includes(
-        c.category,
-      )
-        ? c.category
-        : norm(c.question!);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, limit);
+export function prioritise(
+  claims: Claim[],
+  limit = 5,
+  dependencyBoosts?: Map<string, DependencyBoost>,
+) {
+  return selectQuestions(claims, { limit, dependencyBoosts }).questions;
 }
 export function sections(claims: Claim[]) {
   const sections: Record<string, Category[]> = {
