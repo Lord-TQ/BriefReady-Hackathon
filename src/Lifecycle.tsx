@@ -23,6 +23,33 @@ export function Lifecycle(props: StageProps) {
         </div>
         <Button onClick={() => props.go(0)}>Open requirements</Button>
       </div>
+      <div className="stage-rail" role="navigation" aria-label="Lifecycle">
+        {[
+          ["PRE", "Discovery"],
+          ["MID", "Development"],
+          ["POST", "Maintenance"],
+        ].map(([id, label]) => (
+          <button
+            key={id}
+            aria-current={id === role ? "page" : undefined}
+            onClick={() => props.navigate(id)}
+          >
+            <strong>{id}</strong>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="stage-summary">
+        {props.result
+          ? props.claims.filter((c) => c.status !== "Confirmed").length +
+            " unresolved findings"
+          : "Analysis pending"}{" "}
+        ·{" "}
+        {isSample
+          ? "Demo · Discovery complete · Homepage review pending"
+          : "Milestones unavailable"}{" "}
+        · Session only
+      </div>
       {role === "PRE" && <Discovery {...props} />}
       {role === "MID" && <Development {...props} />}
       {role === "POST" && <Maintenance {...props} />}
