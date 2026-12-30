@@ -12,7 +12,17 @@ export function saveMarkdown(name: string, body: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+// Every download says which project and which analysis it came from.
+export const about = (projectName: string, result: Result) =>
+  [
+    "Project: " + projectName,
+    "Source revision " +
+      (result.sourceRevision ?? "unspecified") +
+      " · " +
+      (result.language ?? "Language unspecified"),
+  ].join("\n\n");
 export function ProjectExports({
+  projectName,
   result,
   claims,
   origin,
@@ -20,6 +30,7 @@ export function ProjectExports({
   checklist,
   pending,
 }: {
+  projectName: string;
   result: Result;
   claims: Claim[];
   origin?: Part[];
@@ -60,10 +71,7 @@ export function ProjectExports({
   };
   const body = [
     "# " + format,
-    "Source revision " +
-      (result.sourceRevision ?? "unspecified") +
-      " · " +
-      (result.language ?? "Language unspecified"),
+    about(projectName, result),
     "Draft for review. Extraction status and checklist progress do not establish client approval.",
     documents[format],
     ...(pending.length && format !== "Project brief"

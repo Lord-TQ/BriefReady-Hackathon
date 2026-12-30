@@ -62,7 +62,10 @@ const submission = z.discriminatedUnion("kind", [
   // What a client wants, kept exactly as typed.
   z.strictObject({
     kind: z.literal("request"),
-    title: title.default("Client request"),
+    title: title.optional(),
+    topic: z
+      .enum(["request", "change", "feedback", "bug", "maintenance", "feature"])
+      .default("request"),
     text: z
       .string()
       .max(requestLimit)
@@ -116,6 +119,14 @@ const moves: Record<Kind, Partial<Record<Decision, Move>>> = {
     handled: { by: "developer", from: "answered" },
   },
   request: { withdrawn: byClient, handled: byDeveloper },
+};
+const titles = {
+  request: "Client request",
+  change: "Modification request",
+  feedback: "Feedback",
+  bug: "Bug report",
+  maintenance: "Maintenance request",
+  feature: "New feature",
 };
 // Unread requests one project can hold.
 const waiting = 20;
@@ -222,7 +233,9 @@ export function recordRoutes(router: express.Router, store: Store) {
     const parsed = submission.safeParse(req.body);
     if (!parsed.success) return invalid(res, parsed.error);
     const { id } = req.params;
-    const { kind, title, ...content } = parsed.data;
+    const { kind, ...rest } = parsed.data;
+    const { title = "topic" in rest ? titles[rest.topic] : "", ...content } =
+      rest;
     const submit = (content: object) =>
       res
         .status(201)

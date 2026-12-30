@@ -57,10 +57,9 @@ try {
       ]);
       return readFile(await file.path(), "utf8");
     }
-    assert.match(
-      await download("Download revision summary"),
-      /awaiting client approval/,
-    );
+    const summary = await download("Download revision summary");
+    assert.match(summary, /awaiting client approval/);
+    assert.match(summary, /^Project: .+\n\nSource revision/);
     await click("Back to brief");
     await click("More exports");
     await p
@@ -69,7 +68,9 @@ try {
     const evidence = await download("Download selection");
     assert.match(evidence, /No online payments/);
     assert.match(evidence, /Characters/);
+    assert.match(evidence, /\nProject: .+\n\nSource revision/);
     await click("Cancel");
+    assert.match(await download("Markdown"), /^Project: .+\n\nSource revision/);
     await stage("Insights");
     await click("View demo scan");
     await p.getByText(/API routes ·/).click();

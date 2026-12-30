@@ -96,7 +96,7 @@ A record is a frozen copy that waits for the other side. Later edits to the proj
 
 ### Requests from a client
 
-The client sends `{ kind: "request", text, title? }`. The text is kept exactly as typed, up to 24,000 characters. A project can hold 20 unhandled requests. The server never sends one to Gemini. That still needs the developer's consent at analysis.
+The client sends `{ kind: "request", text, topic?, title? }`. `topic` is `request`, `change`, `feedback`, `bug`, `maintenance` or `feature`, and sets the title when there is none. Requests saved before topics existed have none. The text is kept exactly as typed, up to 24,000 characters. A project can hold 20 unhandled requests. The server never sends one to Gemini. That still needs the developer's consent at analysis.
 
 After using it, a developer sends `{ status: "handled" }`. Until then, the person who wrote it can send `{ status: "withdrawn" }`.
 

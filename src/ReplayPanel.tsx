@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import type { Result, Claim } from "./types";
 import { sections, analyse } from "./pipeline";
-import { saveMarkdown } from "./ProjectExports";
+import { about, saveMarkdown } from "./ProjectExports";
 import { Importer } from "./import";
 import { join, typed } from "./origin";
 import {
@@ -32,6 +32,7 @@ import {
 import "./replay.css";
 
 export function Replay({
+  projectName,
   suggested,
   result,
   base,
@@ -41,6 +42,7 @@ export function Replay({
   demo,
   edited,
 }: {
+  projectName: string;
   suggested?: string;
   result: Result;
   base: Claim[];
@@ -582,7 +584,7 @@ export function Replay({
                         onClick={() =>
                           saveMarkdown(
                             "BriefReady-proposed-revision",
-                            plan.draft,
+                            about(projectName, result) + "\n\n" + plan.draft,
                           )
                         }
                       >

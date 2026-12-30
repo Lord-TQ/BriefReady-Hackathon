@@ -75,6 +75,27 @@ test("only clients send requests and only the sender takes one back", async (t) 
   );
 });
 
+test("a request says what it is about", async (t) => {
+  const { records, client, developer } = await serve(t);
+  const send = (extra: object) =>
+    client("POST", records, { kind: "request", text: "Form fails", ...extra });
+  await send({});
+  await send({ topic: "bug" });
+  await send({ topic: "change", title: "Second gallery" });
+  assert.equal((await send({ topic: "approval" })).status, 400);
+  const list = (await developer("GET", records)).body as { title: string }[];
+  assert.deepEqual(
+    list.map((r) => r.title),
+    ["Second gallery", "Bug report", "Client request"],
+  );
+  const topic = async (n: number) =>
+    (await developer("GET", records + "/" + n)).body.content.topic;
+  assert.deepEqual(
+    [await topic(1), await topic(2), await topic(3)],
+    ["request", "bug", "change"],
+  );
+});
+
 test("empty, oversized and piled-up requests are refused", async (t) => {
   const { records, client, developer } = await serve(t);
   const send = (text: unknown, extra = {}) =>

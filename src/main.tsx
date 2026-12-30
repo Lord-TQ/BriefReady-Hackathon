@@ -6,7 +6,7 @@ import { Diagnostics, Meeting } from "./SourceReview";
 import { Artwork } from "./Artwork";
 import { Importer } from "./import";
 import { join, locate, typed, type Part } from "./origin";
-import { saveMarkdown, ProjectExports } from "./ProjectExports";
+import { about, saveMarkdown, ProjectExports } from "./ProjectExports";
 import { Replay } from "./ReplayPanel";
 import { baseline } from "./replay";
 import { AnswerPanel, ClientPage, NextQuestion } from "./AnswerForm";
@@ -107,13 +107,13 @@ function App({
   const [origin, setOrigin] = useState<Part[] | undefined>(
       session.isSample ? juniper : stored?.origin,
     ),
-    [previousOrigin, setPreviousOrigin] = useState<Part[]|undefined>(
+    [previousOrigin, setPreviousOrigin] = useState<Part[] | undefined>(
       stored?.previousOrigin,
     );
   const names = (parts: Part[]) => parts.map((p) => p.name).join(", ");
   const [source, setSource] = useState(stored?.source ?? initialText),
     [sourceRevision, setSourceRevision] = useState(stored?.sourceRevision ?? 0),
-    [result, setResult] = useState<Result|undefined>(stored?.result),
+    [result, setResult] = useState<Result | undefined>(stored?.result),
     [step, setStep] = useState(0);
   const [ai, setAI] = useState(false),
     [available, setAvailable] = useState(false),
@@ -373,7 +373,12 @@ function App({
   function download() {
     saveMarkdown(
       "BriefReady",
-      brief + "\n\n## Deliverables\n" + checklist + "\n\n## Questions\n" + qs,
+      [
+        about(session.projectName, result!),
+        brief,
+        "## Deliverables\n" + checklist,
+        "## Questions\n" + qs,
+      ].join("\n\n"),
     );
   }
   const asked = asks(questions);
@@ -504,6 +509,7 @@ function App({
               <Replay
                 suggested={followupDraft}
                 key={version}
+                projectName={session.projectName}
                 base={claims}
                 result={result}
                 demo={demo}
@@ -845,6 +851,7 @@ function App({
                     ) : (
                       <div className="tools">
                         <ProjectExports
+                          projectName={session.projectName}
                           result={result}
                           claims={claims}
                           origin={previousOrigin}
