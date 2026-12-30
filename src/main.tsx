@@ -66,6 +66,7 @@ const captions = [
   "Features · Performance",
   "Logo · File formats",
 ];
+import { Register } from "./Register";
 function App({
   initialText,
   update,
@@ -73,6 +74,7 @@ function App({
   initialText: string;
   update: (count?: number) => void;
 }) {
+  const reviewGrid = useRef<HTMLDivElement>(null);
   const [demo, setDemo] = useState(false);
   const [replayOpen, setReplayOpen] = useState(false);
   function openReplay() {
@@ -815,6 +817,19 @@ function App({
                     ? "Check AI interpretations before sharing."
                     : "Review all findings before sharing."}
                 </div>
+                {step === 1 && (
+                  <Register
+                    key={version}
+                    result={result}
+                    claims={claims}
+                    inspect={(c) => {
+                      inspect(c);
+                      requestAnimationFrame(() =>
+                        reviewGrid.current?.scrollIntoView({ block: "start" }),
+                      );
+                    }}
+                  />
+                )}
                 <Diagnostics items={result.extractionDiagnostics} />
                 {step === 1 && <Meeting result={result} />}
                 {result.inputQuality
@@ -843,7 +858,7 @@ function App({
                   <ArrowRight />
                 </button>
                 {step === 1 ? (
-                  <div className="grid review">
+                  <div ref={reviewGrid} className="grid review">
                     <section className="panel original">
                       <h2>
                         <Quote />

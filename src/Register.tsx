@@ -1,0 +1,131 @@
+import { useState } from "react";
+import { Search, ListFilter } from "lucide-react";
+import type { Claim, Result } from "./types";
+import { Badge, Button, Empty } from "./ui";
+import { conflicting } from "./pipeline";
+import "./register.css";
+
+export type ReviewProps = {
+  result: Result;
+  claims: Claim[];
+  inspect: (c: Claim) => void;
+};
+const conflictReasons = new Set([
+  conflicting,
+  "The brief names two different visual directions.",
+  "The same work appears requested and excluded.",
+]);
+export function conflicts(claims: Claim[]) {
+  return claims.filter((c) => conflictReasons.has(c.reason));
+}
+const groups = [
+  "All",
+  "Confirmed",
+  "Unclear",
+  "Missing",
+  "Conflicts",
+  "Context",
+  "Constraint",
+  "Exclusion",
+];
+export function Findings({
+  claims,
+  inspect,
+}: Pick<ReviewProps, "claims" | "inspect">) {
+  const [query, search] = useState("");
+  const [group, filter] = useState("All");
+  const [order, sort] = useState("Source order");
+  const visible = claims.filter(
+    (c) =>
+      (group === "All" ||
+        group === c.category ||
+        group === c.status ||
+        (group === "Conflicts" && conflictReasons.has(c.reason))) &&
+      [c.id, c.value, c.category, c.reason, ...c.evidence.map((e) => e.quote)]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  if (order === "Priority")
+    visible.sort((a, b) => (b.priority ?? -1) - (a.priority ?? -1));
+  else if (order === "Category")
+    visible.sort((a, b) => a.category.localeCompare(b.category));
+  else
+    visible.sort(
+      (a, b) =>
+        (a.evidence[0]?.start ?? Infinity) - (b.evidence[0]?.start ?? Infinity),
+    );
+  return (
+    <>
+      <div className="reg-tools">
+        <label>
+          <Search />
+          <input
+            aria-label="Search requirements"
+            placeholder="Search requirements or quotes"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+        </label>
+        <select
+          aria-label="Filter requirements"
+          value={group}
+          onChange={(e) => filter(e.target.value)}
+        >
+          {groups.map((g) => (
+            <option key={g}>{g}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Sort requirements"
+          value={order}
+          onChange={(e) => sort(e.target.value)}
+        >
+          {["Source order", "Priority", "Category"].map((g) => (
+            <option key={g}>{g}</option>
+          ))}
+        </select>
+      </div>
+      {visible.map((c) => (
+        <article className="reg-row" key={c.id}>
+          <div>
+            <small>
+              {c.id} · {c.category}{" "}
+              {c.priority != null && " · Priority " + c.priority}
+            </small>
+            <strong dir="auto">{c.value}</strong>
+          </div>
+          <Badge>{c.status}</Badge>
+          <Button onClick={() => inspect(c)}>Inspect {c.id}</Button>
+        </article>
+      ))}
+      {!visible.length && (
+        <Empty>No matching findings. Change the filter or search terms.</Empty>
+      )}
+    </>
+  );
+}
+export function Register(props: ReviewProps) {
+  const [panel, show] = useState("");
+  const panels: Record<string, React.ReactNode> = {
+    "All findings": <Findings {...props} />,
+  };
+  return (
+    <section className="register" aria-label="Requirement register">
+      <div className="reg-tools">
+        <ListFilter />
+        <strong>Requirements</strong>
+        {Object.keys(panels).map((label) => (
+          <button
+            key={label}
+            aria-expanded={panel === label}
+            onClick={() => show(panel === label ? "" : label)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {panel && <div className="reg-content">{panels[panel]}</div>}
+    </section>
+  );
+}

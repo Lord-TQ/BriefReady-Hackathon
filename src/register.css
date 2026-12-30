@@ -1,0 +1,123 @@
+.register {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+.reg-tools,
+.reg-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.reg-tools {
+  padding: 14px 16px;
+}
+.reg-tools > strong {
+  margin-right: auto;
+}
+.reg-tools button {
+  padding: 9px 11px;
+  border-radius: 8px;
+  color: var(--green);
+}
+.reg-tools button:is(:hover, [aria-expanded="true"]) {
+  background: var(--wash);
+}
+.reg-content {
+  border-top: 1px solid var(--line);
+  padding: 18px;
+}
+.reg-content > .reg-tools {
+  padding: 0 0 14px;
+}
+.reg-tools label,
+.reg-row > div {
+  flex: 1 1 230px;
+  min-width: 0;
+}
+.reg-tools input {
+  width: 100%;
+  min-width: 0;
+}
+.register :is(select, input, textarea),
+.role-view :is(select, input, textarea),
+.jump {
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid #c4cfc6;
+  border-radius: 9px;
+  padding: 10px;
+  max-width: 100%;
+}
+.reg-row {
+  padding: 15px 0;
+  border-top: 1px solid var(--line);
+  line-height: 1.55;
+}
+.reg-row small {
+  display: block;
+  color: var(--muted);
+}
+.reg-row strong {
+  font-size: 15px;
+}
+.reg-row:last-child {
+  padding-bottom: 4px;
+}
+.reg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  gap: 14px;
+  margin: 12px 0;
+}
+.reg-grid > article {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  padding: 16px;
+  min-width: 0;
+  line-height: 1.55;
+}
+.register q,
+.role-view q {
+  display: block;
+  border-left: 3px solid #86b6a4;
+  padding: 5px 12px;
+  margin: 10px 0;
+  color: #435850;
+}
+.register p,
+.role-view p {
+  line-height: 1.6;
+  margin: 8px 0;
+}
+.register summary,
+.role-view summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 10px 0;
+}
+@media (max-width: 600px) {
+  .reg-tools {
+    gap: 6px;
+  }
+  .reg-tools > strong {
+    flex-basis: 75%;
+  }
+  .reg-content {
+    padding: 13px;
+  }
+  .reg-tools button {
+    padding: 9px 7px;
+  }
+}
+@media print {
+  .register,
+  .jump {
+    display: none;
+  }
+}
