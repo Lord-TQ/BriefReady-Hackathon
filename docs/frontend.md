@@ -62,3 +62,31 @@ From the checkout run npm test and npm run build, then npm start. In a second te
 Connect PRE discovery, MID review and POST maintenance to the current project. Reuse existing decisions and Scope Replay. Preserve the parent request across cycles. Keep stage browsing independent of approved state transitions. Current server offers config, analyse and transcribe only.
 ## Phase 6 checklist
 Render codebase context, readiness, graph, impact, revised scope, timeline and exports. Use the existing scanner on synthetic ZIP snapshots for the example. No network scan or AI calls from the example. Use only provided replay calculations and explicitly labelled synthetic project records for absent APIs.
+## Phases 5 and 6 report
+
+### Phase 5 · Project lifecycle
+Select PRE, MID or POST under Views & stages. The selected view changes without approving a project transition. The dashboard can open an existing project or create a session draft.
+
+- PRE connects intake, attachments, analysis, conflict drafts, evidence review, decisions, the editable brief and developer handoff.
+- MID links feedback and requested modifications to Scope Replay. Juniper Studio includes a labelled milestone preview. Change approval and final acceptance responses are copyable drafts. An existing comparison is preserved when a newer draft is available.
+- POST accepts bug reports, maintenance requests and new features. Start new cycle opens a separate linked project with a prefilled request. Attach references there and analyse the new scope. Previous project returns to the original. Session history lists linked requests.
+- Open items include backend-approved transitions, persisted delivery history, real milestones, authenticated preview links, approval and acceptance. Navigation and session drafts work locally. Refresh clears all projects.
+
+Commits 2bb3f48 through 8ea7d9e. Changed src/Lifecycle.tsx, src/lifecycle.css, src/Projects.tsx, src/RoleViews.tsx, src/main.tsx, src/ReplayPanel.tsx, tests/lifecycle.mjs and docs/frontend.md. Production build and desktop and mobile lifecycle checks passed.
+
+### Phase 6 · Project insights and exports
+Select Insights under Views & stages.
+
+- Codebase displays a current attached CodebaseContext or an explicitly selected demo. The synthetic example uses two ZIP snapshots processed with the existing scanner and comparison function. It shows five inspected files, API inventory, architecture, stack, schema, feature evidence, ranked matches, coverage and snapshot differences. The GitHub URL and ZIP fields are local interface previews. No repository upload, private authorization or Gemini review is sent. Those actions require Madhur's secure endpoints.
+- Readiness, dependency graph and example milestones use fictional records pending project APIs and Abdulla's outputs. Select a node to see related tasks and explanations. Use zoom, pan, module filtering and the accessible list. Timeline displays current timing claims separately.
+- Impact opens Scope Replay. The existing comparison engine supplies requested dates, affected areas when present, changed deliverables and questions. The original and proposed briefs appear side by side. Cost, effort, risk and dependency forecasts remain unavailable.
+- More exports in Brief provides requirement summaries, cited evidence, brief and checklist downloads. Markdown and Print remain available. Scope Replay offers a proposed revision summary after all changes have been reviewed.
+
+Commits d2aba9d through f102b7c. Changed src/Insights.tsx, src/insights.css, src/sampleScan.json, src/ProjectExports.tsx, src/Projects.tsx, src/RoleViews.tsx, src/ReplayPanel.tsx, src/replay.css, src/main.tsx, tests/lifecycle.mjs and docs/frontend.md.
+
+### Verification
+- npm test passed 176/176. npm run build passed.
+- npm run test:browser, node tests/product.mjs and node tests/workspaces.mjs passed in Edge. Checks included original review, attachments, multilingual text, mobile navigation, clipboard, stale state and shared drafts.
+- node tests/lifecycle.mjs passed at 1366 and 390 pixels. It covers MID to replay, changed follow-ups, downloaded revision and evidence content, synthetic API inventory, readiness filtering, graph selection and zoom, timeline, maintenance intake and parent preservation. Browser testing used local data and mocks. Live provider, authentication and persistence were outside this run.
+- Use npm start after building. For a different local origin set TEST_URL before running the browser scripts. This run used http://127.0.0.1:4174.
+- Frontend branch frontend/product-experience, draft PR #5. Phase 7 awaits approval.

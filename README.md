@@ -108,3 +108,4 @@ Next priorities are held-out evaluation with freelance developers, stronger cros
 
 ## Frontend workspace
 Use Dashboard to open a session project or try the labelled demo. Refreshing clears drafts. See the [frontend audit and phase reports](docs/frontend.md) for integration status and browser test instructions.
+Use **Views & stages** to open PRE, MID, POST or Insights. Open Juniper Studio from Projects for the demo milestone. **More exports** is on the brief. With the server running, use `node tests/lifecycle.mjs` for the lifecycle and Insights browser checks. See [frontend reports](docs/frontend.md) for integration limits.
