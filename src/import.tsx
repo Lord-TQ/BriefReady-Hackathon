@@ -176,7 +176,8 @@ async function transcribe(item: Item): Promise<Partial<Item>> {
     }
     if (r.status === 429)
       return { error: "Transcription limit reached. Retry in a minute." };
-    return { error: (await r.json().catch(() => null))?.error || failed };
+    const message = (await r.json().catch(() => null))?.error;
+    return { error: typeof message === "string" ? message : failed };
   } catch (error) {
     return {
       error:
@@ -556,7 +557,11 @@ export function Importer({
                 </button>
               )}
             </div>
-            {error && <p className="warn">{error}</p>}
+            {error && (
+              <p role="alert" className="warn">
+                {error}
+              </p>
+            )}
             {items.map((item) => (
               <Attachment
                 key={item.id}
