@@ -3,6 +3,32 @@ import { SubmitFeedback } from "./Feedback";
 import { useState } from "react";
 import { Button, Empty } from "./ui";
 import type { Claim } from "./types";
+const replies = [
+  "Yes, this is correct",
+  "I want to change something",
+  "This is incorrect",
+  "I'm not sure yet",
+];
+export function QuickReply({
+  value,
+  pick,
+}: {
+  value: string;
+  pick: (v: string) => void;
+}) {
+  return (
+    <>
+      <p>Feedback only · Approval is a separate action.</p>
+      <div className="reg-tools">
+        {replies.map((x) => (
+          <Button key={x} aria-pressed={value === x} onClick={() => pick(x)}>
+            {x}
+          </Button>
+        ))}
+      </div>
+    </>
+  );
+}
 type Proposal = { choice: string; comment: string };
 export function useReviewDrafts(initial: Record<string, Proposal> = {}) {
   const [notes, setNotes] = useState<Record<string, Proposal>>(initial);
@@ -26,6 +52,10 @@ export function ProposalEditor({
   const note = drafts.notes[subject] ?? { choice: "", comment: "" };
   return (
     <div className="proposal-editor">
+      <QuickReply
+        value={note.choice}
+        pick={(choice) => drafts.change(subject, { ...note, choice })}
+      />
       <label>
         Proposed response
         <select
@@ -35,7 +65,7 @@ export function ProposalEditor({
           }
         >
           <option value="">Pending review</option>
-          {options.map((x) => (
+          {[...new Set([...options, ...replies])].map((x) => (
             <option key={x}>{x}</option>
           ))}
         </select>

@@ -2,7 +2,14 @@ import { SiteReview } from "./SiteReview";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, Maximize2 } from "lucide-react";
 import { Dialog, Button } from "./ui";
-function Store({ review = false }: { review?: boolean }) {
+type Preview = { id?: string; record?: number; payments?: boolean };
+function Store({
+  review = false,
+  id,
+  record,
+  payments,
+}: Preview & { review?: boolean }) {
+  const [paid, pay] = useState("");
   const [flip, swap] = useState(false),
     [above, reorder] = useState(false);
   const [index, choose] = useState(0),
@@ -84,6 +91,16 @@ function Store({ review = false }: { review?: boolean }) {
               ))}
             </svg>
           </div>
+          {payments && (
+            <div>
+              <Button onClick={() => pay(name)}>Simulate online payment</Button>
+              {paid && (
+                <p role="status">
+                  Payment preview for {paid} · No money charged.
+                </p>
+              )}
+            </div>
+          )}
           <div className="swatches">
             {["Clay", "Olive", "Sand"].map((n, i) => (
               <button
@@ -118,6 +135,8 @@ function Store({ review = false }: { review?: boolean }) {
         </Button>
       </div>
       <SiteReview
+        id={id}
+        record={record}
         page={contact ? "Contact" : name + " collection"}
         layout={[
           flip ? "Move the product image to the left." : "",
@@ -133,11 +152,11 @@ function Store({ review = false }: { review?: boolean }) {
     site
   );
 }
-export function JuniperPreview() {
+export function JuniperPreview(props: Preview) {
   const [open, toggle] = useState(false);
   return (
     <>
-      <Store />
+      <Store {...props} />
       <Button onClick={() => toggle(true)}>
         <Maximize2 />
         Open website preview
@@ -147,7 +166,7 @@ export function JuniperPreview() {
           title="Juniper Studio · Demo website"
           close={() => toggle(false)}
         >
-          <Store review />
+          <Store {...props} review />
         </Dialog>
       )}
     </>

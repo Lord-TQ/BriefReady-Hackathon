@@ -699,6 +699,31 @@ function App({
                             session.saved,
                           );
                           session.onSaved(project);
+                          const records = "/" + project.id + "/records";
+                          const prior = (
+                            (await projectApi(records)) as {
+                              number: number;
+                              kind: string;
+                              status: string;
+                            }[]
+                          )
+                            .filter(
+                              (r) =>
+                                r.kind === "scope" && r.status === "approved",
+                            )
+                            .sort((a, b) => b.number - a.number)[0];
+                          const previous = prior
+                            ? (await projectApi(records + "/" + prior.number))
+                                .content.note
+                            : "";
+                          const note =
+                            previous?.startsWith("Design request #") &&
+                            confirm(
+                              "Include the previous design in this revision? " +
+                                previous,
+                            )
+                              ? previous
+                              : "";
                           const record = await projectApi(
                             "/" + project.id + "/records",
                             {
@@ -706,6 +731,7 @@ function App({
                               headers: { "Content-Type": "application/json" },
                               body: JSON.stringify({
                                 kind: "scope",
+                                note,
                                 title: session.projectName + " · revision",
                                 version: project.version,
                                 followup: { source, claims },

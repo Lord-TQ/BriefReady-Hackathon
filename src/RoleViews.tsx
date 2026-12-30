@@ -190,8 +190,8 @@ export function RoleViews(props: Props) {
                 </>
               ) : (
                 <p>
-                  Development progress and milestone previews will appear when
-                  shared by the project service.
+                  Open your client invitation to review progress and shared
+                  previews.
                 </p>
               )}
             </Card>
@@ -330,7 +330,9 @@ function Developer(
           {props.isSample ? (
             <DemoHandoff />
           ) : (
-            <small>Milestones unavailable</small>
+            <small>
+              Open Development to share milestones and review delivery history.
+            </small>
           )}
           <Button onClick={() => go(2)}>Open editable brief</Button>
         </Card>

@@ -1,10 +1,15 @@
+import { money } from "./facts";
 import { SiteReview } from "./SiteReview";
 import { SubmitFeedback, CopyText } from "./Feedback";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { api, saveProject, explain, type Snapshot } from "./projectApi";
 import type { SessionProps } from "./RoleViews";
 import { asks, matchAnswers, type Ask, type Answers } from "./answers";
-import { AnswerFields } from "./AnswerForm";
+import { Quiz, Catalogue, preference } from "./Discovery";
+import { QuickReply } from "./ReviewDrafts";
+import { JuniperPreview } from "./JuniperPreview";
+import { juniper } from "./juniper";
+import { join } from "./origin";
 import type { Claim } from "./types";
 import { Copy, RefreshCw } from "lucide-react";
 import { Button } from "./ui";
@@ -43,12 +48,14 @@ function post(path: string, value: unknown, method = "POST") {
 export function Rows({
   id,
   client = false,
+  design,
   apply,
   load,
 }: {
   load?: (t: string) => void;
   id: string;
   client?: boolean;
+  design?: (note: string) => void;
   apply?: (a: Ask[], v: Answers) => void;
 }) {
   const [rows, setRows] = useState<RecordView[]>([]),
@@ -58,6 +65,7 @@ export function Rows({
     [busy, lock] = useState(false),
     [draft, write] = useState("");
   const [filter, choose] = useState("all");
+  const selected = preference(detail?.content.text);
   const path = "/" + id + "/records";
   async function run(work: () => Promise<void>) {
     lock(true);
@@ -186,13 +194,39 @@ export function Rows({
             </Button>
           )}
           <p style={{ whiteSpace: "pre-wrap" }}>
-            {detail.content.text ?? detail.content.note}
+            {selected ?? detail.content.text ?? detail.content.note}
           </p>
-          {load && detail.kind === "request" && detail.content.text && (
-            <Button onClick={() => load(detail.content.text!)}>
-              Use request
-            </Button>
-          )}
+          {selected &&
+            design &&
+            detail.kind === "request" &&
+            detail.status !== "withdrawn" && (
+              <Button
+                onClick={() =>
+                  design("Design request #" + detail.number + " · " + selected)
+                }
+              >
+                Include design in scope
+              </Button>
+            )}
+          {client &&
+            detail.kind === "delivery" &&
+            ["Juniper · Collection", "Juniper · Payments"].includes(
+              detail.title,
+            ) && (
+              <JuniperPreview
+                id={id}
+                record={detail.number}
+                payments={detail.title === "Juniper · Payments"}
+              />
+            )}
+          {!selected &&
+            load &&
+            detail.kind === "request" &&
+            detail.content.text && (
+              <Button onClick={() => load(detail.content.text!)}>
+                Use request
+              </Button>
+            )}
           {!client &&
             (detail.kind === "request" || detail.status === "answered") &&
             (detail.status === "pending" || detail.status === "answered") && (
@@ -237,21 +271,21 @@ export function Rows({
           {detail.reply?.comment && <p>{detail.reply.comment}</p>}
           {detail.content.questions &&
             (client && detail.status === "pending" ? (
-              <>
-                <AnswerFields
-                  list={detail.content.questions}
-                  answers={answers}
-                  onChange={fill}
-                />
-                <Button
-                  disabled={
-                    busy || !Object.values(answers).some((x) => x.trim())
-                  }
-                  onClick={() => run(() => decide("answered"))}
-                >
-                  Submit answers
-                </Button>
-              </>
+              <Quiz
+                key={detail.number}
+                budget={
+                  detail.content.note
+                    ?.split("\n")
+                    .find((x) => x.startsWith("Budget choices · "))
+                    ?.slice(17)
+                    .split(" / ") ?? []
+                }
+                list={detail.content.questions}
+                answers={answers}
+                fill={fill}
+                busy={busy}
+                submit={() => run(() => decide("answered"))}
+              />
             ) : (
               <>
                 {detail.content.questions.map((q) => (
@@ -277,6 +311,10 @@ export function Rows({
             detail.status === "pending" &&
             ["scope", "delivery", "assumption"].includes(detail.kind) && (
               <>
+                <QuickReply
+                  value={draft}
+                  pick={(v) => write((t) => (t ? t + "\n" + v : v))}
+                />
                 <textarea
                   aria-label="Review comment"
                   value={draft}
@@ -334,6 +372,20 @@ export function Sharing({
     [url, setUrl] = useState(""),
     [ids, pick] = useState<string[]>([]),
     [assumption, describe] = useState("");
+  const budgets = [
+    ...new Set(
+      claims
+        .filter((c) => c.category === "Budget" && c.status !== "Missing")
+        .flatMap((c) =>
+          money(c.value)
+            .filter((m) => m.currency && Number.isFinite(m.amount))
+            .map((m) => m.currency + " " + m.amount),
+        ),
+    ),
+  ].slice(0, 6);
+  const [shareBudget, allow] = useState("");
+  const options = budgets.join(" / ");
+  const [design, include] = useState("");
   const questions = asks(claims.filter((c) => c.status !== "Confirmed")).filter(
     (q) => q.question.trim(),
   );
@@ -397,6 +449,22 @@ export function Sharing({
         const r = await post("/" + project.id + "/records", {
           kind,
           title: project.name + " · " + kind,
+          ...(kind === "scope"
+            ? { note: design }
+            : kind === "questions"
+              ? {
+                  note: [
+                    /website|web site|redesign|landing page/i.test(state.source)
+                      ? "Explore website designs below and submit your preferences separately."
+                      : "",
+                    shareBudget && shareBudget === options
+                      ? "Budget choices · " + options
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join("\n"),
+                }
+              : {}),
           ...(kind === "questions" && ids.length ? { ids } : {}),
           ...(kind === "assumption"
             ? { note: assumption }
@@ -406,6 +474,7 @@ export function Sharing({
                 : {}
               : { version: project.version }),
         });
+        allow("");
         pick([]);
         describe("");
         say("Shared record #" + r.number + " · " + r.status);
@@ -423,6 +492,22 @@ export function Sharing({
         Save the draft or send a fixed copy to your project's clients. Sharing
         never approves a change.
       </p>
+      {budgets.length > 1 && questions.some((q) => q.category === "Budget") && (
+        <label>
+          <input
+            type="checkbox"
+            checked={shareBudget === options}
+            onChange={(e) => allow(e.target.checked ? options : "")}
+          />{" "}
+          Share budget choices · {options}
+        </label>
+      )}
+      {design && (
+        <p role="status">
+          Next scope · {design}{" "}
+          <Button onClick={() => include("")}>Remove design</Button>
+        </p>
+      )}
       <details>
         <summary>Choose questions · {ids.length || "Automatic"} / 5</summary>
         <p>
@@ -502,6 +587,7 @@ export function Sharing({
         <Rows
           id={session.saved.id}
           key={session.saved.version + msg}
+          design={include}
           apply={(questions, answers) => {
             const fit = matchAnswers(questions, answers, claims);
             if (!Object.keys(fit.answers).length)
@@ -527,6 +613,29 @@ export function ClientReview({ token, id }: { token?: string; id?: string }) {
     [draft, write] = useState(""),
     [tick, bump] = useState(0),
     [topic, select] = useState("request");
+  const [example, enable] = useState(false);
+  useEffect(() => {
+    if (project)
+      void api("/" + project)
+        .then((p) => enable(p.name === "Juniper Studio · Live"))
+        .catch((e) => fail(explain(e)));
+  }, [project]);
+  async function propose(text: string) {
+    lock(true);
+    try {
+      await post("/" + project + "/records", {
+        kind: "request",
+        topic: "feedback",
+        title: "Website design preferences",
+        text,
+      });
+      fail("Design sent for review. Refresh activity to view it.");
+    } catch (e) {
+      fail(explain(e));
+    } finally {
+      lock(false);
+    }
+  }
   async function act() {
     lock(true);
     fail("");
@@ -569,6 +678,38 @@ export function ClientReview({ token, id }: { token?: string; id?: string }) {
         {project ? (
           <>
             <Rows key={tick} id={project} client />
+            <Catalogue busy={busy} send={propose} />
+            {example && (
+              <>
+                <h3>Juniper Studio · Example requests</h3>
+                <p>Choose a draft, then submit it to the real project inbox.</p>
+                <div className="reg-tools">
+                  {[
+                    ["Clothing site", "request", join(juniper)],
+                    [
+                      "Online payments",
+                      "change",
+                      "Add online payments to the product gallery instead of enquiry only.",
+                    ],
+                    [
+                      "Safari issue",
+                      "bug",
+                      "The contact form fails on Safari. Show a confirmation after sending an enquiry.",
+                    ],
+                  ].map(([label, k, t]) => (
+                    <Button
+                      key={k}
+                      onClick={() => {
+                        select(k);
+                        write(t);
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </>
+            )}
             <label>
               Request type
               <select value={topic} onChange={(e) => select(e.target.value)}>
@@ -616,11 +757,13 @@ function website(value: string) {
   return u.href;
 }
 export function ShareSite({
+  example,
   id,
   preview,
   open,
 }: {
   id?: string;
+  example: boolean;
   preview: boolean;
   open: () => void;
 }) {
@@ -670,6 +813,11 @@ export function ShareSite({
   }
   return (
     <>
+      <ProgressLog
+        id={id}
+        example={example}
+        refresh={() => bump((t) => t + 1)}
+      />
       <label>
         Website address
         <input
@@ -693,5 +841,164 @@ export function ShareSite({
       <p role="status">{status}</p>
       <Rows key={tick} id={id} />
     </>
+  );
+}
+
+export function ProgressLog({
+  id,
+  example,
+  refresh,
+}: {
+  id: string;
+  example?: boolean;
+  refresh?: () => void;
+}) {
+  const [rows, set] = useState<RecordView[]>([]),
+    [status, say] = useState(""),
+    [busy, lock] = useState(false);
+  const editor = useRef<HTMLDetailsElement>(null);
+  const [name, rename] = useState(""),
+    [percent, change] = useState(0),
+    [note, describe] = useState("");
+  const path = "/" + id + "/records";
+  async function read() {
+    set(
+      ((await api(path)) as RecordView[])
+        .filter((r) => r.kind === "delivery")
+        .sort((a, b) => b.number - a.number),
+    );
+  }
+  useEffect(() => {
+    void read().catch((e) => say(explain(e)));
+  }, [id]);
+  async function publish(preview?: string) {
+    const title =
+      preview ?? "Milestone · " + name.trim() + " · " + percent + "%";
+    if (
+      !confirm(
+        "Send " + title + " for client review? This creates a separate record.",
+      )
+    )
+      return;
+    lock(true);
+    try {
+      const r = await post(path, {
+        kind: "delivery",
+        title,
+        note: preview
+          ? "Fictional storefront and simulated checkout. Feedback and acceptance are recorded on this project."
+          : note,
+      });
+      say("Shared #" + r.number);
+      describe("");
+      refresh?.();
+      await read();
+    } catch (e) {
+      say(explain(e));
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <section>
+      <h3>Delivery history</h3>
+      <Button
+        disabled={busy}
+        onClick={() => {
+          say("");
+          void read().catch((e) => say(explain(e)));
+        }}
+      >
+        Refresh deliveries
+      </Button>
+      <p>
+        Progress is reported by the developer. Approval covers only the selected
+        update.
+      </p>
+      {rows.map((r) => {
+        const match = /^Milestone · (.+) · (\d+)%$/.exec(r.title);
+        return (
+          <p key={r.number}>
+            <strong>
+              #{r.number} {r.title}
+            </strong>{" "}
+            · {r.status} · {new Date(r.createdAt).toLocaleDateString()}
+            {match && (
+              <>
+                <progress aria-label={match[1]} value={+match[2]} max={100} />
+                {refresh && (
+                  <Button
+                    onClick={() => {
+                      if (editor.current) {
+                        editor.current.open = true;
+                        editor.current.querySelector("input")?.focus();
+                      }
+                      rename(match[1]);
+                      change(+match[2]);
+                    }}
+                  >
+                    Update #{r.number}
+                  </Button>
+                )}
+              </>
+            )}
+          </p>
+        );
+      })}
+      {!rows.length && <p>No shared deliveries yet.</p>}
+      {refresh && (
+        <>
+          <details ref={editor}>
+            <summary>Share milestone update</summary>
+            <label>
+              Milestone name
+              <input
+                value={name}
+                maxLength={100}
+                onChange={(e) => rename(e.target.value)}
+              />
+            </label>
+            <label>
+              Progress · {percent}%
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={percent}
+                onChange={(e) => change(+e.target.value)}
+              />
+            </label>
+            <label>
+              What changed?
+              <textarea
+                value={note}
+                maxLength={5000}
+                onChange={(e) => describe(e.target.value)}
+              />
+            </label>
+            <Button
+              disabled={busy || !name.trim() || !note.trim()}
+              onClick={() => publish()}
+            >
+              Send milestone for review
+            </Button>
+          </details>
+          {example && (
+            <div className="reg-tools">
+              {["Collection", "Payments"].map((x) => (
+                <Button
+                  key={x}
+                  disabled={busy}
+                  onClick={() => publish("Juniper · " + x)}
+                >
+                  Share {x} preview
+                </Button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      <p role="status">{status}</p>
+    </section>
   );
 }
