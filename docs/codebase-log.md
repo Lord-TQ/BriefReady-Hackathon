@@ -98,3 +98,9 @@ Focused tests pass 19. TypeScript passed.
 docs/codebase-first-run.json, tests/codebase-holdout.json, tests/codebase.bench.ts
 
 Focused tests pass 19. TypeScript passed.
+
+## 13a. Separate checkout sessions from login and restrict review choices per excerpt
+
+src/understand/codeReview.ts, src/understand/features.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 20. TypeScript passed.

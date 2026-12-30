@@ -425,3 +425,13 @@ test("generic array operations do not establish product search and imports on on
   );
   assert.equal(facts.filter((x) => x.kind === "call").length, 0);
 });
+test("checkout sessions are not sign-in evidence", () => {
+  const result = features(
+    signals("pay.ts", "stripe.checkout.sessions.create(order)"),
+    false,
+  );
+  assert.equal(
+    result.find((x) => x.topic === "authentication")?.status,
+    "no-evidence",
+  );
+});

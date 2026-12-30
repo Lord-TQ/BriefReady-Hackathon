@@ -1,7 +1,7 @@
 import type { Signal } from "./technology";
 export const vocabulary = {
   authentication:
-    /\bauth(?:entication)?\b|authService|next-auth|supabase\.auth|log\s?in|sign[- ]?in|passport|session|oauth|google auth/i,
+    /\bauth(?:entication)?\b|authService|next-auth|supabase\.auth|log\s?in|sign[- ]?in|passport|get(?:Server)?Session|\bsession\b|oauth|google auth/i,
   registration: /register|registration|sign[- ]?up|createUser/i,
   dashboard: /dashboard/i,
   search: /search|filter/i,
