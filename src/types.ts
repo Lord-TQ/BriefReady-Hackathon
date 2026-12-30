@@ -1,3 +1,4 @@
+import type { understand } from "./understand/workItems";
 export const categories = [
   "Deliverable",
   "Feature",
@@ -40,6 +41,9 @@ export type Result = {
   // The untouched request, set once answers have been added.
   request?: string;
   labels: string[];
+  classification?: ReturnType<typeof understand>["classification"];
+  workItems?: ReturnType<typeof understand>["workItems"];
+  constraintIds?: string[];
   claims: Claim[];
   questions: Claim[];
   warnings: string[];

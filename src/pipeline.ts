@@ -1,3 +1,4 @@
+import { understand } from "./understand/workItems";
 import { clashes, directions } from "./style";
 import type { Claim, Result, Category } from "./types";
 import {
@@ -503,6 +504,7 @@ export function analyse(
     source,
     claims,
     labels,
+    ...understand(source, claims),
     questions,
     mode,
     warnings: [...new Set(warnings)],

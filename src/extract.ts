@@ -1,3 +1,4 @@
+import { mixedClaims } from "./understand/languages";
 import type { Category, Claim, Span } from "./types";
 import { complaint, directions, hollow, undecorated } from "./style";
 
@@ -158,6 +159,10 @@ export function localExtract(source: string) {
       !feature.test(sentence);
     signed = false;
     if (signature) continue;
+    if (!role || /^(client|customer|me)$/.test(role)) {
+      const mixed = mixedClaims(sentence, pos, source, span);
+      if (mixed) { claims.push(...mixed); continue; }
+    }
     // A trailing "and maybe…" is tentative without weakening what precedes it.
     // "Add chat, but maybe later" still qualifies the whole request.
     const hedge = sentence.match(
