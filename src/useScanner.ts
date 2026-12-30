@@ -18,6 +18,7 @@ export function useScanner(
 ) {
   const [file, pick] = useState<File>(),
     [url, type] = useState(""),
+    [scanNumber, setScanNumber] = useState<number>(),
     [scan, show] = useState<CodebaseContext>(),
     [busy, phase] = useState(""),
     [error, fail] = useState(""),
@@ -38,6 +39,7 @@ export function useScanner(
     const ticket = ++generation.current;
     phase("Loading saved scans…");
     show(undefined);
+    setScanNumber(undefined);
     fail("");
     notify("");
     try {
@@ -48,6 +50,7 @@ export function useScanner(
       const result = number ? await readScan(id, number) : undefined;
       if (ticket === generation.current) {
         show(result);
+        setScanNumber(number);
         notify(result ? "Saved scan " + number : "No saved scans yet.");
       }
     } catch (e) {
@@ -73,6 +76,7 @@ export function useScanner(
     fail("");
     notify("");
     show(undefined);
+    setScanNumber(undefined);
     try {
       const project = await saveProject(name, state, saved);
       onSaved(project);
@@ -81,13 +85,14 @@ export function useScanner(
           ? "Uploading ZIP and inspecting source…"
           : "Downloading public repository and inspecting source…",
       );
-      const context = await submitScan(
+      const { context, number } = await submitScan(
         project.id,
         input,
         controller.signal,
         consent,
       );
       show(context);
+      setScanNumber(number);
       notify(
         "Scan complete · Saved on server" + (file ? " · " + file.name : ""),
       );
@@ -103,6 +108,7 @@ export function useScanner(
     file,
     url,
     scan,
+    scanNumber,
     busy,
     error,
     notice,

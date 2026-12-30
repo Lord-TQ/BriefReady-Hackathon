@@ -5,6 +5,8 @@ import { buildDependencyGraph } from "./generate/dependencies";
 import { enforce } from "./verify/eligibility";
 import { byGemini, verifyClaims } from "./verify/qualityGate";
 import { evaluateReadiness } from "./generate/readiness";
+import { recommend } from "./generate/recommendations";
+import { understandingChecks } from "./generate/understanding";
 import type { Claim, Result } from "./types";
 import { injection, negative, span, tentative, vague } from "./extract";
 import { calendar, money } from "./facts";
@@ -405,5 +407,7 @@ export function applyAnswers(
     dependencies,
     verification,
     readiness,
+    ...recommend(next, verification),
+    understandingChecks: understandingChecks(source, next, verification),
   };
 }

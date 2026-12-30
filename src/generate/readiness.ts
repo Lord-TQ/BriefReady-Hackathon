@@ -210,7 +210,7 @@ export function evaluateReadiness(
       );
     if (!restates(task.task, claim))
       return rejected("The task does not match its requirement.");
-    if (!known)
+    if (!known || known.taskId !== task.id || known.claimId !== claim.id)
       return result(
         "Blocked by dependency",
         "Dependency information for this task is missing.",

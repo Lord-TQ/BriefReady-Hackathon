@@ -166,7 +166,7 @@ export async function submitScan(
     },
     body: zip ? input : JSON.stringify({ url: input }),
   });
-  return context(reply.context);
+  return { context: context(reply.context), number: Number(reply.number) };
 }
 export function explain(e: unknown) {
   return e instanceof Error

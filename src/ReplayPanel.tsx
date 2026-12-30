@@ -1,3 +1,4 @@
+import { CodebaseGuidance, type ScanSelection } from "./CodebaseGuidance";
 import { review } from "./api";
 import React, { useState } from "react";
 import {
@@ -33,6 +34,7 @@ import "./replay.css";
 
 export function Replay({
   projectName,
+  authorizedScan,
   shareRevision,
   suggested,
   result,
@@ -43,6 +45,7 @@ export function Replay({
   demo,
   edited,
 }: {
+  authorizedScan?: ScanSelection;
   projectName: string;
   shareRevision?: (source: string, claims: Claim[]) => Promise<string>;
   suggested?: string;
@@ -272,6 +275,25 @@ export function Replay({
           ))}
           <details className="impact-trace surface">
             <summary>Compare original and proposed briefs</summary>
+            <p>
+              {
+                plan.before.filter((before) =>
+                  plan.after.some(
+                    (after) =>
+                      after.id === before.id && after.value === before.value,
+                  ),
+                ).length
+              }{" "}
+              original deliverables preserved in this draft. Reconsider approval
+              for affected work before sharing.
+            </p>
+            {authorizedScan && incoming && (
+              <CodebaseGuidance
+                key={authorizedScan.number + "-" + incoming.source}
+                selection={authorizedScan}
+                followup={incoming.source}
+              />
+            )}
             <p>
               Original findings from this request · {plan.pending.length}{" "}
               decisions still open. Draft changes require approval.

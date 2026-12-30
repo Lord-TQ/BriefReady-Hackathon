@@ -1,3 +1,4 @@
+import { CodebaseGuidance } from "./CodebaseGuidance";
 import { api, explain } from "./projectApi";
 import { useState, useRef } from "react";
 import type { Props } from "./RoleViews";
@@ -261,6 +262,16 @@ function Codebase({
             </p>
           )}
           {scan && <Scan scan={scan} />}
+          {saved && live && q.scanNumber && !example && !stale && (
+            <CodebaseGuidance
+              key={q.scanNumber}
+              selection={{
+                id: saved.id,
+                number: q.scanNumber,
+                snapshot: live.repository.snapshot,
+              }}
+            />
+          )}
         </Card>
         {example && (
           <Card>

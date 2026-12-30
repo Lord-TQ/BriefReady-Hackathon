@@ -8,6 +8,8 @@ import { around, buildDependencyGraph, nouns } from "./generate/dependencies";
 import { actionable, eligible, enforce } from "./verify/eligibility";
 import { byGemini, verifyClaims } from "./verify/qualityGate";
 import { evaluateReadiness } from "./generate/readiness";
+import { recommend } from "./generate/recommendations";
+import { understandingChecks } from "./generate/understanding";
 import { assessInput, requestLimit } from "./understand/inputQuality";
 import { meetingEvents } from "./understand/meeting";
 import { clashes, directions } from "./style";
@@ -536,6 +538,8 @@ export function analyse(
     dependencies,
     verification,
     readiness,
+    ...recommend(claims, verification),
+    understandingChecks: understandingChecks(source, claims, verification),
     mode,
     warnings: uniqueWarnings,
   };

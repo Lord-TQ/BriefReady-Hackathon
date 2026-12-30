@@ -1,3 +1,9 @@
+import { recommend } from "./src/generate/recommendations";
+import {
+  understandingChecks,
+  respondToUnderstanding,
+  type UnderstandingCheck,
+} from "./src/generate/understanding";
 import type express from "express";
 import { z } from "zod";
 import {
@@ -16,7 +22,7 @@ import { sections, unresolved } from "./src/pipeline";
 import type { Claim } from "./src/types";
 import { requestLimit } from "./src/understand/inputQuality";
 import { enforce, enforcer } from "./src/verify/eligibility";
-import { byGemini } from "./src/verify/qualityGate";
+import { byGemini, verifyClaims } from "./src/verify/qualityGate";
 
 const title = z.string().trim().min(1).max(300);
 const note = z.string().trim().max(5000).default("");
@@ -40,6 +46,13 @@ const submission = z.discriminatedUnion("kind", [
     title,
     note,
     recommendation: z.string().trim().max(2000).default(""),
+    option: z
+      .strictObject({
+        id: z.string().max(220),
+        index: z.number().int().nonnegative(),
+        version: whole,
+      })
+      .optional(),
     evidence: spans.max(20).default([]),
   }),
   z.strictObject({
@@ -58,6 +71,7 @@ const submission = z.discriminatedUnion("kind", [
     note,
     version: whole,
     ids: z.array(z.string().max(200)).min(1).max(5).optional(),
+    understanding: z.literal(true).optional(),
   }),
   // What a client wants, kept exactly as typed.
   z.strictObject({
@@ -211,8 +225,49 @@ function scope(
   };
 }
 
+function guidance(state: ProjectState) {
+  const claims = current(state);
+  const source = state.result!.source;
+  const verified = verifyClaims(source, claims, [], {
+    reviewed: byGemini(state.result!.mode),
+  });
+  return {
+    claims,
+    checks: understandingChecks(source, claims, verified),
+    ...recommend(claims, verified),
+  };
+}
+const response = z.strictObject({
+  outcome: z.enum([
+    "correct",
+    "correct_with_changes",
+    "incorrect",
+    "undecided",
+  ]),
+  correction: z.string().max(2000).optional(),
+});
 export function recordRoutes(router: express.Router, store: Store) {
   const none = { error: "Record not found." };
+  router.get("/:id/guidance", (req, res) => {
+    if (res.locals.role === "client")
+      return res
+        .status(403)
+        .json({ error: "Only the project team can view technical guidance." });
+    const project = store.get(res.locals.workspace, req.params.id)!;
+    const state = project.state && (JSON.parse(project.state) as ProjectState);
+    if (!state || openCount(state) === null)
+      return res
+        .status(409)
+        .json({ error: "Analyse and save the current request first." });
+    const { checks, recommendations, assumptions } = guidance(state);
+    res.json({
+      version: project.version,
+      sourceRevision: state.sourceRevision,
+      recommendations,
+      assumptions,
+      checks: checks.map(({ basis, history, ...check }) => check),
+    });
+  });
   router.get("/:id/records", (req, res) => {
     const kind = kinds.optional().safeParse(req.query.kind);
     if (!kind.success) return invalid(res, kind.error);
@@ -260,6 +315,39 @@ export function recordRoutes(router: express.Router, store: Store) {
     }
     const saved = store.get(res.locals.workspace, id)!;
     const state = saved.state && (JSON.parse(saved.state) as ProjectState);
+    if (kind === "assumption" && "option" in content && content.option) {
+      const option = content.option;
+      if (
+        !state ||
+        openCount(state) === null ||
+        option.version !== saved.version
+      )
+        return res
+          .status(409)
+          .json({ error: "Refresh guidance from the current saved analysis." });
+      const advice = guidance(state);
+      const suggestion = advice.recommendations.find((r) => r.id === option.id);
+      const selected = suggestion?.alternatives[option.index];
+      const assumption = advice.assumptions.find(
+        (a) => a.recommendationId === suggestion?.id,
+      );
+      if (!suggestion || !selected || !assumption)
+        return res
+          .status(400)
+          .json({ error: "Choose an option from current guidance." });
+      return submit({
+        note: assumption.statement + "\n" + suggestion.requiredDecision,
+        recommendation: [
+          selected.solution,
+          selected.benefit,
+          selected.limitation,
+        ].join(" · "),
+        evidence: suggestion.evidence.map((e) => e.span),
+        sourceRevision: state.sourceRevision,
+        version: saved.version,
+        guidance: true,
+      });
+    }
     if ("evidence" in content && content.evidence.length) {
       const source = state ? (state.result?.source ?? state.source) : "";
       if (!content.evidence.every(quotes(source)))
@@ -282,7 +370,32 @@ export function recordRoutes(router: express.Router, store: Store) {
         error: "Analyse and save the current request before sharing it.",
       });
     if (kind === "questions") {
-      const { ids } = content as { ids?: string[] };
+      const { ids, understanding } = content as {
+        ids?: string[];
+        understanding?: true;
+      };
+      if (understanding) {
+        const { checks } = guidance(state);
+        const selected = ids
+          ? checks.filter((c) => ids.includes(c.id))
+          : checks.slice(0, 5);
+        if (!selected.length || (ids && selected.length !== new Set(ids).size))
+          return res
+            .status(400)
+            .json({ error: "Choose current understanding checks." });
+        return submit({
+          note: "Confirm what this request means. Your response is feedback.",
+          version,
+          sourceRevision: state.sourceRevision,
+          understanding: selected,
+          questions: selected.map((c) => ({
+            id: c.id,
+            category: c.category,
+            question: c.statement,
+            affects: [],
+          })),
+        });
+      }
       const list = questions(state, ids);
       if (!list)
         return res.status(400).json({
@@ -345,6 +458,17 @@ export function recordRoutes(router: express.Router, store: Store) {
       return res.status(403).json({
         error: "Only the person who sent this can withdraw it.",
       });
+    if (
+      record.content.guidance &&
+      ["approved", "rejected"].includes(status) &&
+      store.get(workspace, id)?.version !== record.content.version
+    )
+      return res
+        .status(409)
+        .json({
+          error:
+            "This technical proposal was based on an earlier project version. Ask the developer for a fresh proposal.",
+        });
     if ("answers" in reply) {
       const asked: Ask[] = record.content.questions;
       const given = Object.entries(reply.answers).filter(([, a]) => a.trim());
@@ -356,6 +480,42 @@ export function recordRoutes(router: express.Router, store: Store) {
           error: "Answer at least one of these questions.",
           field: "answers",
         });
+      if (record.content.understanding) {
+        // Draft state stays on the server during response validation.
+        const currentProject = store.get(workspace, id);
+        const state =
+          currentProject?.state &&
+          (JSON.parse(currentProject.state) as ProjectState);
+        if (
+          !state ||
+          openCount(state) === null ||
+          state.sourceRevision !== record.content.sourceRevision
+        )
+          return res
+            .status(409)
+            .json({
+              error:
+                "The source changed. Ask the developer to share current checks.",
+            });
+        const checks = record.content.understanding as UnderstandingCheck[];
+        const claims = current(state);
+        try {
+          for (const [check, value] of given)
+            respondToUnderstanding(
+              checks,
+              check,
+              response.parse(JSON.parse(value)),
+              claims,
+            );
+        } catch {
+          return res
+            .status(400)
+            .json({
+              error:
+                "The response or interpretation is out of date. Ask for current checks or review your answer.",
+            });
+        }
+      }
       reply.answers = Object.fromEntries(given);
     }
     const decided = store.decide(

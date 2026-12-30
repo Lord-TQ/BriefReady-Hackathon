@@ -1,3 +1,5 @@
+import { codebaseGuidance } from "./src/generate/codebaseGuidance";
+import { analyse } from "./src/pipeline";
 import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import express from "express";
@@ -169,6 +171,49 @@ export function scanRoutes(
         .json({ error: "These scans are of different repositories." });
     res.json(compareSnapshots(a, b));
   });
+  router.post(
+    "/:id/scans/:number/impact",
+    team,
+    rateLimit({ windowMs: 60000, limit: 10 }),
+    (req, res) => {
+      const parsed = z
+        .strictObject({
+          snapshot: z.string().regex(/^[a-f0-9]{64}$/),
+          followup: z.string().trim().min(1).max(24000).optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) return invalid(res, parsed.error);
+      const id = req.params.id as string;
+      const text = store.scan(id, Number(req.params.number));
+      if (!text) return res.status(404).json(none);
+      const scan = JSON.parse(text) as CodebaseContext;
+      const saved = store.get(res.locals.workspace, id)!.state;
+      const state = saved && (JSON.parse(saved) as ProjectState);
+      const source = state && (state.result?.source ?? state.source);
+      if (
+        scan.repository.snapshot !== parsed.data.snapshot ||
+        scan.request !== source
+      )
+        return res
+          .status(409)
+          .json({ error: "Select a scan for the current saved request." });
+      const followup = parsed.data.followup;
+      const claims = followup
+        ? analyse(followup).claims
+        : (state && (state.result?.claims as Claim[] | undefined)) || [];
+      const impact = codebaseGuidance(
+        scan,
+        followup ?? source,
+        claims,
+        !!followup,
+      );
+      if (!impact)
+        return res
+          .status(409)
+          .json({ error: "The stored scan could not be verified." });
+      res.json(impact);
+    },
+  );
   router.get("/:id/scans/:number", team, (req, res) => {
     const text = store.scan(req.params.id as string, Number(req.params.number));
     if (!text) return res.status(404).json(none);

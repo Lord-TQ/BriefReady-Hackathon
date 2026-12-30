@@ -11,6 +11,7 @@ import {
   vague,
 } from "./src/extract";
 import { analyse, conflicting } from "./src/pipeline";
+import { restates } from "./src/verify/support";
 import { money } from "./src/facts";
 import {
   ExtractionOutputError,
@@ -648,6 +649,82 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     })),
   );
   includePrototype(source, claims);
+  // Reuse grounded local repair extraction when the provider omitted the work
+  // or returned only its vague quality. These candidates still face the same
+  // independent reviewer; no extra provider call or retry is introduced.
+  const repairRequest = (c: Claim) =>
+    c.category === "Feature" &&
+    c.status === "Confirmed" &&
+    /\b(?:fix|repair|speed up|optimise|optimize|improve)\b/i.test(
+      c.evidence[0]?.quote ?? "",
+    );
+  for (const local of localClaims.filter(repairRequest)) {
+    const quote = local.evidence[0].quote;
+    if (
+      claims.some(
+        (c) =>
+          ["Feature", "Deliverable", "Scope"].includes(c.category) &&
+          c.evidence.some(
+            (e) =>
+              e.start < local.evidence[0].end &&
+              e.end > local.evidence[0].start &&
+              restates(c.value, local),
+          ),
+      )
+    )
+      continue;
+    if (
+      !evidenceIssue(source, {
+        ...local,
+        status: "Confirmed",
+        quote,
+        question: local.question ?? "",
+      })
+    )
+      claims.push({ ...local, id: "" });
+  }
+  // Clauses with preservation conditions can be too complex for local task
+  // extraction. Offer their literal wording as an unresolved question only.
+  for (const part of source.matchAll(
+    /(?:^|[.!?;\n]|\band\s+)((?:(?!\band\s+(?:fix|repair|speed up|optimise|optimize|improve)\b)[^.!?;\n])+)/gi,
+  )) {
+    const quote = part[1].trim();
+    if (
+      quote.length > 500 ||
+      !/\b(?:fix|repair|speed up|optimise|optimize|improve)\b/i.test(quote)
+    )
+      continue;
+    const evidence = span(source, part.index! + part[0].indexOf(quote), quote);
+    if (
+      claims.some(
+        (c) =>
+          ["Feature", "Deliverable", "Scope"].includes(c.category) &&
+          c.evidence.some(
+            (e) =>
+              e.start < evidence.end &&
+              e.end > evidence.start &&
+              (quote.includes(e.quote) ||
+                restates(c.value, {
+                  ...c,
+                  value: quote,
+                  evidence: [evidence],
+                })),
+          ),
+      )
+    )
+      continue;
+    const raw: Candidate = {
+      category: "Scope",
+      value: quote,
+      quote,
+      status: "Unclear",
+      reason:
+        "Repair request needs clarification of its boundaries and acceptance criteria.",
+      question: `What work and acceptance criteria apply to “${quote}”?`,
+    };
+    if (quote.length <= 500 && !evidenceIssue(source, raw))
+      claims.push({ ...raw, id: "", evidence: [evidence] });
+  }
   // Translate the actual questions in the existing review pass. Only reuse
   // translations whose English question survives final verification unchanged.
   const draft = analyse(
@@ -663,64 +740,86 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
         .filter((q): q is string => !!q),
     ),
   ].slice(0, 25);
-  const review = await call(
-    policy +
-      reviewPolicy +
-      "Independently read the original. In reject, return only the supplied claim indices (0-based) for claims whose exact quote and surrounding context do not support the value, category or status. Never put a question index in reject. Omit a translation when its question is unsupported. Check revisions, numeric consistency, approvals, existing vs requested work, conditions, speaker, uncertainty, exclusions and all client tasks. A vague word can coexist with a clear task. Unmeasured quality goals belong in Unclear. A deliverable and its deadline are separate facts. Set omitted true if any material work was missed.",
-    {
-      source,
-      questions: questions.map((question, index) => ({ index, question })),
-      claims: claims.map(
-        ({ category, value, status, question, evidence }, index) => ({
-          category,
-          value,
-          quote: evidence[0].quote,
-          status,
-          question,
-          index,
-        }),
-      ),
-    },
-    {
-      type: "OBJECT",
-      properties: {
-        reject: { type: "ARRAY", items: { type: "INTEGER" } },
-        omitted: { type: "BOOLEAN" },
-        language: { type: "STRING" },
-        translations: {
-          type: "ARRAY",
-          items: {
-            type: "OBJECT",
-            properties: {
-              index: { type: "INTEGER" },
-              text: { type: "STRING" },
+  const requestReview = (retry = false) =>
+    call(
+      policy +
+        reviewPolicy +
+        "Independently read the original. In reject, return only the supplied claim indices (0-based) for claims whose exact quote and surrounding context do not support the value, category or status. Never put a question index in reject. Omit a translation when its question is unsupported. Check revisions, numeric consistency, approvals, existing vs requested work, conditions, speaker, uncertainty, exclusions and all client tasks. A vague word can coexist with a clear task. Unmeasured quality goals belong in Unclear. A deliverable and its deadline are separate facts. Set omitted true if any material work was missed." +
+        (claims.length
+          ? " The only valid rejection indices are 0 through " +
+            (claims.length - 1) +
+            "."
+          : " There are no claims. The reject array must be empty.") +
+        (retry
+          ? " The previous review referenced an invalid index. Use the supplied claim indices only."
+          : ""),
+      {
+        source,
+        questions: questions.map((question, index) => ({ index, question })),
+        claims: claims.map(
+          ({ category, value, status, question, evidence }, index) => ({
+            category,
+            value,
+            quote: evidence[0].quote,
+            status,
+            question,
+            index,
+          }),
+        ),
+      },
+      {
+        type: "OBJECT",
+        properties: {
+          reject: {
+            type: "ARRAY",
+            maxItems: claims.length,
+            items: {
+              type: "INTEGER",
+              minimum: 0,
+              ...(claims.length && { maximum: claims.length - 1 }),
             },
-            required: ["index", "text"],
+          },
+          omitted: { type: "BOOLEAN" },
+          language: { type: "STRING" },
+          translations: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                index: { type: "INTEGER" },
+                text: { type: "STRING" },
+              },
+              required: ["index", "text"],
+            },
           },
         },
+        required: ["reject", "omitted", "language", "translations"],
       },
-      required: ["reject", "omitted", "language", "translations"],
-    },
-  );
-  const reviewResult = z
-    .object({
-      reject: z.array(z.number().int().nonnegative()),
-      omitted: z.boolean(),
-      language: z
-        .string()
-        .regex(/^[a-z]{2,3}(-[a-z]{2,8})*$/i)
-        .catch("und"),
-      translations: z
-        .array(
-          z.object({
-            index: z.number().int().nonnegative(),
-            text: z.string().trim().min(1).max(599),
-          }),
-        )
-        .max(25)
-        .catch([]),
-    })
-    .safeParse(review);
+    );
+  const reviewSchema = z.object({
+    reject: z.array(z.number().int().nonnegative()),
+    omitted: z.boolean(),
+    language: z
+      .string()
+      .regex(/^[a-z]{2,3}(-[a-z]{2,8})*$/i)
+      .catch("und"),
+    translations: z
+      .array(
+        z.object({
+          index: z.number().int().nonnegative(),
+          text: z.string().trim().min(1).max(599),
+        }),
+      )
+      .max(25)
+      .catch([]),
+  });
+  let reviewResult = reviewSchema.safeParse(await requestReview());
+  if (
+    reviewResult.success &&
+    reviewResult.data.reject.some((index) => index >= claims.length)
+  ) {
+    reviewResult = reviewSchema.safeParse(await requestReview(true));
+  }
   if (!reviewResult.success)
     throw invalidOutput("review", schemaMessage(reviewResult.error));
   const { reject, omitted, language, translations } = reviewResult.data;
@@ -739,6 +838,23 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     );
   // Rejecting one side would settle the conflict, so restore it again.
   const kept = restore(claims.filter((_, i) => !reject.includes(i)));
+  // A rejected finding remains a source-backed question, never agreed work.
+  // Keep the literal passage rather than the rejected interpretation.
+  for (const index of new Set(reject)) {
+    const claim = claims[index];
+    if (kept.includes(claim)) continue;
+    const quote = claim.evidence[0].quote;
+    kept.push({
+      ...claim,
+      category: "Scope",
+      value: quote,
+      status: "Unclear",
+      withheld: "human_review",
+      reason:
+        "The reviewer could not verify this interpretation. Human clarification is required.",
+      question: `What work are you requesting in “${quote}”?`,
+    });
+  }
   for (const index of new Set(reject)) {
     const claim = claims[index];
     const diagnostic = record(
@@ -768,6 +884,84 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
       withheld: false,
       needsHumanInterpretation: true,
     });
+  // Resolve the reviewer's omission flag into specific material source findings.
+  // Recovery after review cannot acquire independent approval in this request:
+  // retain it as withheld clarification, never promote it to confirmed work.
+  // Recovery is triggered by independent review, avoiding speculative local
+  // interpretations of text the reviewer has already accepted as complete.
+  if (omitted) {
+    let recovered = 0;
+    for (const local of localClaims) {
+      if (recovered >= 25) break;
+      if (
+        local.status === "Missing" ||
+        !local.evidence.length ||
+        local.category === "Context"
+      )
+        continue;
+      const ev = local.evidence[0];
+      // Preserve an exact payment condition or negation when the local parser
+      // can anchor it but cannot safely decide whether work was authorized.
+      if (
+        local.category === "Scope" &&
+        (ev.quote !== local.value ||
+          ev.quote.length > 320 ||
+          !(
+            purchaseWords.test(ev.quote) ||
+            /\b(?:checkout|payment|Stripe)\b/i.test(ev.quote)
+          ) ||
+          !(
+            nativeNegative.test(ev.quote) ||
+            nativeCondition.test(ev.quote) ||
+            nativeTentative.test(ev.quote)
+          ))
+      )
+        continue;
+      if (
+        kept.some(
+          (c) =>
+            c.category === local.category &&
+            c.evidence.some((e) => e.start < ev.end && e.end > ev.start) &&
+            restates(c.value, local),
+        )
+      )
+        continue;
+      const raw: Candidate = {
+        ...local,
+        status: local.status,
+        quote: ev.quote,
+        question: local.question ?? "",
+      };
+      if (evidenceIssue(source, raw)) continue;
+      kept.push({
+        ...local,
+        id: "",
+        status: "Unclear",
+        withheld: "human_review",
+        reason:
+          "This source requirement was not retained by independent review. Confirm its meaning before using it as scope.",
+        question: `What should the brief record for “${ev.quote}”?`,
+      });
+      diagnostics.push({
+        stage: "review",
+        candidate: describe(raw, claims.length + recovered),
+        issue: {
+          code: "review-omission",
+          message:
+            "Recovered source-backed material for human review; it is withheld from actionable scope.",
+        },
+        sourceLocations: local.evidence,
+        correction: "succeeded",
+        withheld: true,
+        needsHumanInterpretation: true,
+      });
+      recovered++;
+    }
+    if (recovered)
+      warnings.push(
+        "Source-backed requirements were recovered for human review and remain withheld from actionable scope.",
+      );
+  }
   if (!kept.length)
     warnings.push(
       "No claims passed both checks. Review or rephrase the request.",

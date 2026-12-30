@@ -366,3 +366,97 @@ test("a database from before client requests keeps its records", () => {
   assert.deepEqual(upgraded.records(id), []);
   upgraded.close();
 });
+
+test("guidance derives from the current saved analysis and client responses stay separate from scope approval", async (t) => {
+  const source = "Build a website. Add a contact form.";
+  const { at, records, owner, client, stranger } = await serve(
+    t,
+    ":memory:",
+    analysed(source),
+  );
+  const path = at + "/guidance";
+  assert.equal((await client("GET", path)).status, 403);
+  assert.equal((await stranger("GET", path)).status, 404);
+  const guide = (await owner("GET", path)).body;
+  const check = guide.checks.find((c: { statement: string }) =>
+    /contact form/i.test(c.statement),
+  );
+  assert.ok(check);
+  assert.equal(check.basis, undefined);
+  const option = guide.recommendations.find(
+    (r: { solution: string }) => r.solution === "Contact form",
+  );
+  assert.ok(option);
+  const proposal = await owner("POST", records, {
+    kind: "assumption",
+    title: "Technical option",
+    option: { id: option.id, index: 1, version: 1 },
+  });
+  assert.equal(proposal.status, 201);
+  assert.match(
+    (await owner("GET", records + "/" + proposal.body.number)).body.content
+      .recommendation,
+    /Email link/,
+  );
+  assert.equal(
+    (
+      await client("PATCH", records + "/" + proposal.body.number, {
+        status: "approved",
+      })
+    ).status,
+    200,
+  );
+  const checks = async () =>
+    owner("POST", records, {
+      kind: "questions",
+      title: "Understanding checks",
+      understanding: true,
+      version: 1,
+      ids: [check.id],
+    });
+  const shared = await checks();
+  assert.equal(shared.status, 201);
+  const respond = (n: number, value: object) =>
+    client("PATCH", records + "/" + n, {
+      status: "answered",
+      answers: { [check.id]: JSON.stringify(value) },
+    });
+  assert.equal(
+    (await respond(shared.body.number, { outcome: "correct", basis: "forged" }))
+      .status,
+    400,
+  );
+  assert.equal(
+    (
+      await respond(shared.body.number, {
+        outcome: "correct_with_changes",
+        correction: "Send enquiries to our shared support inbox.",
+      })
+    ).status,
+    200,
+  );
+  const saved = await owner("GET", records + "/" + shared.body.number);
+  assert.equal(
+    JSON.parse(saved.body.reply.answers[check.id]).correction,
+    "Send enquiries to our shared support inbox.",
+  );
+  assert.equal(
+    (await owner("GET", at + "/readiness")).body.approvedScope,
+    null,
+  );
+  const stale = await checks();
+  assert.equal(stale.status, 201);
+  assert.equal(
+    (
+      await owner("PATCH", at, {
+        version: 1,
+        state: { source: "Build a gallery.", sourceRevision: 2 },
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await respond(stale.body.number, { outcome: "correct" })).status,
+    409,
+  );
+});

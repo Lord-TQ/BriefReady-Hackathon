@@ -1,10 +1,11 @@
+import { codebaseGuidance } from "../src/generate/codebaseGuidance";
 import test from "node:test";
 import assert from "node:assert/strict";
 import JSZip from "jszip";
 import { inspectRepository } from "../src/understand/codebase";
 import { codebaseSchema } from "../src/understand/codeContract";
 import { analyse } from "../src/pipeline";
-async function scan(request: string) {
+async function scan(request: string, files?: number) {
   const zip = new JSZip()
     .file(
       "src/routes.ts",
@@ -19,7 +20,10 @@ async function scan(request: string) {
   return inspectRepository(
     { kind: "zip", bytes: await zip.generateAsync({ type: "nodebuffer" }) },
     request,
-    { claims: analyse(request).claims },
+    {
+      claims: analyse(request).claims,
+      ...(files ? { limits: { files } } : {}),
+    },
   );
 }
 test("change records retain clauses and actions across languages", async () => {
@@ -96,4 +100,35 @@ test("A PCM transcript cannot seek beyond the end of the recording", async () =>
   ]);
   assert.equal(seg.location, null);
   assert.equal(seg.text, "Contact form");
+});
+
+test("technical guidance keeps snapshot evidence and asks about bounded coverage", async () => {
+  const request = "Improve checkout.";
+  const snapshot = await scan(request);
+  const guidance = codebaseGuidance(snapshot, request, analyse(request).claims);
+  assert.equal(guidance?.snapshot, snapshot.repository.snapshot);
+  assert.ok(guidance?.items[0].evidence.length);
+  assert.ok(guidance?.items[0].linked.includes("src/routes.ts"));
+  assert.equal(codebaseGuidance(snapshot, "Add dashboard.", []), undefined);
+  assert.equal(
+    codebaseGuidance(
+      {
+        ...snapshot,
+        changes: [{ ...snapshot.changes![0], evidence: ["E9999"] }],
+      },
+      request,
+      [],
+    ),
+    undefined,
+  );
+  const followup = codebaseGuidance(
+    snapshot,
+    "Remove cash on delivery.",
+    [],
+    true,
+  );
+  assert.equal(followup?.items[0].change.action, "Remove");
+  assert.ok(followup?.items[0].change.reviewRequired);
+  const partial = codebaseGuidance(await scan(request, 2), request, []);
+  assert.equal(partial?.limited, true);
 });

@@ -112,3 +112,19 @@ test("withholds ambiguous repair links and fails closed on invalid review struct
       error.diagnostics[0].issue.code === "invalid-structured-output",
   );
 });
+
+test("one independent review retry must still return valid rejection indices", async () => {
+  const responses = [
+    [make("Feature", "Add chat", "Add chat")],
+    { reject: [1], omitted: false },
+    { reject: [0], omitted: false },
+  ];
+  let calls = 0;
+  const result = await semantic("Add chat.", async () => {
+    calls++;
+    return responses.shift();
+  });
+  assert.equal(calls, 3);
+  assert.equal(tasks(result.claims).length, 0);
+  assert.ok(result.claims.some((c) => c.status === "Unclear" && c.withheld));
+});

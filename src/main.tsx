@@ -688,6 +688,18 @@ function App({
           {result && replayOpen && (
             <div hidden={step !== 3 || !current}>
               <Replay
+                authorizedScan={
+                  session.saved &&
+                  session.viewMode === "Developer" &&
+                  scanner.scanNumber &&
+                  scanner.scan?.request === result.source
+                    ? {
+                        id: session.saved.id,
+                        number: scanner.scanNumber,
+                        snapshot: scanner.scan.repository.snapshot,
+                      }
+                    : undefined
+                }
                 shareRevision={
                   session.isSample || demo || session.viewMode !== "Developer"
                     ? undefined
