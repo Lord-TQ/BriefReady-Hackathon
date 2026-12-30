@@ -9,8 +9,10 @@ export function saveMarkdown(name: string, body: string) {
     new Blob([body], { type: "text/markdown;charset=utf-8" }),
   );
   a.download = name + ".md";
+  document.body.append(a);
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 // Every download says which project and which analysis it came from.
 export const about = (projectName: string, result: Result) =>

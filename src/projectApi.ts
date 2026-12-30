@@ -36,24 +36,29 @@ export function publicRepo(value: string) {
   if (!m || m[1].includes("--")) return "";
   return "https://github.com/" + m[1] + "/" + m[2].replace(/\.git$/i, "");
 }
-async function api(path: string, init: RequestInit = {}) {
+export async function api(path: string, init: RequestInit = {}) {
   const signal = AbortSignal.timeout(75000);
   const r = await fetch("/api/projects" + path, {
     ...init,
     signal: init.signal ? AbortSignal.any([signal, init.signal]) : signal,
   });
+  if (r.status === 204) return true;
   const body = await r.json().catch(() => null);
   if (!r.ok)
     throw Error(
-      r.status === 409
-        ? "Project changed in another tab. Copy local edits, refresh and reopen the saved project."
-        : r.status === 413
-          ? "Upload or project exceeds server limits."
-          : r.status === 429
-            ? "Too many requests. Retry in a minute."
-            : typeof body?.error === "string"
-              ? body.error
-              : "Project service unavailable. Retry.",
+      r.status === 409 && path.endsWith("/compare")
+        ? (body?.error ?? "Choose snapshots from one repository.")
+        : r.status === 409 &&
+            init.method === "PATCH" &&
+            !path.includes("/records")
+          ? "Project changed in another tab. Keep your edits as a new project or reload the saved version."
+          : r.status === 413
+            ? "Upload or project exceeds server limits."
+            : r.status === 429
+              ? "Too many requests. Retry in a minute."
+              : typeof body?.error === "string"
+                ? body.error
+                : "Project service unavailable. Retry.",
     );
   if (!body)
     throw Error("Incomplete response. Check saved projects before retrying.");
@@ -101,7 +106,7 @@ export async function saveProject(
   });
   if (!saved(s) || (prior && s.id !== prior.id))
     throw Error("Save could not be confirmed. Check Projects.");
-  return s;
+  return { ...s, state };
 }
 export async function historyFor(id: string): Promise<Entry[]> {
   const data = await api("/" + id + "/scans");
@@ -149,12 +154,16 @@ export async function submitScan(
   id: string,
   input: File | string,
   signal: AbortSignal,
+  consent = false,
 ) {
   const zip = typeof input !== "string";
   const reply = await api("/" + id + "/scans", {
     method: "POST",
     signal,
-    headers: { "Content-Type": zip ? "application/zip" : "application/json" },
+    headers: {
+      ...(consent ? { "X-Code-Review-Consent": "yes" } : {}),
+      "Content-Type": zip ? "application/zip" : "application/json",
+    },
     body: zip ? input : JSON.stringify({ url: input }),
   });
   return context(reply.context);

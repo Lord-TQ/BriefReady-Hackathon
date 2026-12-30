@@ -1,37 +1,22 @@
+import { Chrome, Dashboard } from "./WorkspaceChrome";
 import { listProjects, restore, explain, type Saved } from "./projectApi";
 import { juniper } from "./juniper";
 import { join } from "./origin";
 import { Account } from "./Account";
 import type { SessionProps } from "./RoleViews";
 import { useEffect, useState, type ComponentType } from "react";
-import { LayoutDashboard, FolderOpen, FileText, Settings2 } from "lucide-react";
-import {
-  Dialog,
-  Table,
-  Tip,
-  Progress,
-  Badge,
-  Tabs,
-  Alert,
-  Navigation,
-  Button,
-  Card,
-  Field,
-  Empty,
-} from "./ui";
+import { Dialog, Button, Card, Field } from "./ui";
 import "./product.css";
-const destinations: Record<string, string> = {
-  Insights: "Project insights",
-  Client: "Client review and approvals require the shared project service.",
-  Developer: "Developer handoff requires the task and readiness records.",
-  PRE: "Start discovery by reviewing the client request and its sources.",
-  MID: "To compare a follow-up, open Scope Replay from an analysed request.",
-  POST: "Maintenance history requires a delivered project record.",
-};
-type Project = {
+
+export type Project = {
+  intent?: string;
+  generation?: number;
+  ready?: number;
+  blocked?: number;
   name: string;
   saved?: Saved;
   demo?: boolean;
+  demoChild?: boolean;
   parent?: number;
   seed?: string;
   openCount?: number;
@@ -39,7 +24,7 @@ type Project = {
 };
 const initial: Project[] = [
   { name: "My project", activity: "New draft" },
-  { name: "Juniper Studio", demo: true, activity: "Homepage review • Demo" },
+  { name: "Juniper Studio", demo: true, activity: "Homepage review" },
 ];
 export function Projects({
   Workspace,
@@ -47,15 +32,21 @@ export function Projects({
   Workspace: ComponentType<
     SessionProps & {
       initialText: string;
-      update: (count?: number) => void;
+      update: (count?: number, ready?: number, blocked?: number) => void;
     }
   >;
 }) {
-  const [page, go] = useState("Requirements");
+  const [page, go] = useState(
+      location.search.includes("view=request") ? "Requirements" : "Dashboard",
+    ),
+    [mode, setMode] = useState("Developer"),
+    [intent, setIntent] = useState("New product"),
+    [connect, setConnect] = useState(false),
+    [restart, reset] = useState(0);
   const [projects, setProjects] = useState(initial);
   const [active, select] = useState(0);
   const [draft, setDraft] = useState("");
-  const [filter, choose] = useState("All");
+
   const [creating, create] = useState(false);
   const [remote, setRemote] = useState<Saved[]>([]),
     [loading, setLoading] = useState(false),
@@ -67,8 +58,7 @@ export function Projects({
       if (!id) {
         const items = await listProjects();
         setRemote(items);
-        if (!items.length)
-          setProblem("No saved developer projects in this browser.");
+        if (!items.length) setProblem("No saved projects in this browser.");
         return;
       }
       const existing = projects.findIndex((p) => p.saved?.id === id);
@@ -88,278 +78,313 @@ export function Projects({
       setLoading(false);
     }
   }
+  useEffect(() => {
+    const id = location.hash.match(/^#project=([a-f0-9-]{36})$/)?.[1];
+    if (id) void browse(id);
+  }, []);
   const name = projects[active].name;
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [page, active]);
+  useEffect(() => {
+    const id = projects[active]?.saved?.id;
+    if (id && page !== "Dashboard" && page !== "Projects")
+      history.replaceState(null, "", "#project=" + id);
+    else if (location.hash.startsWith("#project="))
+      history.replaceState(null, "", location.pathname + location.search);
+  }, [active, page, projects[active]?.saved?.id]);
   function update(i: number, changes: Partial<Project>) {
     setProjects((list) =>
       list.map((p, j) => (j === i ? { ...p, ...changes } : p)),
     );
   }
   function open(i: number) {
-    visit((list) => (list.includes(i) ? list : [...list, i]));
+    addVisit((list) => (list.includes(i) ? list : [...list, i]));
     select(i);
     go("Requirements");
   }
-  const [visited, visit] = useState([0]);
-  const inWorkspace =
-    page === "Requirements" || page === "Dependencies" || page in destinations;
+  const [visited, addVisit] = useState([0]);
+
   const dashboard = page === "Dashboard" || page === "Projects";
+  const inWorkspace = !dashboard && page !== "Settings";
+  const [intake, jump] = useState(0);
+  function visit(v: string) {
+    if (v === "Requirements") jump((x) => x + 1);
+    if (v === "Developer" || v === "Client") setMode(v);
+    if (v === "Insights" || v === "Dependencies") setMode("Developer");
+    go(v);
+  }
+  const shell = {
+    page,
+    active,
+    go: visit,
+    mode,
+    setMode,
+    projects,
+    open,
+    start: () => {
+      setIntent("New product");
+      setConnect(false);
+      create(true);
+    },
+  };
   return (
-    <>
-      <div className="project-strip">
-        <div className="wrap">
-          <Navigation>
-            {["Dashboard", "Projects", "Requirements"].map((x, i) => {
-              const Icon = [LayoutDashboard, FolderOpen, FileText][i];
-              return (
+    <div className="studioShell">
+      <Chrome {...shell} />
+      <div className="canvas">
+        {dashboard && (
+          <Dashboard
+            {...shell}
+            remote={remote}
+            loading={loading}
+            load={() => browse()}
+            problem={problem}
+            browse={browse}
+            showGraph={() => {
+              open(1);
+              visit("Dependencies");
+            }}
+          />
+        )}
+        {inWorkspace && (
+          <div className="stagebar wrap">
+            <div>
+              {[
+                ["PRE", "Planning"],
+                ["MID", "Development"],
+                ["POST", "Maintenance"],
+              ].map(([k, t]) => (
                 <button
-                  key={x}
-                  aria-current={page === x ? "page" : undefined}
-                  onClick={() => go(x)}
+                  key={k}
+                  aria-current={
+                    k ===
+                    (page === "POST"
+                      ? "POST"
+                      : ["MID", "Replay"].includes(page)
+                        ? "MID"
+                        : "PRE")
+                      ? "step"
+                      : undefined
+                  }
+                  onClick={() => go(k)}
                 >
-                  <Icon />
-                  {x}
+                  <b>{k}</b>
+                  {t}
                 </button>
-              );
-            })}
-            <select
-              aria-label="Project views"
-              value={
-                page === "Dependencies"
-                  ? "Insights"
-                  : page in destinations
-                    ? page
-                    : ""
-              }
-              onChange={(e) => go(e.target.value)}
-            >
-              <option value="" disabled>
-                Views & stages
-              </option>
-              {Object.keys(destinations).map((x) => (
-                <option key={x} value={x}>
-                  {x}
-                  {x === "Client" || x === "Developer" ? " · Preview" : ""}
-                </option>
               ))}
-            </select>
+            </div>
+            <small>
+              {projects[active].demo
+                ? "Fictional demo"
+                : projects[active].saved
+                  ? "Server project"
+                  : "Session draft"}
+            </small>
+          </div>
+        )}
+        {active === 1 && inWorkspace && (
+          <div className="walk wrap">
+            <strong>Juniper Studio · Demo</strong>
+            <button onClick={() => visit("Requirements")}>1 Request</button>
+            <button onClick={() => go("Decisions")}>2 Clarify</button>
+            <button onClick={() => go("Brief")}>3 Brief</button>
+            <button onClick={() => visit("Developer")}>4 Handoff</button>
+            <button onClick={() => go("MID")}>5 Review</button>
+            <button onClick={() => go("POST")}>6 Support</button>
             <button
-              className="settings-link"
-              aria-label="Project settings"
-              aria-current={page === "Settings" ? "page" : undefined}
-              title="Project, account and privacy settings"
-              onClick={() => go("Settings")}
+              onClick={() => {
+                if (
+                  confirm(
+                    "Restart the fictional demo? Demo edits will be discarded. Linked support drafts stay available.",
+                  )
+                ) {
+                  reset((v) => v + 1);
+                  update(1, { ...initial[1], openCount: undefined });
+                  go("Requirements");
+                }
+              }}
             >
-              <Settings2 />
-              {name}
-              {projects[active].demo ? " · Demo" : ""}
+              Restart
             </button>
-          </Navigation>
-        </div>
-      </div>
-      {projects.map(
-        (p, i) =>
-          visited.includes(i) && (
-            <div key={i} hidden={!inWorkspace || active !== i}>
-              <Workspace
-                saved={p.saved}
-                onSaved={(saved) =>
-                  update(i, { saved, activity: "Saved for scan" })
-                }
-                role={i === active ? page : "Inactive"}
-                previous={
-                  p.parent === undefined ? undefined : () => open(p.parent!)
-                }
-                history={projects.flatMap((child, j) =>
-                  child.parent === i
-                    ? [{ name: child.name, open: () => open(j) }]
-                    : [],
-                )}
-                startCycle={(kind, text) => {
-                  const count =
-                    projects.filter((x) => x.parent === i).length + 1;
-                  setProjects([
-                    ...projects,
-                    {
-                      name: p.name.slice(0, 32) + " · " + kind + " " + count,
-                      parent: i,
-                      seed: text,
-                      activity: "New maintenance cycle",
-                    },
-                  ]);
-                  open(projects.length);
-                }}
-                navigate={go}
-                projectName={p.name}
-                isSample={!!p.demo}
-                workspace={() => go("Requirements")}
-                initialText={p.seed ?? (p.demo ? join(juniper) : "")}
-                update={(openCount) =>
-                  update(i, {
-                    openCount,
-                    activity:
-                      openCount === undefined
-                        ? "Request edited"
-                        : "Analysis reviewed",
-                  })
+          </div>
+        )}
+        {projects.map(
+          (p, i) =>
+            visited.includes(i) && (
+              <div
+                key={i === 1 ? "demo" + restart : i + "-" + (p.generation ?? 0)}
+                hidden={!inWorkspace || active !== i}
+              >
+                <Workspace
+                  saved={p.saved}
+                  rename={(name) => update(i, { name })}
+                  reload={async () => {
+                    if (
+                      !p.saved ||
+                      !confirm(
+                        "Discard local edits and reopen the saved version?",
+                      )
+                    )
+                      return;
+                    try {
+                      const saved = await restore(p.saved.id);
+                      update(i, {
+                        name: saved.name,
+                        saved,
+                        generation: (p.generation ?? 0) + 1,
+                      });
+                      open(i);
+                    } catch (e) {
+                      alert(explain(e));
+                    }
+                  }}
+                  remove={() => {
+                    setRemote((old) => old.filter((r) => r.id !== p.saved?.id));
+                    setProjects((old) =>
+                      old.map((v, j) =>
+                        j === i
+                          ? {
+                              ...initial[0],
+                              generation: (p.generation ?? 0) + 1,
+                            }
+                          : v,
+                      ),
+                    );
+                    go("Projects");
+                  }}
+                  onSaved={(saved) =>
+                    update(i, { saved, activity: "Saved snapshot" })
+                  }
+                  intake={intake}
+                  maintenance={p.parent !== undefined}
+                  intent={p.intent}
+                  viewMode={mode}
+                  role={i === active ? page : "Inactive"}
+                  previous={
+                    p.parent === undefined ? undefined : () => open(p.parent!)
+                  }
+                  history={projects.flatMap((child, j) =>
+                    child.parent === i
+                      ? [{ name: child.name, open: () => open(j) }]
+                      : [],
+                  )}
+                  startCycle={(kind, text) => {
+                    const count =
+                      projects.filter((x) => x.parent === i).length + 1;
+                    setProjects([
+                      ...projects,
+                      {
+                        demoChild: p.demo || p.demoChild,
+                        name: p.name.slice(0, 32) + " · " + kind + " " + count,
+                        parent: i,
+                        seed: text,
+                        activity: "New maintenance cycle",
+                      },
+                    ]);
+                    open(projects.length);
+                  }}
+                  navigate={visit}
+                  projectName={p.name}
+                  isSample={!!(p.demo || p.demoChild)}
+                  workspace={() => go("Requirements")}
+                  initialText={p.seed ?? (p.demo ? join(juniper) : "")}
+                  update={(openCount, ready, blocked) =>
+                    update(i, {
+                      openCount,
+                      ready,
+                      blocked,
+                      activity:
+                        openCount === undefined
+                          ? "Request edited"
+                          : "Analysis reviewed",
+                    })
+                  }
+                />
+              </div>
+            ),
+        )}
+        {page === "Settings" && (
+          <main className="wrap project-page">
+            <h1>Project settings</h1>
+            <Card>
+              <Field
+                label="Session project name"
+                value={name}
+                maxLength={60}
+                onChange={(e) =>
+                  update(active, { name: e.target.value || "Untitled" })
                 }
               />
-            </div>
-          ),
-      )}
-      {!inWorkspace && (
-        <main className="wrap project-page">
-          <div className="project-title">
-            <h1>{page}</h1>
-            {dashboard && (
-              <Button
-                className="primary"
-                disabled={loading}
-                onClick={() => create(true)}
-              >
-                + New project
+              <Button onClick={() => go("Requirements")}>
+                Open requirements
               </Button>
-            )}
-          </div>
-          <Alert>
-            Scanning saves a project snapshot on the server. Other edits stay in
-            this tab until you scan again.
-          </Alert>
-          {dashboard ? (
-            <Card>
-              <div className="reg-tools">
-                <Button disabled={loading} onClick={() => browse()}>
-                  {loading ? "Loading…" : "Load saved projects"}
-                </Button>
-                {remote.map((p) => (
+            </Card>
+            <Account />
+          </main>
+        )}
+        {creating && (
+          <Dialog title="New project" close={() => create(false)}>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!draft.trim()) return;
+                setProjects([
+                  ...projects,
+                  { name: draft.trim(), activity: intent, intent },
+                ]);
+                setDraft("");
+                create(false);
+                open(projects.length);
+                if (connect && intent !== "New product") visit("Insights");
+              }}
+            >
+              <Field
+                autoFocus
+                label="Project name"
+                maxLength={60}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+              />
+              <h3>What do you need?</h3>
+              <div className="intentGrid">
+                {[
+                  "New product",
+                  "Update an app",
+                  "Fix bugs",
+                  "Add features",
+                  "Redesign",
+                  "Maintenance",
+                ].map((x) => (
                   <Button
-                    key={p.id}
-                    disabled={loading}
-                    onClick={() => browse(p.id)}
+                    key={x}
+                    aria-pressed={intent === x}
+                    onClick={() => setIntent(x)}
                   >
-                    Open {p.name} · {p.id.slice(0, 8)}
+                    {x}
                   </Button>
                 ))}
               </div>
-              {problem && <p role="status">{problem}</p>}
-              <Tabs
-                labels={["All", "Drafts", "Demo"]}
-                value={filter}
-                choose={choose}
-              />
-              <Table
-                columns={[
-                  "Project",
-                  "Status",
-                  "Unresolved",
-                  "Development",
-                  "Latest change",
-                ]}
-              >
-                {projects.map((p, i) =>
-                  filter === "All" ||
-                  Boolean(p.demo) === (filter === "Demo") ? (
-                    <tr key={i}>
-                      <td>
-                        <Button onClick={() => open(i)}>{p.name}</Button>
-                        {p.demo && (
-                          <Button
-                            onClick={() => {
-                              open(i);
-                              go("Dependencies");
-                            }}
-                          >
-                            View dependency graph
-                          </Button>
-                        )}
-                      </td>
-                      <td>
-                        <Badge>
-                          {p.demo
-                            ? "Demo · MID"
-                            : p.openCount === undefined
-                              ? "Draft"
-                              : "In review"}
-                        </Badge>
-                      </td>
-                      <td>{p.openCount ?? (p.demo ? "2 · Demo" : "—")}</td>
-                      <td>
-                        {p.demo ? (
-                          <Progress value={40} />
-                        ) : (
-                          <>
-                            Unavailable{" "}
-                            <Tip text="Development records require the project service." />
-                          </>
-                        )}
-                      </td>
-                      <td>
-                        {p.activity}
-                        {p.saved && " · " + p.saved.id.slice(0, 8)}
-                      </td>
-                    </tr>
-                  ) : null,
-                )}
-              </Table>
-            </Card>
-          ) : (
-            <>
-              <Card>
-                {page === "Settings" ? (
-                  <Field
-                    label="Session project name"
-                    value={name}
-                    maxLength={60}
-                    onChange={(e) =>
-                      update(active, { name: e.target.value || "Untitled" })
-                    }
+              {intent !== "New product" && (
+                <label className="connectCheck">
+                  <input
+                    type="checkbox"
+                    checked={connect}
+                    onChange={(e) => setConnect(e.target.checked)}
                   />
-                ) : (
-                  <Empty>{destinations[page] ?? name}</Empty>
-                )}
-                <Button onClick={() => go("Requirements")}>
-                  Open requirements
-                </Button>
-              </Card>
-              {page === "Settings" && <Account />}
-            </>
-          )}
-          {creating && (
-            <Dialog title="New project" close={() => create(false)}>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!draft.trim()) return;
-                  setProjects([
-                    ...projects,
-                    { name: draft.trim(), activity: "New draft" },
-                  ]);
-                  setDraft("");
-                  create(false);
-                  open(projects.length);
-                }}
+                  Start with a GitHub repository or ZIP
+                </label>
+              )}
+              <Button
+                className="primary"
+                type="submit"
+                disabled={!draft.trim()}
               >
-                <Field
-                  autoFocus
-                  label="Project name"
-                  maxLength={60}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                />
-                <Button
-                  className="primary"
-                  type="submit"
-                  disabled={!draft.trim()}
-                >
-                  Create project
-                </Button>
-              </form>
-            </Dialog>
-          )}
-        </main>
-      )}
-    </>
+                Create project
+              </Button>
+            </form>
+          </Dialog>
+        )}
+      </div>
+    </div>
   );
 }

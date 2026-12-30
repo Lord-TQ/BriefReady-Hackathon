@@ -1,3 +1,4 @@
+import { requestUrl, nav, stageView } from "./navigation.mjs";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { chromium } from "playwright";
@@ -14,7 +15,7 @@ try {
     p.setDefaultTimeout(3300);
     const click = (name) =>
       p.getByRole("button", { name, exact: true }).click();
-    const stage = (id) => p.getByLabel("Project views").selectOption(id);
+    const stage = (id) => stageView(p, id);
     const fits = async () =>
       assert.ok(
         await p.evaluate(
@@ -34,7 +35,7 @@ try {
           : { json: { mode: "incomplete" } },
       ),
     );
-    await p.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
+    await p.goto(requestUrl());
 
     await click("Retry service check");
     await p.getByLabel("Client request").fill("Build a gallery website.");
@@ -43,7 +44,7 @@ try {
     await p.getByText(/Access denied/).waitFor();
     await click("Analyse request");
     await p.getByText(/Incomplete analysis/).waitFor();
-    await click("Project settings");
+    await nav(p, "Project settings");
     for (const action of [
       "Sign in",
       "Register",
@@ -61,12 +62,14 @@ try {
     await p.keyboard.press("Escape");
     assert.equal(await p.getByRole("dialog").count(), 0);
     assert.ok(await clear.evaluate((e) => document.activeElement === e));
-    await click("Projects");
+    await nav(p, "Projects");
     await click("View dependency graph");
     await p.getByRole("heading", { name: "Dependency graph" }).waitFor();
     await fits();
-    assert.equal(await p.getByLabel("Project views").inputValue(), "Insights");
-    await click("Requirements");
+    assert.ok(
+      await p.getByRole("heading", { name: "Dependency graph" }).isVisible(),
+    );
+    await nav(p, "Requirements");
     await p
       .getByText(/simulated voice note/)
       .first()

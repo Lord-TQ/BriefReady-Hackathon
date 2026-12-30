@@ -1,3 +1,4 @@
+import { api, explain } from "./projectApi";
 import { useState, useRef } from "react";
 import type { Props } from "./RoleViews";
 import type { CodebaseContext } from "./understand/codeContract";
@@ -7,10 +8,23 @@ import "./insights.css";
 
 export function Insights(props: Props) {
   const [tab, setTab] = useState(
-    props.role === "Dependencies" ? "Dependencies" : "Codebase",
+    props.role === "Readiness"
+      ? "Readiness"
+      : props.role === "Dependencies"
+        ? "Dependencies"
+        : "Codebase",
   );
+  const [exampleReadiness, showReady] = useState(false),
+    [exampleGraph, showGraph] = useState(false);
   const panels: Record<string, React.ReactNode> = {
-    Codebase: <Codebase {...props} />,
+    Codebase:
+      props.viewMode === "Developer" ? (
+        <Codebase {...props} />
+      ) : (
+        <Empty>
+          Switch to the developer workspace to view authorized scans.
+        </Empty>
+      ),
     Impact: (
       <Card>
         <h2>Decision impact</h2>
@@ -27,8 +41,36 @@ export function Insights(props: Props) {
         )}
       </Card>
     ),
-    Dependencies: <Dependencies />,
-    Readiness: <Readiness />,
+    Dependencies:
+      props.isSample || exampleGraph ? (
+        <>
+          <Dependencies />
+          {!props.isSample && (
+            <Button onClick={() => showGraph(false)}>Back to project</Button>
+          )}
+        </>
+      ) : (
+        <>
+          <ReadinessPanel {...props} links />
+          <Button onClick={() => showGraph(true)}>Explore demo graph</Button>
+        </>
+      ),
+    Readiness:
+      props.isSample || exampleReadiness ? (
+        <>
+          <Readiness />
+          {!props.isSample && (
+            <Button onClick={() => showReady(false)}>Back to project</Button>
+          )}
+        </>
+      ) : (
+        <>
+          <ReadinessPanel {...props} />
+          <Button onClick={() => showReady(true)}>
+            Explore demo readiness
+          </Button>
+        </>
+      ),
     Timeline: <Timeline {...props} />,
   };
   return (
@@ -57,10 +99,12 @@ function Codebase({
   result,
   request,
   scanner: q,
+  available,
   projectName,
   isSample,
   saved,
 }: Props) {
+  const [consent, allow] = useState(false);
   const live = q.scan;
   const stale = live && live.request !== (result?.source ?? request);
   const [example, setExample] = useState(false);
@@ -85,8 +129,8 @@ function Codebase({
               <p>
                 Start scan saves the current request, reviewed text, analysis
                 and draft notes on this server, then saves scan evidence. Only
-                share authorized code. Remove secrets first. Gemini code review
-                is off.
+                share authorized code. Remove secrets first. Use a ZIP for
+                private projects.
               </p>
               <fieldset disabled={!!q.busy}>
                 <label>
@@ -94,7 +138,10 @@ function Codebase({
                   <input
                     type="url"
                     value={q.url}
-                    onChange={(e) => q.setUrl(e.target.value)}
+                    onChange={(e) => {
+                      allow(false);
+                      q.setUrl(e.target.value);
+                    }}
                     placeholder="https://github.com/owner/repo"
                   />
                 </label>
@@ -109,7 +156,10 @@ function Codebase({
                     accept=".zip"
                     onChange={(e) => {
                       const f = e.currentTarget.files?.[0];
-                      if (f) q.setFile(f);
+                      if (f) {
+                        allow(false);
+                        q.setFile(f);
+                      }
                       e.currentTarget.value = "";
                     }}
                   />
@@ -120,13 +170,25 @@ function Codebase({
                     <Button onClick={() => q.setFile()}>Remove ZIP</Button>
                   </p>
                 )}
+                {available && (
+                  <label className="scan-consent">
+                    <input
+                      type="checkbox"
+                      checked={consent}
+                      onChange={(e) => allow(e.target.checked)}
+                    />
+                    Allow Google Gemini to review selected code excerpts for
+                    this scan only.
+                  </label>
+                )}
                 {q.invalid && <p role="alert">{q.invalid}</p>}
                 <Button
                   className="primary"
                   disabled={!q.ready || !!q.busy}
                   onClick={() => {
                     setExample(false);
-                    void q.start();
+                    void q.start(consent && available);
+                    allow(false);
                   }}
                 >
                   {q.error ? "Retry scan" : "Start scan"}
@@ -154,6 +216,13 @@ function Codebase({
                   >
                     Refresh saved scans
                   </Button>
+                  {q.history.length >= 2 && (
+                    <Compare
+                      key={q.history[0].number}
+                      id={saved.id}
+                      history={q.history}
+                    />
+                  )}{" "}
                   {q.history.map((h) => (
                     <Button
                       key={h.number}
@@ -272,6 +341,27 @@ function Scan({ scan: s }: { scan: CodebaseContext }) {
       <p>
         {s.scope} · {s.intents.join(" · ")}
       </p>
+      <details className="changeGroups">
+        <summary>Potential changes · review before acting</summary>
+        {[
+          ["Add", /Addition/i],
+          ["Modify", /Modification|reuse/i],
+          ["Remove", /Removal/i],
+          ["Preserve", /preserv/i],
+        ].map(([label, re]) => {
+          const hints = s.warnings.filter((x) => (re as RegExp).test(x));
+          return (
+            <article key={String(label)}>
+              <strong>{String(label)}</strong>
+              {hints.length ? (
+                hints.map((x) => <p key={x}>{x}</p>)
+              ) : (
+                <p>No explicit suggestion.</p>
+              )}
+            </article>
+          );
+        })}
+      </details>
       <h3>Observed source</h3>
       {groups.map(([title, ids]) => (
         <details key={title}>
@@ -686,5 +776,232 @@ function Timeline({ claims, inspect }: Props) {
         </ol>
       </Card>
     </div>
+  );
+}
+
+function ReadinessPanel(props: Props & { links?: boolean }) {
+  const [filter, choose] = useState("");
+  const { data, error, refresh } = props.standing;
+  const rows = data?.tasks ?? [];
+  if (!data)
+    return (
+      <Card>
+        <h2>Saved project readiness</h2>
+        <p role="status">{error || "Checking approvals…"}</p>
+        <Button onClick={refresh}>Refresh readiness</Button>
+      </Card>
+    );
+  const next: Record<string, string> = {
+    "Awaiting clarification": "Resolve the open questions.",
+    "Awaiting approval": "Share the current scope for approval.",
+    "Verification failed":
+      "Check the requirement against the original request.",
+    "Blocked by dependency": "Complete the prerequisites below.",
+    "Ready for development": "Start implementation.",
+  };
+  const label = (id: string) =>
+    data.requirements.find((x) => x.id === id)?.value ??
+    rows.find((t) => t.id === id)?.title ??
+    id;
+  return (
+    <Card>
+      <h2>{props.links ? "Dependencies" : "Development readiness"}</h2>
+      <p>
+        Saved v{data.version} · Source revision {data.sourceRevision} ·{" "}
+        {data.approvedScope
+          ? "Approved scope #" + data.approvedScope
+          : "No approved scope"}{" "}
+        · Save local edits to update.
+      </p>
+      <Button onClick={refresh}>Refresh readiness</Button>
+      {props.links ? (
+        <>
+          {data.dependencies.edges.map((e, i) => (
+            <article className="dependencyLine" key={i}>
+              <strong>
+                {label(e.from)} → {label(e.to)}
+              </strong>
+              <p>
+                {e.hard ? "Blocked" : "Related"} · {e.why}
+              </p>
+            </article>
+          ))}
+          {!data.dependencies.edges.length && (
+            <Empty>No dependencies detected for these requirements.</Empty>
+          )}
+        </>
+      ) : (
+        <>
+          <details>
+            <summary>
+              Requirements ·{" "}
+              {data.requirements.filter((r) => r.approved).length} approved of{" "}
+              {data.requirements.length}
+            </summary>
+            {data.requirements.map((r) => (
+              <p key={r.id}>
+                <strong>{r.value}</strong> ·{" "}
+                {r.ready
+                  ? "Ready for development"
+                  : r.approved
+                    ? "Approved"
+                    : !r.confirmed
+                      ? "Awaiting clarification"
+                      : !r.verified
+                        ? "Check evidence"
+                        : "Awaiting approval"}{" "}
+                · {r.reason}
+              </p>
+            ))}
+          </details>
+          <label>
+            Filter by status
+            <select value={filter} onChange={(e) => choose(e.target.value)}>
+              <option value="">All tasks</option>
+              {[...new Set(rows.map((x) => x.state))].map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </select>
+          </label>
+          {rows
+            .filter((t) => !filter || t.state === filter)
+            .map((t) => (
+              <article className="dependencyLine" key={t.id}>
+                <Badge>{t.state}</Badge>
+                <h3>{t.title}</h3>
+                <p>
+                  {t.reason} {next[t.state]}
+                </p>
+                {t.hardBlockers.map((k) => (
+                  <small key={k}>Requires {label(k)} </small>
+                ))}
+              </article>
+            ))}
+          {!rows.length && <Empty>No development tasks in this request.</Empty>}
+        </>
+      )}
+    </Card>
+  );
+}
+type Diff = {
+  changedEvidenceGrades?: { topic: string; before: string; after: string }[];
+  provisional: boolean;
+  onlyBefore: string[];
+  onlyAfter: string[];
+  modified: string[];
+  affectedCandidates?: string[];
+  observedAfterOnly: { file: string; value: string }[];
+  observedBeforeOnly: { file: string; value: string }[];
+};
+function Compare({
+  id,
+  history,
+}: {
+  id: string;
+  history: Props["scanner"]["history"];
+}) {
+  const [before, setBefore] = useState(history[1].number),
+    [after, setAfter] = useState(history[0].number),
+    [diff, set] = useState<Diff>(),
+    [error, fail] = useState(""),
+    [busy, lock] = useState(false);
+  const compatible =
+    history.find((h) => h.number === before)?.repository.id ===
+    history.find((h) => h.number === after)?.repository.id;
+  async function compare() {
+    lock(true);
+    fail("");
+    set(undefined);
+    try {
+      const value = await api(
+        "/" + id + "/scans/compare?before=" + before + "&after=" + after,
+      );
+      if (
+        ![
+          value.modified,
+          value.onlyBefore,
+          value.onlyAfter,
+          value.observedAfterOnly,
+          value.observedBeforeOnly,
+        ].every(Array.isArray)
+      )
+        throw Error("Incomplete comparison.");
+      set(value);
+    } catch (e) {
+      fail(explain(e));
+    } finally {
+      lock(false);
+    }
+  }
+  return (
+    <details className="comparison">
+      <summary>Compare saved snapshots</summary>
+      {["Before", "After"].map((k, i) => (
+        <label key={k}>
+          {k}
+          <select
+            value={i ? after : before}
+            disabled={busy}
+            onChange={(e) => {
+              set(undefined);
+              fail("");
+              (i ? setAfter : setBefore)(+e.target.value);
+            }}
+          >
+            {history.map((h) => (
+              <option key={h.number} value={h.number}>
+                #{h.number} · {h.repository.id}
+              </option>
+            ))}
+          </select>
+        </label>
+      ))}
+      {!compatible && <p>Choose snapshots from the same repository.</p>}
+      <Button
+        disabled={busy || !compatible || before === after}
+        onClick={compare}
+      >
+        {busy ? "Comparing…" : "Compare scans"}
+      </Button>
+      {error && <p role="alert">{error}</p>}
+      {diff && (
+        <div role="status">
+          <b>
+            {diff.provisional
+              ? "Limited coverage · provisional"
+              : "Snapshot differences"}
+          </b>
+          {Object.entries({
+            [diff.provisional ? "Seen only after" : "Added"]: diff.onlyAfter,
+            Modified: diff.modified,
+            [diff.provisional
+              ? "Seen only before · deletion unconfirmed"
+              : "Removed"]: diff.onlyBefore,
+            "Affected candidates": diff.affectedCandidates ?? [],
+          }).map(([k, v]) => (
+            <p key={k}>
+              {k} · {v.join(", ") || "None"}
+            </p>
+          ))}
+          {diff.changedEvidenceGrades?.map((g) => (
+            <p key={g.topic}>
+              {g.topic} · {g.before} → {g.after}
+            </p>
+          ))}
+          {[diff.observedBeforeOnly, diff.observedAfterOnly].map((list, i) => (
+            <details key={i}>
+              <summary>
+                {i ? "New evidence" : "Previous evidence"} · {list.length}
+              </summary>
+              {list.map((v, j) => (
+                <p key={j}>
+                  {v.file} · {v.value}
+                </p>
+              ))}
+            </details>
+          ))}
+        </div>
+      )}
+    </details>
   );
 }

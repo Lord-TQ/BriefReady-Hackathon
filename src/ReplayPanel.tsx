@@ -33,6 +33,7 @@ import "./replay.css";
 
 export function Replay({
   projectName,
+  shareRevision,
   suggested,
   result,
   base,
@@ -43,6 +44,7 @@ export function Replay({
   edited,
 }: {
   projectName: string;
+  shareRevision?: (source: string, claims: Claim[]) => Promise<string>;
   suggested?: string;
   result: Result;
   base: Claim[];
@@ -62,6 +64,8 @@ export function Replay({
   const [choices, setChoices] = useState<Record<string, Choice>>({}),
     [links, setLinks] = useState<Record<string, string>>({});
   const [view, setView] = useState(0);
+  const [sharing, lock] = useState(false),
+    [shared, report] = useState("");
   const changes = compare(
     base,
     incoming
@@ -269,9 +273,39 @@ export function Replay({
           <details className="impact-trace surface">
             <summary>Compare original and proposed briefs</summary>
             <p>
-              Source findings · {plan.pending.length} decisions still open.
-              Draft changes require approval.
+              Original findings from this request · {plan.pending.length}{" "}
+              decisions still open. Draft changes require approval.
             </p>
+            <div className="scopeDiff">
+              {plan.proposed.map(({ next, prior }) => (
+                <p
+                  key={next.id}
+                  className={next.category === "Exclusion" ? "minus" : "plus"}
+                >
+                  <b>
+                    {next.category === "Exclusion"
+                      ? "Exclude"
+                      : prior
+                        ? "Modify"
+                        : "Add"}
+                  </b>{" "}
+                  {prior && <del>{prior.value} → </del>}
+                  {next.value}
+                </p>
+              ))}
+              <details>
+                <summary>Unchanged findings</summary>
+                {base
+                  .filter((c) =>
+                    plan.claims.some(
+                      (x) => x.id === c.id && x.value === c.value,
+                    ),
+                  )
+                  .map((c) => (
+                    <p key={c.id}>{c.value}</p>
+                  ))}
+              </details>
+            </div>
             <div className="brief-pair">
               {[base, plan.claims].map((claims, i) => (
                 <section key={i}>
@@ -591,6 +625,42 @@ export function Replay({
                         Download revision summary
                       </button>
                     )}
+                    {view === 2 && shareRevision && (
+                      <>
+                        <button
+                          className="product-button"
+                          disabled={
+                            sharing ||
+                            !!plan.pending.length ||
+                            !plan.proposed.length
+                          }
+                          onClick={async () => {
+                            if (
+                              !confirm(
+                                "Save the current draft and submit the proposed scope for client approval? A pending scope will be superseded.",
+                              )
+                            )
+                              return;
+                            lock(true);
+                            try {
+                              report(
+                                await shareRevision(
+                                  incoming.source,
+                                  plan.claims,
+                                ),
+                              );
+                            } finally {
+                              lock(false);
+                            }
+                          }}
+                        >
+                          {sharing
+                            ? "Submitting…"
+                            : "Request revision approval"}
+                        </button>
+                        <p role="status">{shared}</p>
+                      </>
+                    )}{" "}
                     {!!plan.pending.length && (
                       <small>
                         Review the remaining {plan.pending.length} before
@@ -601,7 +671,7 @@ export function Replay({
                 )}
                 <small>
                   <FileCheck2 />
-                  Draft only. Nothing is sent or approved.
+                  Changes remain proposals until approved.
                 </small>
               </div>
             </aside>

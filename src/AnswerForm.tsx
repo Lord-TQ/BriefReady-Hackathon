@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
+  Send,
   Undo2,
 } from "lucide-react";
 import { choices, reply, unsure, type Answers, type Ask } from "./answers";
@@ -152,6 +153,28 @@ export function ClientPage({ list }: { list?: Ask[] }) {
                 <Copy />
                 Copy my answers
               </button>
+              <button
+                disabled={!count}
+                onClick={async () => {
+                  if (navigator.share) {
+                    try {
+                      await navigator.share({
+                        title: "BriefReady answers",
+                        text,
+                      });
+                      return;
+                    } catch (e) {
+                      if (e instanceof Error && e.name === "AbortError") return;
+                    }
+                  }
+                  location.href =
+                    "mailto:?subject=BriefReady%20answers&body=" +
+                    encodeURIComponent(text);
+                }}
+              >
+                <Send />
+                Send answers via…
+              </button>
             </div>
             {done && (
               <div role="status" className="sent">
@@ -169,7 +192,10 @@ export function ClientPage({ list }: { list?: Ask[] }) {
                 />
               </div>
             )}
-            <small>Nothing is sent or saved by this page.</small>
+            <small>
+              This standalone link has no project inbox. Choose a recipient and
+              confirm in your sharing or email app.
+            </small>
           </section>
         )}
       </main>
@@ -200,7 +226,10 @@ export function AnswerPanel({
     <details className="answering">
       <summary>Client answering from somewhere else?</summary>
       <div className="chips">
-        <button onClick={() => copy(link)}>Copy client link</button>
+        <button onClick={() => copy(link)}>
+          <Copy />
+          Copy client link
+        </button>
         <button
           aria-pressed={mode === "paste"}
           onClick={() => setMode("paste")}
@@ -266,6 +295,7 @@ export function AnswerPanel({
 
 // One question at a time, beside the brief it is filling in.
 export function NextQuestion({
+  alternatives,
   ask,
   note,
   left,
@@ -275,6 +305,7 @@ export function NextQuestion({
   onRevisit,
   onUndo,
 }: {
+  alternatives?: string[];
   ask?: Ask;
   note?: string;
   left: number;
@@ -314,6 +345,15 @@ export function NextQuestion({
         >
           <h2>{ask.question}</h2>
           {note && <p className="warn">{note}</p>}
+          {alternatives && alternatives.length > 1 && (
+            <div className="chips">
+              {[...new Set(alternatives)].map((x) => (
+                <button type="button" key={x} onClick={() => setValue(x)}>
+                  {x}
+                </button>
+              ))}
+            </div>
+          )}
           {(options.length > 0 || ask.category === "Timeline") && (
             <div className="chips">
               {options.map((o) => (

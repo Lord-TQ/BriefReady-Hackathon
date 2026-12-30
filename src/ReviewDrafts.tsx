@@ -1,3 +1,5 @@
+import { Copy } from "lucide-react";
+import { SubmitFeedback } from "./Feedback";
 import { useState } from "react";
 import { Button, Empty } from "./ui";
 import type { Claim } from "./types";
@@ -62,8 +64,13 @@ export function ProposalEditor({
           )
         }
       >
+        <Copy />
         Copy draft
       </Button>
+      <SubmitFeedback
+        title={subject}
+        text={[note.choice, note.comment].filter(Boolean).join("\n")}
+      />
     </div>
   );
 }
@@ -86,8 +93,8 @@ export function ConflictReview({
   return (
     <>
       <p>
-        Session proposals only. Copy your response before reanalysis. Conflicts
-        stay open until the team confirms a resolution.
+        Submit comments before reanalysis. Conflicts stay open until the team
+        confirms a resolution.
       </p>
       {[...groups].map(([question, claims]) => (
         <section key={question}>

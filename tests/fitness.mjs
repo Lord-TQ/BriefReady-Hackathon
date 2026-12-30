@@ -1,3 +1,4 @@
+import { requestUrl, nav, stageView } from "./navigation.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { existsSync, writeFileSync, mkdirSync } from "node:fs";
@@ -13,7 +14,7 @@ try {
     permissions: ["clipboard-read", "clipboard-write"],
   });
   page.setDefaultTimeout(10000);
-  await page.goto(process.env.TEST_URL || "http://127.0.0.1:4173");
+  await page.goto(requestUrl());
   await page.getByLabel("Client request").fill(request);
   await page.getByRole("checkbox", { name: /Gemini review/ }).check();
   const response = page.waitForResponse(

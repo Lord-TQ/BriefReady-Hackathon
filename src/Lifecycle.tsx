@@ -1,3 +1,7 @@
+import { ShareSite } from "./Sharing";
+import { Copy } from "lucide-react";
+import { SubmitFeedback, FeedbackInbox } from "./Feedback";
+import { JuniperPreview } from "./JuniperPreview";
 import { useState } from "react";
 import type { Props } from "./RoleViews";
 import { Button, Card, Empty, Badge } from "./ui";
@@ -107,10 +111,7 @@ function Discovery(props: StageProps) {
         </Card>
         <Card>
           <h2>Developer handoff</h2>
-          <p>
-            Approval and readiness records are unavailable. Share the draft for
-            review.
-          </p>
+          <p>Review the draft, then request approval from Project brief.</p>
           <Button onClick={() => navigate("Developer")}>
             Developer workspace
           </Button>
@@ -132,29 +133,19 @@ function Development(props: StageProps) {
             <>
               <Badge>Demo · In progress</Badge>
               <h3>Homepage review</h3>
-              <progress value={40} max={100} aria-label="Demo progress" /> 40%
+
               <p>
                 Developer update · Gallery layout ready for comments. Contact
                 details pending.
               </p>
-              <details>
-                <summary>Preview demo milestone</summary>
-                <div className="sample-preview">
-                  <strong>Juniper Studio</strong>
-                  <p>Selected collections</p>
-                  <div className="sample-swatches">
-                    <span>Clay</span>
-                    <span>Olive</span>
-                    <span>Sand</span>
-                  </div>
-                </div>
-              </details>
+              <JuniperPreview />
             </>
           ) : (
-            <Empty>
-              Milestones, updates and preview links require shared project
-              records.
-            </Empty>
+            <ShareSite
+              id={props.saved?.id}
+              preview={props.viewMode === "Client"}
+              open={() => props.navigate("Brief")}
+            />
           )}
         </Card>
         <Card>
@@ -191,16 +182,17 @@ function Development(props: StageProps) {
             />
           </label>
           <p>
-            Session drafts only. Copy to share. Approval and final acceptance
-            require the project service.
+            Use an invitation to submit a binding approval or final acceptance.
           </p>
           <div className="reg-tools">
             <Button
               disabled={!text.trim()}
               onClick={() => copy([projectName, kind, text].join("\n"))}
             >
+              <Copy />
               Copy response
             </Button>
+            <SubmitFeedback title={kind} text={text} />
             {result && (
               <Button
                 className="primary"
@@ -219,7 +211,11 @@ function Development(props: StageProps) {
       </div>
       <div className="role-stack">
         <Card>
+          <FeedbackInbox />
           <h2>Current brief</h2>
+          <Button onClick={() => props.navigate("Readiness")}>
+            Review development blockers
+          </Button>
           {brief || <Empty>No current analysis.</Empty>}
           <p>
             Scope Replay compares original findings with requested changes and
@@ -277,6 +273,11 @@ function Maintenance(props: StageProps) {
             Open a linked session project to attach references and analyse this
             request. The original project stays available until refresh.
           </p>
+          <SubmitFeedback title={kind} text={text} />
+          <Button disabled={!text.trim()} onClick={() => props.copy(text)}>
+            <Copy />
+            Copy text
+          </Button>
           <Button
             className="primary"
             disabled={!text.trim()}
@@ -301,7 +302,11 @@ function Maintenance(props: StageProps) {
       <div className="role-stack">
         <Card>
           <h2>Previous scope</h2>
-          <p>Delivery and final acceptance records are unavailable.</p>
+          <p>
+            {props.isSample
+              ? "Demo · The collection site was delivered. Test the contact form support cycle."
+              : "Review shared delivery and acceptance records in Project brief."}
+          </p>
           {brief || (
             <p className="request-summary">{request || "No previous brief."}</p>
           )}

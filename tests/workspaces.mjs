@@ -1,3 +1,4 @@
+import { requestUrl, nav, stageView } from "./navigation.mjs";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { chromium } from "playwright";
@@ -14,7 +15,7 @@ try {
     p.on("pageerror", (e) => errors.push(e.message));
     const click = (name) =>
       p.getByRole("button", { name, exact: true }).click();
-    await p.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
+    await p.goto(requestUrl());
     await p
       .getByLabel("Client request")
       .fill(
@@ -43,7 +44,7 @@ try {
     assert.match(await reg.innerText(), /Rejected/);
     await click("Revisions");
     assert.match(await reg.innerText(), /Scope Replay/);
-    await click("Decisions");
+    await reg.getByRole("button", { name: "Decisions", exact: true }).click();
     await reg.locator("summary").first().click();
     await reg
       .getByLabel("Proposed response")
@@ -75,7 +76,7 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
-    const role = p.getByLabel("Project views");
+    const role = p.getByLabel("Workspace view");
     const view = p.locator(".role-view:visible");
     const fits = async () =>
       assert.ok(
@@ -113,7 +114,7 @@ try {
         path:
           process.env.PREVIEW_DIR + "/BriefReady-Developer-" + width + ".png",
       });
-    await click("Projects");
+    await nav(p, "Projects");
     await click("Juniper Studio");
     await p
       .locator("button.primary:visible")
@@ -130,7 +131,7 @@ try {
     assert.match(await view.innerText(), /Send enquiries/);
     assert.doesNotMatch(await view.innerText(), /Collection grid/);
     await fits();
-    await click("Projects");
+    await nav(p, "Projects");
     await click("My project");
     await role.selectOption("Client");
     assert.equal(

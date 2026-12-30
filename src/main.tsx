@@ -1,3 +1,13 @@
+import { useStanding } from "./useStanding";
+import { ProjectBar } from "./ProjectBar";
+import { FeedbackProvider } from "./Feedback";
+import { api as projectApi, saveProject, explain } from "./projectApi";
+import { buildDependencyGraph } from "./generate/dependencies";
+import { selectQuestions } from "./generate/questions";
+import { evaluateReadiness } from "./generate/readiness";
+import { verifyClaims } from "./verify/qualityGate";
+import { Sharing, ClientReview } from "./Sharing";
+import { Decisions } from "./Register";
 import { useScanner } from "./useScanner";
 import { juniper } from "./juniper";
 import { configuration, review, ServiceError } from "./api";
@@ -79,11 +89,13 @@ function App({
   ...session
 }: SessionProps & {
   initialText: string;
-  update: (count?: number) => void;
+  update: (count?: number, ready?: number, blocked?: number) => void;
 }) {
+  const standing = useStanding(session.saved, session.role);
   const stored = session.saved?.state;
   const drafts = useReviewDrafts(stored?.drafts);
   const reviewGrid = useRef<HTMLDivElement>(null);
+  const [demoApproval, approveDemo] = useState("");
   const [demo, setDemo] = useState(false);
   const [followupDraft, setFollowupDraft] = useState(stored?.followup ?? "");
   const [replayOpen, setReplayOpen] = useState(false);
@@ -105,7 +117,7 @@ function App({
   }
   // Set while the request still matches its attachments.
   const [origin, setOrigin] = useState<Part[] | undefined>(
-      session.isSample ? juniper : stored?.origin,
+      session.isSample && !session.maintenance ? juniper : stored?.origin,
     ),
     [previousOrigin, setPreviousOrigin] = useState<Part[] | undefined>(
       stored?.previousOrigin,
@@ -170,13 +182,15 @@ function App({
   useEffect(() => {
     if (sourceRevision || result)
       update(
+        current ? adaptive.questions.length : undefined,
         current
-          ? result?.claims.filter(
-              (c) => c.status !== "Confirmed" || flagged.includes(c.id),
-            ).length
-          : undefined,
+          ? ready.filter((t) => t.state === "Ready for development").length
+          : 0,
+        current
+          ? ready.filter((t) => t.state === "Blocked by dependency").length
+          : 0,
       );
-  }, [sourceRevision, result, flagged, current]);
+  }, [sourceRevision, result, flagged, current, standing.data]);
   const issues = assessInput(source, !!origin?.length);
   function change(s: string, from?: Part[], restoredRevision?: number) {
     reviewRequest.current?.abort();
@@ -350,7 +364,7 @@ function App({
       ...claims.filter((c) => flagged.includes(c.id)),
     ].slice(0, 5);
   const brief = [
-    "# Project brief",
+    "# Project brief · " + session.projectName,
     ...rows.map(
       (s) =>
         "## " +
@@ -382,9 +396,24 @@ function App({
     );
   }
   const asked = asks(questions);
-  const queue = prioritise(claims, claims.length).filter(
-    (c) => !skipped.includes(c.id),
-  );
+  const graph = buildDependencyGraph(claims, result?.workItems);
+  const ready = session.isSample
+    ? evaluateReadiness(
+        claims,
+        result?.workItems ?? [],
+        verifyClaims(result?.source ?? "", claims, result?.warnings),
+        graph,
+      )
+    : (standing.data?.tasks ?? []);
+  const adaptive = selectQuestions(claims, {
+    dependencyBoosts: graph.boosts,
+    limit: claims.length,
+  });
+  const queue = (
+    session.role === "Decisions"
+      ? adaptive.questions
+      : prioritise(claims, claims.length)
+  ).filter((c) => !skipped.includes(c.id));
   function answer(given: Answers, list = asked) {
     if (
       replayOpen &&
@@ -428,34 +457,181 @@ function App({
     setFollowupDraft("");
     setReplayOpen(false);
   }
+  const snapshot = {
+    source,
+    sourceRevision,
+    origin,
+    previousOrigin,
+    result: current ? result : undefined,
+    flagged,
+    checked,
+    skipped,
+    fresh,
+    edits,
+    past,
+    drafts: drafts.notes,
+    followup: followupDraft,
+  };
   const scanner = useScanner(
     session.projectName,
-    {
-      source,
-      sourceRevision,
-      origin,
-      previousOrigin,
-      result: current ? result : undefined,
-      flagged,
-      checked,
-      skipped,
-      fresh,
-      edits,
-      past,
-      drafts: drafts.notes,
-      followup: followupDraft,
-    },
+    snapshot,
     session.saved,
     session.onSaved,
   );
+  useEffect(() => {
+    if (!current) return;
+    if (session.role === "Brief") {
+      setTab(0);
+      setStep(2);
+    }
+    if (session.role === "Replay") openReplay();
+  }, [session.role, current]);
+  const sharing = (
+    <Sharing
+      demo={demoApproval}
+      approve={approveDemo}
+      session={session}
+      state={snapshot}
+      claims={claims}
+      apply={answer}
+      copy={copy}
+    />
+  );
+  useEffect(() => {
+    if (session.role === "Requirements" && session.intake) setStep(0);
+  }, [session.intake]);
   function inspect(c: Claim) {
     setFilter(undefined);
     setFocus(c);
     setStep(1);
   }
   return (
-    <>
-      <div hidden={session.role !== "Requirements"}>
+    <FeedbackProvider>
+      <ProjectBar
+        session={session}
+        state={snapshot}
+        load={(t) => {
+          if (current) {
+            setVersion((v) => v + 1);
+            setFollowupDraft(t);
+            session.navigate("Replay");
+          } else if (
+            !source ||
+            confirm("Replace the current request with this message?")
+          ) {
+            change(t);
+            session.workspace();
+            setStep(0);
+          }
+        }}
+      />
+      {["Brief", "Replay", "Decisions"].includes(session.role) && !current && (
+        <main className="wrap welcome surface">
+          <h1>Start with a request</h1>
+          <p>
+            Analyse your latest request to review decisions, prepare the brief
+            and compare future changes.
+          </p>
+          <button
+            className="primary"
+            onClick={() => {
+              setStep(0);
+              session.workspace();
+            }}
+          >
+            Open requirements <ArrowRight />
+          </button>
+        </main>
+      )}
+      {session.role === "Decisions" && current && (
+        <main className="wrap decisionsPage">
+          <h1>Decisions</h1>
+          <p>
+            Answer one question at a time. Your answers update the draft, not
+            the approved scope.
+          </p>
+          <div className="decisionLayout">
+            <div>
+              <NextQuestion
+                key={past.length + "-" + (queue[0]?.id ?? "")}
+                ask={asks(queue.slice(0, 1))[0]}
+                alternatives={
+                  queue[0]?.category === "Budget"
+                    ? claims
+                        .filter(
+                          (c) =>
+                            c.category === "Budget" && c.status !== "Missing",
+                        )
+                        .map((c) => c.value)
+                    : undefined
+                }
+                note={
+                  adaptive.questions.find((x) => x.id === queue[0]?.id)
+                    ?.priorityReason ??
+                  (queue[0] &&
+                  past
+                    .at(-1)
+                    ?.result.claims.some(
+                      (c) =>
+                        c.id === queue[0].id &&
+                        c.evidence.length < queue[0].evidence.length,
+                    )
+                    ? queue[0].reason
+                    : undefined)
+                }
+                left={queue.length}
+                skipped={skipped.length}
+                onAnswer={(text) =>
+                  answer({ [queue[0].id]: text }, asks(queue.slice(0, 1)))
+                }
+                onSkip={() => setSkipped([...skipped, queue[0].id])}
+                onRevisit={() => setSkipped([])}
+                onUndo={past.length ? undo : undefined}
+              />
+
+              {queue[0] && (
+                <details className="surface why">
+                  <summary>Why this question?</summary>
+                  <p>{queue[0].reason}</p>
+                  {queue[0].evidence.map((x, i) => (
+                    <blockquote key={i}>{x.quote}</blockquote>
+                  ))}
+                </details>
+              )}
+              <button
+                className="primary"
+                onClick={() => session.navigate("Brief")}
+              >
+                Review project brief <ArrowRight />
+              </button>
+            </div>
+            <section className="surface decisionList">
+              <h2>Coming up</h2>
+              {queue.map((c, i) => (
+                <p key={c.id}>
+                  <b>{i + 1}</b>
+                  {c.question ?? c.value}
+                </p>
+              ))}
+              {!queue.length && (
+                <p>Check the remaining findings below before sharing.</p>
+              )}
+              <details>
+                <summary>Review each finding</summary>
+                <Decisions claims={claims} drafts={drafts} copy={copy} />
+              </details>
+            </section>
+          </div>
+          {sharing}
+        </main>
+      )}
+      <div
+        className={"editorPage step" + step}
+        hidden={
+          session.role !== "Requirements" &&
+          !(current && ["Brief", "Replay"].includes(session.role))
+        }
+      >
         <header>
           <div className="bar wrap">
             <button className="brand" onClick={() => setStep(0)}>
@@ -471,7 +647,10 @@ function App({
                   <button
                     className={step === i ? "active" : ""}
                     disabled={i > 0 && !current}
-                    onClick={() => setStep(i)}
+                    onClick={() => {
+                      setStep(i);
+                      session.workspace();
+                    }}
                   >
                     <b>{i < step ? <Check size={14} /> : i + 1}</b>
                     {s}
@@ -486,18 +665,20 @@ function App({
           </div>
         </header>
         <main className="wrap">
-          {!session.isSample && (
-            <button
-              className="quiet"
-              onClick={() => session.navigate("Insights")}
-            >
-              {scanner.scan
-                ? scanner.scan.request === (current ? result?.source : source)
-                  ? "View codebase evidence"
-                  : "Request changed · Rescan codebase"
-                : "Scan existing codebase"}
-            </button>
-          )}
+          {!session.isSample &&
+            session.viewMode === "Developer" &&
+            step === 0 && (
+              <button
+                className="quiet"
+                onClick={() => session.navigate("Insights")}
+              >
+                {scanner.scan
+                  ? scanner.scan.request === (current ? result?.source : source)
+                    ? "View codebase evidence"
+                    : "Request changed · Rescan codebase"
+                  : "Scan existing codebase"}
+              </button>
+            )}
           {session.previous && (
             <button className="quiet parent-cycle" onClick={session.previous}>
               <ArrowLeft />
@@ -507,13 +688,48 @@ function App({
           {result && replayOpen && (
             <div hidden={step !== 3 || !current}>
               <Replay
+                shareRevision={
+                  session.isSample || demo || session.viewMode !== "Developer"
+                    ? undefined
+                    : async (source, claims) => {
+                        try {
+                          const project = await saveProject(
+                            session.projectName,
+                            snapshot,
+                            session.saved,
+                          );
+                          session.onSaved(project);
+                          const record = await projectApi(
+                            "/" + project.id + "/records",
+                            {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                kind: "scope",
+                                title: session.projectName + " · revision",
+                                version: project.version,
+                                followup: { source, claims },
+                              }),
+                            },
+                          );
+                          return (
+                            "Revision #" + record.number + " · " + record.status
+                          );
+                        } catch (e) {
+                          return explain(e);
+                        }
+                      }
+                }
                 suggested={followupDraft}
                 key={version}
                 projectName={session.projectName}
                 base={claims}
                 result={result}
                 demo={demo}
-                back={() => setStep(2)}
+                back={() => {
+                  setStep(2);
+                  session.navigate("Brief");
+                }}
                 edited={!!Object.keys(edits).length}
                 available={available}
                 copy={copy}
@@ -523,30 +739,28 @@ function App({
           {step !== 3 &&
             (step === 0 ? (
               <>
-                {session.isSample && (
-                  <aside className="demo-guide">
-                    <strong>Juniper Studio · Fictional walkthrough</strong>
-                    <p>
-                      Analyse the message and simulated voice note. Review the
-                      two budget figures in Conflicts, then use Views &amp;
-                      stages for PRE decisions, MID payment changes and a POST
-                      support request.
-                    </p>
-                  </aside>
-                )}
                 <div className="intro">
                   <div>
                     <div className="eyebrow">
                       <span />
-                      PROJECT WORKSPACE
+                      {session.intent || "Project intake"}
                     </div>
-                    <h1>Start with a client request</h1>
-                    <p>
-                      Turn a rough message into a clear brief, checklist and
-                      follow-up questions.
-                    </p>
+                    <h1>
+                      {session.intent
+                        ? (
+                            {
+                              "Fix bugs": "What went wrong?",
+                              "Update an app": "What should change?",
+                              Redesign: "What would you like to redesign?",
+                              Maintenance: "What needs attention?",
+                              "Add features": "What should we add?",
+                              "New product": "What would you like to build?",
+                            } as Record<string, string>
+                          )[session.intent]
+                        : "What do you need?"}
+                    </h1>
+                    <p>Describe the work in your own words or attach a file.</p>
                   </div>
-                  <Artwork />
                 </div>
                 {!result && !source && (
                   <button
@@ -766,35 +980,54 @@ function App({
                     </div>
                   </section>
                   <aside>
-                    <h2>Try an example</h2>
-                    <p>Choose a sample to fill the request.</p>
-                    {examples.map(([name, content], i) => {
-                      const Icon = icons[i];
-                      return (
-                        <button
-                          key={name}
-                          className={
-                            "example e" +
-                            i +
-                            (source === content ? " selected" : "")
-                          }
-                          disabled={busy}
-                          onClick={() => {
-                            change(content);
-                            box.current?.focus();
-                          }}
-                        >
-                          <span className="tile">
-                            <Icon />
-                          </span>
-                          <span>
-                            {name}
-                            <small>{captions[i]}</small>
-                          </span>
-                          <ChevronRight />
-                        </button>
-                      );
-                    })}
+                    {session.isSample && !session.maintenance ? (
+                      <>
+                        <h2>Two sources to review</h2>
+                        <p>
+                          Compare the typed request with the simulated voice
+                          note. They give different budgets.
+                        </p>
+                        {juniper.map((x) => (
+                          <article className="sourceCard" key={x.name}>
+                            <strong>{x.name}</strong>
+                            <p>{x.segments.map((v) => v.text).join(" ")}</p>
+                          </article>
+                        ))}
+                        <p>Analyse the request, then choose Clarify above.</p>
+                      </>
+                    ) : (
+                      <>
+                        <h2>Try an example</h2>
+                        <p>Choose a sample to fill the request.</p>
+                        {examples.map(([name, content], i) => {
+                          const Icon = icons[i];
+                          return (
+                            <button
+                              key={name}
+                              className={
+                                "example e" +
+                                i +
+                                (source === content ? " selected" : "")
+                              }
+                              disabled={busy}
+                              onClick={() => {
+                                change(content);
+                                box.current?.focus();
+                              }}
+                            >
+                              <span className="tile">
+                                <Icon />
+                              </span>
+                              <span>
+                                {name}
+                                <small>{captions[i]}</small>
+                              </span>
+                              <ChevronRight />
+                            </button>
+                          );
+                        })}
+                      </>
+                    )}
                   </aside>
                 </div>
                 <div className="benefits">
@@ -829,11 +1062,23 @@ function App({
               result && (
                 <>
                   <div className="top row">
-                    <button className="quiet" onClick={() => setStep(step - 1)}>
+                    <button
+                      className="quiet"
+                      onClick={() => {
+                        setStep(step - 1);
+                        session.workspace();
+                      }}
+                    >
                       <ArrowLeft />
                       {step === 1 ? "Edit request" : "Review analysis"}
                     </button>
-                    <button className="quiet" onClick={reset}>
+                    <button
+                      className="quiet"
+                      onClick={() => {
+                        reset();
+                        session.workspace();
+                      }}
+                    >
                       <Plus />
                       New request
                     </button>
@@ -844,10 +1089,21 @@ function App({
                       <p>{result.labels.join("  ·  ")}</p>
                     </div>
                     {step === 1 ? (
-                      <button className="primary" onClick={() => setStep(2)}>
-                        Open brief
-                        <ArrowRight />
-                      </button>
+                      <div className="reg-tools">
+                        <button
+                          className="product-button"
+                          onClick={() => session.navigate("Decisions")}
+                        >
+                          Resolve questions
+                        </button>
+                        <button
+                          className="primary"
+                          onClick={() => session.navigate("Brief")}
+                        >
+                          Open brief
+                          <ArrowRight />
+                        </button>
+                      </div>
                     ) : (
                       <div className="tools">
                         <ProjectExports
@@ -870,6 +1126,22 @@ function App({
                       </div>
                     )}
                   </div>
+                  {step === 2 && (
+                    <div className="reportHeading">
+                      <small>Project brief · Draft</small>
+                      <h2>{session.projectName}</h2>
+                      <p>
+                        {list.length} deliverables · {pending.length} unresolved
+                        decisions ·{" "}
+                        {!session.isSample && !standing.data
+                          ? "—"
+                          : ready.filter(
+                              (t) => t.state === "Ready for development",
+                            ).length}{" "}
+                        ready for development
+                      </p>
+                    </div>
+                  )}
                   <div className="mode">
                     <ShieldCheck />
                     {result.mode} ·{" "}
@@ -1313,6 +1585,7 @@ function App({
                       />
                     </div>
                   )}
+                  {step === 2 && sharing}
                 </>
               )
             ))}
@@ -1321,6 +1594,10 @@ function App({
       <div>
         <RoleViews
           scanner={scanner}
+          available={available}
+          standing={standing}
+          readiness={ready}
+          dependencies={graph}
           {...session}
           result={current ? result : undefined}
           request={source}
@@ -1415,14 +1692,19 @@ function App({
           )}
         </dialog>
       )}
-    </>
+    </FeedbackProvider>
   );
 }
+import "./redesign.css";
 import { Projects } from "./Projects";
 const invite = window.location.hash.match(/^#answer=(.*)$/)?.[1];
 window.addEventListener("hashchange", () => window.location.reload());
 createRoot(document.getElementById("root")!).render(
-  invite === undefined ? (
+  location.hash.startsWith("#invite=") ? (
+    <ClientReview token={location.hash.slice(8)} />
+  ) : location.hash.match(/^#client=[a-f0-9-]{36}$/) ? (
+    <ClientReview id={location.hash.slice(8)} />
+  ) : invite === undefined ? (
     <Projects Workspace={App} />
   ) : (
     <ClientPage list={unpack(invite)} />

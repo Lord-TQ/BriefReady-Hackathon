@@ -292,9 +292,8 @@ export function Decisions({
     <>
       <h2>Review decisions</h2>
       <p>
-        Session drafts only. Copy comments before changing the analysis. Client
-        approval, developer acknowledgement, readiness and approval history
-        require project records.
+        Submit comments before changing the analysis. Client approval, developer
+        acknowledgement, readiness and approval history require project records.
       </p>
       {claims.map((c) => {
         const subject = c.id + " · " + c.value;

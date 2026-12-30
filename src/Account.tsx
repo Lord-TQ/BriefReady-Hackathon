@@ -15,8 +15,8 @@ export function Account() {
       <Card>
         <h2>Account settings</h2>
         <p>
-          Guest session · Account services are unavailable. No credentials are
-          collected and no invitation can be sent.
+          Guest session · Password sign-in is unavailable. Use Client review in
+          the brief to create a project invitation.
         </p>
         <label className="field">
           Account action
@@ -64,7 +64,8 @@ export function Account() {
         <p>
           Scanning saves the current draft, reviewed source text and scan
           evidence on the server. Reopen through Projects in the same browser.
-          Clearing cookies can lose access. Other changes are session only.
+          Clearing cookies can lose access. You can also save from Decisions or
+          Project brief. Unsubmitted edits stay in this tab.
         </p>
         <h3>Optional processing</h3>
         <p>
@@ -75,7 +76,8 @@ export function Account() {
         </p>
         <p>
           Only submit public repositories or ZIP archives you may share with
-          this server. Scanning uses local rules without sending code to Gemini.
+          this server. Code review uses local rules unless you opt into sending
+          selected excerpts to Google Gemini for one scan.
         </p>
         <h3>Keep or clear your work</h3>
         <p>

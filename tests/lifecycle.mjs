@@ -1,3 +1,4 @@
+import { requestUrl, nav, stageView } from "./navigation.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -15,14 +16,14 @@ try {
     p.setDefaultTimeout(3300);
     const click = (name) =>
       p.getByRole("button", { name, exact: true }).click();
-    const stage = (id) => p.getByLabel("Project views").selectOption(id);
+    const stage = (id) => stageView(p, id);
     const fits = async () =>
       assert.ok(
         await p.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
-    await p.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
+    await p.goto(requestUrl());
     const original = "Build a website with a contact form. No online payments.";
     await p.getByLabel("Client request").fill(original);
     await click("Analyse request");
@@ -30,7 +31,7 @@ try {
     await stage("PRE");
     await p.getByText("Discovery review").waitFor();
     await fits();
-    await click("MID Development");
+    await stage("MID");
     const change = "Add online payments.";
     await p.getByLabel("Response draft").fill(change);
     await fits();
@@ -77,6 +78,7 @@ try {
     assert.match(await p.locator(".scan").innerText(), /GET \/gallery/);
     await fits();
     await click("Readiness");
+    await p.getByRole("button", { name: "Explore demo readiness" }).click();
     await p
       .getByLabel("Filter by status")
       .selectOption("Blocked by dependency");
@@ -85,6 +87,7 @@ try {
       /destination address/,
     );
     await click("Dependencies");
+    await p.getByRole("button", { name: "Explore demo graph" }).click();
     await click("Zoom in");
     await click("Zoom out");
     await p.getByLabel("Graph module").selectOption("Gallery");
@@ -114,7 +117,7 @@ try {
     await click("Previous project");
     await stage("POST");
     assert.match(await p.locator(".cycle:visible").innerText(), /Bug report 1/);
-    await click("PRE Discovery");
+    await stage("PRE");
     assert.ok(
       (await p.locator(".cycle:visible").innerText()).includes(original),
     );
