@@ -1,0 +1,127 @@
+:root {
+  --paper: #f8f6f0;
+  --muted: #53675e;
+  --line: #dedfd6;
+  --green: #12604d;
+  --wash: #e7f2e9;
+  --pad: clamp(16px, 3vw, 30px);
+  background: var(--paper);
+}
+.action,
+.project-nav button {
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  min-height: 40px;
+}
+.action:hover,
+.action[aria-pressed="true"],
+.project-nav button:hover,
+.project-nav button[aria-current] {
+  background: var(--wash);
+  color: var(--green);
+}
+.surface {
+  padding: var(--pad);
+  border-radius: 17px;
+  background: #fff;
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 14px #29322306;
+  min-width: 0;
+}
+.field {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0;
+  font-weight: 600;
+}
+.field input {
+  border: 1px solid #acb8af;
+  border-radius: 9px;
+  padding: 13px;
+  width: 100%;
+}
+.project-nav,
+.switches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.table-scroll {
+  overflow: auto;
+}
+.surface table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.surface :is(th, td) {
+  border-bottom: 1px solid var(--line);
+  padding: 16px 6px;
+}
+.surface th {
+  font-size: 13px;
+  color: var(--muted);
+}
+.state-label {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 20px;
+  background: var(--wash);
+  color: var(--green);
+  font-weight: 650;
+  font-size: 13px;
+}
+progress {
+  width: 90px;
+  accent-color: var(--green);
+}
+.advisory,
+.empty-note,
+.waiting {
+  background: #f7f5ef;
+  padding: 14px;
+  border-radius: 10px;
+  line-height: 1.55;
+}
+.waiting progress {
+  margin-left: 10px;
+}
+.tip {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  font-size: 12px;
+}
+.tip span {
+  display: none;
+  position: absolute;
+  bottom: 125%;
+  left: -70px;
+  width: 180px;
+  background: var(--ink);
+  color: white;
+  padding: 10px;
+  border-radius: 8px;
+  z-index: 3;
+}
+.tip:is(:hover, :focus) span {
+  display: block;
+}
+:focus-visible {
+  outline: 3px solid #247d6d;
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
