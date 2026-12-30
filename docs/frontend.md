@@ -38,3 +38,23 @@ Next approval gate covers Phase 3 requirement intelligence and Phase 4 client an
 Review register, work items, exclusions, conflicts, assumption ledger, decision drafts, editor navigation, revision records and traceability. Use Result and existing section, replay and conflict outputs. Approval, assumption and revision services are missing. Keep session proposals outside project truth.
 ## Phase 4 checklist
 Connect client and developer navigation to one mounted project. Reuse request, attachment, review and brief controls. Pass the current Result, claims and edits through the same component. Share drafts across views. Check stale data, project isolation, filters and mobile overflow. Backend role authorization, approvals, task dependencies, milestones and feedback delivery remain unavailable.
+## Phases 3 and 4 review
+
+### Phase 3 · Requirements
+Open Requirements, analyse a request, then use the register above the evidence panels. Search source quotations or values, filter by category or status, and sort by priority. Work items and project constraints come from Understand. Exclusions have their own view. Trace uses exact evidence spans, claim IDs, work item references and generated section IDs. Inspect opens the source. In Brief, jump to any section and inspect generated text even after editing.
+
+Conflicts use the current pipeline's explicit reason strings and shared questions. New engine wording will require stable conflict identifiers. Draft a choice, correction, combination, review request or deferral and copy it. Decisions lets you draft a response per finding. The original finding remains authoritative. Changing analysis, flagging or reconciling answers clears review drafts. Copy drafts first. Meeting proposals remain separate from the fictional assumption ledger. Recorded approval, rejection, assumption and revision histories require backend records. Revisions links to actual Scope Replay and includes a labelled comparison example.
+
+Files include src/main.tsx, src/Register.tsx, src/ReviewDrafts.tsx, src/register.css, tests/workspaces.mjs and docs/frontend.md. Phase 3 implementation and tests span 4e86be1 through a30b4f8.
+
+### Phase 4 · Client and developer views
+Choose Client or Developer in Views & stages. The client view links to intake, attachment review and the editable brief. Draft decisions, feedback, changes or maintenance messages and copy them for sharing. Developer shows the current brief, exact source links, extracted work, exclusions, acceptance findings, request drafts and any supplied repository candidates. Both views share the active project in one browser session. Refresh clears it. Neither client messages nor approvals are sent to a server.
+
+Live filters include category, extraction status, engine priority, search and sort. The Juniper Studio demo has fictional approval history, module, priority and status filters. Authoritative approved scope, dependency and readiness records, milestone previews, role permissions and shared project storage require Madhur and Abdulla's services. Repository references require an attached codebase context. Missing links are omitted. No additional engine or questionnaire work.
+
+Files include src/Projects.tsx, src/RoleViews.tsx, src/main.tsx, src/roles.css, src/Register.tsx, tests/workspaces.mjs and docs/frontend.md. Phase 4 begins at 073d5db.
+
+### Verification
+Production builds passed at both phase checkpoints. All 176 automated tests passed. Original Edge regression suite passed including Scope Replay, edits, stale state, clipboard, attachments and mobile. Product navigation passed at 1366, 768 and 375 pixels plus the multilingual mobile checks. New tests passed at 1366 and 390 pixels for conflict drafts, inspection, exclusion display, traceability, brief edits, shared feedback, demo filters, project isolation and stale results. Browser tests used local and mocked responses. No shared-server or authenticated multi-user test was possible.
+
+From the checkout run npm test and npm run build, then npm start. In a second terminal run npm run test:browser, node tests/product.mjs and node tests/workspaces.mjs. Set TEST_URL to the running origin if using another port. This review used http://127.0.0.1:4174. The next approval gate is Phase 5.
