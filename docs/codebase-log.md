@@ -1,0 +1,22 @@
+# Understand v2 development checklist
+Base 6e2a9ea. All 21 remote branches checked. No later scanner changes. Baseline 156/156 and build passed. Each entry below records the changed files (plus this log), cumulative focused tests and type check.
+
+1. Read-only local, GitHub and archive inputs
+2. Separate declarations from source signals
+3. Extract architecture and routes
+4. Grade feature evidence
+5. Rank provisional matches
+6. Bound Gemini interpretation
+7. Preserve multilingual requests
+8. Validate evidence and snapshot references
+9. Measure and bound work
+10. Exercise privacy and hostile inputs
+11. Attach a validated optional context
+12. Compare snapshots
+13. Evaluate and document the handoff
+
+## 1. Read bounded local trees and GitHub or uploaded ZIP snapshots without extraction
+
+docs/codebase-log.md, package-lock.json, package.json, src/understand/repository.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 3. TypeScript passed.
