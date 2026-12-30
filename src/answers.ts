@@ -221,6 +221,7 @@ export function applyAnswers(
       ...target,
       status: "Confirmed" as Claim["status"],
       reason: "",
+      conflict: undefined,
       question: "",
       localizedQuestion: undefined,
     };
