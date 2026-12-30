@@ -37,3 +37,41 @@ test("reject traversal, malformed archives and arbitrary URLs", async () => {
   ])
     assert.throws(() => githubName(url));
 });
+import { stack } from "../src/understand/technology";
+test("manifest is not runtime evidence", () => {
+  const f = stack("apps/ui/package.json", [
+    '{"dependencies":{"react":"1","@angular/core":"1","vue":"2","next":"3","svelte":"1","react-native":"1"},"scripts":{"start":"express"},"engines":{"node":">=20"}}',
+  ]);
+  assert.equal(
+    f.filter((x) => x.kind === "stack" && x.method === "manifest").length,
+    6,
+  );
+  assert.ok(f.some((x) => x.value === "Node.js >=20"));
+});
+test("framework, database, lock and deployment signals", () => {
+  for (const [file, text, value] of [
+    ["a.py", "from fastapi import FastAPI", "FastAPI"],
+    ["a.py", "import flask", "Flask"],
+    ["a.py", "from django.db import models", "Django"],
+    ["a.ts", "import x from '@nestjs/core'", "NestJS"],
+    ["a.ts", "const x=require('fastify')", "Fastify"],
+    [
+      "a.java",
+      "import org.springframework.boot.SpringApplication;",
+      "Spring Boot",
+    ],
+    ["a.php", "use Illuminate\\Support;", "Laravel"],
+    ["a.dart", "import 'package:flutter/material.dart';", "Flutter"],
+    ["yarn.lock", "firebase@11:", "Firebase"],
+    ["Dockerfile", "FROM node:20", "Docker"],
+    ["a.ts", "import x from '@supabase/supabase-js'", "Supabase"],
+    ["a.ts", "import x from 'pg'", "PostgreSQL"],
+    ["a.py", "import sqlite3", "SQLite"],
+    ["a.ts", "import x from 'mongoose'", "MongoDB"],
+    ["a.ts", "import x from 'mysql2'", "MySQL"],
+  ])
+    assert.ok(
+      stack(file, [text]).some((x) => x.value === value),
+      value,
+    );
+});

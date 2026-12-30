@@ -20,3 +20,9 @@ Base 6e2a9ea. All 21 remote branches checked. No later scanner changes. Baseline
 docs/codebase-log.md, package-lock.json, package.json, src/understand/repository.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 3. TypeScript passed.
+
+## 2. Separate manifest and lock declarations from imports and deployment configuration
+
+src/understand/technology.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 5. TypeScript passed.
