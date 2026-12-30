@@ -36,3 +36,5 @@ Run npm test, npm run build, then npm start and in another terminal npm run test
 Next approval gate covers Phase 3 requirement intelligence and Phase 4 client and developer workspaces. Approval records, conflicts, assumptions, role data and persistence require the respective engine and backend contracts.
 ## Phase 3 checklist
 Review register, work items, exclusions, conflicts, assumption ledger, decision drafts, editor navigation, revision records and traceability. Use Result and existing section, replay and conflict outputs. Approval, assumption and revision services are missing. Keep session proposals outside project truth.
+## Phase 4 checklist
+Connect client and developer navigation to one mounted project. Reuse request, attachment, review and brief controls. Pass the current Result, claims and edits through the same component. Share drafts across views. Check stale data, project isolation, filters and mobile overflow. Backend role authorization, approvals, task dependencies, milestones and feedback delivery remain unavailable.

@@ -1,3 +1,4 @@
+import type { SessionProps } from "./RoleViews";
 import { useState, type ComponentType } from "react";
 import { LayoutDashboard, FolderOpen, FileText, Settings2 } from "lucide-react";
 import {
@@ -35,10 +36,12 @@ const initial: Project[] = [
 export function Projects({
   Workspace,
 }: {
-  Workspace: ComponentType<{
-    initialText: string;
-    update: (count?: number) => void;
-  }>;
+  Workspace: ComponentType<
+    SessionProps & {
+      initialText: string;
+      update: (count?: number) => void;
+    }
+  >;
 }) {
   const [page, go] = useState("Requirements");
   const [projects, setProjects] = useState(initial);
@@ -58,6 +61,7 @@ export function Projects({
     go("Requirements");
   }
   const [visited, visit] = useState([0]);
+  const inWorkspace = page === "Requirements" || page === "Client";
   const dashboard = page === "Dashboard" || page === "Projects";
   return (
     <>
@@ -104,8 +108,12 @@ export function Projects({
       {projects.map(
         (p, i) =>
           visited.includes(i) && (
-            <div key={i} hidden={page !== "Requirements" || active !== i}>
+            <div key={i} hidden={!inWorkspace || active !== i}>
               <Workspace
+                role={page}
+                projectName={p.name}
+                isSample={!!p.demo}
+                workspace={() => go("Requirements")}
                 initialText={
                   p.demo
                     ? "Build a website for Juniper Studio with a gallery and a contact form. No online payments."
@@ -124,7 +132,7 @@ export function Projects({
             </div>
           ),
       )}
-      {page !== "Requirements" && (
+      {!inWorkspace && (
         <main className="wrap project-page">
           <div className="project-title">
             <h1>{page}</h1>
