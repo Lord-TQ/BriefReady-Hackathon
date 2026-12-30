@@ -1,6 +1,5 @@
 import type express from "express";
 import { z } from "zod";
-import type { Guard } from "./projects";
 import {
   claim,
   grounded,
@@ -11,9 +10,11 @@ import {
   whole,
   type ProjectState,
 } from "./projectState";
-import type { Store } from "./store";
+import type { Decision, Entry, Kind, Store } from "./store";
+import { asks, type Ask } from "./src/answers";
 import { sections, unresolved } from "./src/pipeline";
 import type { Claim } from "./src/types";
+import { requestLimit } from "./src/understand/inputQuality";
 
 const title = z.string().trim().min(1).max(300);
 const note = z.string().trim().max(5000).default("");
@@ -48,32 +49,105 @@ const submission = z.discriminatedUnion("kind", [
       .max(2000)
       .optional(),
   }),
+  // The open questions saved at this version, or the ones named in ids.
+  z.strictObject({
+    kind: z.literal("questions"),
+    title: title.default("Questions about your project"),
+    note,
+    version: whole,
+    ids: z.array(z.string().max(200)).min(1).max(5).optional(),
+  }),
+  // What a client wants, kept exactly as typed.
+  z.strictObject({
+    kind: z.literal("request"),
+    title: title.default("Client request"),
+    text: z
+      .string()
+      .max(requestLimit)
+      .refine((text) => text.trim(), { message: "Write a request first." }),
+  }),
 ]);
-const decision = z.strictObject({
-  status: z.enum(["approved", "rejected", "withdrawn"]),
-  comment: z.string().trim().max(5000).default(""),
-  // Replies to single findings, by id.
-  notes: z.record(z.string().max(200), z.string().max(2000)).default({}),
-});
-const kinds = z.enum(["scope", "assumption", "delivery"]);
+const decision = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.enum(["approved", "rejected", "withdrawn"]),
+    comment: z.string().trim().max(5000).default(""),
+    // Replies to single findings, by id.
+    notes: z.record(z.string().max(200), z.string().max(2000)).default({}),
+  }),
+  z.strictObject({
+    status: z.literal("answered"),
+    // By question id. Unanswered questions stay open.
+    answers: z.record(z.string().max(200), z.string().max(5000)),
+  }),
+  z.strictObject({ status: z.literal("handled") }),
+]);
+const kinds = z.enum([
+  "scope",
+  "assumption",
+  "delivery",
+  "questions",
+  "request",
+]);
 
+// Who may move each kind of record on, and from which status.
+type Move = { by: "client" | "developer"; from: Entry["status"] };
+const byClient: Move = { by: "client", from: "pending" };
+const byDeveloper: Move = { by: "developer", from: "pending" };
+const review = {
+  approved: byClient,
+  rejected: byClient,
+  withdrawn: byDeveloper,
+};
+const moves: Record<Kind, Partial<Record<Decision, Move>>> = {
+  scope: review,
+  assumption: review,
+  delivery: review,
+  questions: {
+    answered: byClient,
+    withdrawn: byDeveloper,
+    handled: { by: "developer", from: "answered" },
+  },
+  request: { withdrawn: byClient, handled: byDeveloper },
+};
+// Unread requests one project can hold.
+const waiting = 20;
+
+// A finding the developer flagged stays open.
+const current = ({ result, flagged }: ProjectState) =>
+  result!.claims.map((c) =>
+    flagged.includes(c.id)
+      ? {
+          ...c,
+          status: "Unclear",
+          reason: "Flagged for client confirmation.",
+          question: "Can you confirm “" + c.value + "”?",
+          localizedQuestion: undefined,
+        }
+      : c,
+  ) as Claim[];
+// Undefined when a named question is not open in this analysis.
+function questions(state: ProjectState, ids?: string[]) {
+  const open = asks(
+    current(state).filter((c) => c.status !== "Confirmed"),
+  ).filter((ask) => ask.question.trim());
+  const wanted =
+    ids ??
+    [...state.result!.questions.map((c) => c.id), ...state.flagged].filter(
+      (id) => open.some((ask) => ask.id === id),
+    );
+  const list = [...new Set(wanted)]
+    .slice(0, 5)
+    .flatMap((id) => open.find((ask) => ask.id === id) ?? []);
+  return ids && list.length < new Set(ids).size ? undefined : list;
+}
 // Freeze what the client will read, so later edits cannot change what was
-// approved. A finding the developer flagged stays open.
+// approved.
 function scope(
-  { source, result, flagged, edits }: ProjectState,
+  state: ProjectState,
   followup?: { source: string; claims: z.infer<typeof claim>[] },
 ) {
-  const claims = (followup?.claims ??
-    result!.claims.map((c) =>
-      flagged.includes(c.id)
-        ? {
-            ...c,
-            status: "Unclear",
-            reason: "Flagged for client confirmation.",
-            question: "Can you confirm “" + c.value + "”?",
-          }
-        : c,
-    )) as Claim[];
+  const { source, result, edits } = state;
+  const claims = (followup?.claims as Claim[]) ?? current(state);
   return {
     request: source,
     // Findings quote this text: the request, then any client answers.
@@ -87,12 +161,7 @@ function scope(
   };
 }
 
-export function recordRoutes(
-  router: express.Router,
-  store: Store,
-  only: Guard,
-) {
-  const team = only("owner", "developer");
+export function recordRoutes(router: express.Router, store: Store) {
   const none = { error: "Record not found." };
   router.get("/:id/records", (req, res) => {
     const kind = kinds.optional().safeParse(req.query.kind);
@@ -105,83 +174,149 @@ export function recordRoutes(
     if (!record) return res.status(404).json(none);
     res.json(record);
   });
-  router.post("/:id/records", team, (req, res) => {
+  router.post("/:id/records", (req, res) => {
+    // Clients send requests. Developers send everything else.
+    if ((res.locals.role === "client") !== (req.body?.kind === "request"))
+      return res.status(403).json({
+        error: "Your access to this project does not allow that.",
+      });
     const parsed = submission.safeParse(req.body);
     if (!parsed.success) return invalid(res, parsed.error);
-    const id = req.params.id as string;
-    const { kind, title, ...body } = parsed.data;
-    const saved = store.get(res.locals.workspace, id)!;
-    const state = saved.state && (JSON.parse(saved.state) as ProjectState);
-    let content: object = body;
-    if ("version" in body) {
-      if (body.version !== saved.version)
+    const { id } = req.params;
+    const { kind, title, ...content } = parsed.data;
+    const submit = (content: object) =>
+      res
+        .status(201)
+        .json(
+          store.submit(
+            id,
+            { kind, title, content: JSON.stringify(content) },
+            res.locals.role,
+            store.member(res.locals.workspace, id),
+          ),
+        );
+    if (kind === "request") {
+      const unread = store
+        .records(id)
+        .filter((r) => r.kind === "request" && r.status === "pending");
+      if (unread.length >= waiting)
         return res.status(409).json({
           error:
-            "This project was changed in another tab. Reload it before sharing.",
-          version: saved.version,
+            "The developer has not handled your earlier requests yet. Try again later.",
         });
-      if (!state || openCount(state) === null)
-        return res.status(409).json({
-          error: "Analyse and save the current request before sharing it.",
-        });
-      const { followup } = body;
-      // Scope Replay marks findings from the follow-up with an F.
-      if (
-        followup &&
-        !grounded(followup.claims, (id) =>
-          id.startsWith("F") ? followup.source : state.result!.source,
-        )
-      )
-        return res.status(400).json({
-          error: "A finding does not match its source text.",
-          field: "followup.claims",
-        });
-      content = { note: body.note, ...scope(state, followup) };
-    } else if ("evidence" in body && body.evidence.length) {
+      return submit(content);
+    }
+    const saved = store.get(res.locals.workspace, id)!;
+    const state = saved.state && (JSON.parse(saved.state) as ProjectState);
+    if ("evidence" in content && content.evidence.length) {
       const source = state ? (state.result?.source ?? state.source) : "";
-      if (!body.evidence.every(quotes(source)))
+      if (!content.evidence.every(quotes(source)))
         return res.status(400).json({
           error: "The quote does not match the saved request.",
           field: "evidence",
         });
     }
-    res
-      .status(201)
-      .json(
-        store.submit(
-          id,
-          { kind, title, content: JSON.stringify(content) },
-          res.locals.role,
-        ),
-      );
+    if (!("version" in content)) return submit(content);
+    // Scopes and questions come from the saved analysis at this version.
+    const { note, version } = content;
+    if (version !== saved.version)
+      return res.status(409).json({
+        error:
+          "This project was changed in another tab. Reload it before sharing.",
+        version: saved.version,
+      });
+    if (!state || openCount(state) === null)
+      return res.status(409).json({
+        error: "Analyse and save the current request before sharing it.",
+      });
+    if (kind === "questions") {
+      const { ids } = content as { ids?: string[] };
+      const list = questions(state, ids);
+      if (!list)
+        return res.status(400).json({
+          error: "Choose questions that are still open.",
+          field: "ids",
+        });
+      if (!list.length)
+        return res
+          .status(409)
+          .json({ error: "There are no open questions to send." });
+      return submit({ note, version, questions: list });
+    }
+    const { followup } = content as {
+      followup?: Parameters<typeof scope>[1];
+    };
+    // Scope Replay marks findings from the follow-up with an F.
+    if (
+      followup &&
+      !grounded(followup.claims, (id) =>
+        id.startsWith("F") ? followup.source : state.result!.source,
+      )
+    )
+      return res.status(400).json({
+        error: "A finding does not match its source text.",
+        field: "followup.claims",
+      });
+    submit({ note, ...scope(state, followup) });
   });
   router.patch("/:id/records/:number", (req, res) => {
     const parsed = decision.safeParse(req.body);
     if (!parsed.success) return invalid(res, parsed.error);
     const { status, ...reply } = parsed.data;
-    // Only the client approves. Developers can only take a request back.
-    if ((res.locals.role === "client") === (status === "withdrawn"))
-      return res.status(403).json({
-        error:
-          status === "withdrawn"
-            ? "Only the developer can withdraw this."
-            : "Only the client can approve or reject this.",
-      });
     const { id } = req.params;
+    const { role, workspace } = res.locals;
     const number = Number(req.params.number);
+    const record = store.record(id, number);
+    if (!record) return res.status(404).json(none);
+    const move = moves[record.kind][status];
+    if (!move)
+      return res.status(400).json({
+        error: "This kind of record cannot be marked as " + status + ".",
+        field: "status",
+      });
+    if ((role === "client") !== (move.by === "client"))
+      return res.status(403).json({
+        error: "Only the " + move.by + " can do that.",
+      });
+    // With several clients, each takes back only their own words.
+    if (
+      record.kind === "request" &&
+      status === "withdrawn" &&
+      record.sentBy !== store.member(workspace, id)
+    )
+      return res.status(403).json({
+        error: "Only the person who sent this can withdraw it.",
+      });
+    if ("answers" in reply) {
+      const asked: Ask[] = record.content.questions;
+      const given = Object.entries(reply.answers).filter(([, a]) => a.trim());
+      if (
+        !given.length ||
+        !given.every(([id]) => asked.some((ask) => ask.id === id))
+      )
+        return res.status(400).json({
+          error: "Answer at least one of these questions.",
+          field: "answers",
+        });
+      reply.answers = Object.fromEntries(given);
+    }
     const decided = store.decide(
       id,
       number,
+      move.from,
       status,
-      JSON.stringify(reply),
-      res.locals.workspace,
+      status === "handled" ? undefined : JSON.stringify(reply),
+      workspace,
     );
     if (decided) return res.json(decided);
-    const current = store.record(id, number);
-    if (!current) return res.status(404).json(none);
+    const now = store.record(id, number);
+    if (!now) return res.status(404).json(none);
     res.status(409).json({
-      error: "This was already " + current.status + ". Reload to see it.",
-      status: current.status,
+      error:
+        now.status === "pending"
+          ? "The client has not answered this yet."
+          : "This was already " + now.status + ". Reload to see it.",
+      status: now.status,
     });
   });
 }

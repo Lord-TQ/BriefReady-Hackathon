@@ -227,6 +227,25 @@ function unlocked(result: Result, claims: Claim[], answers: string[]) {
     }));
 }
 
+// Fit answers sent earlier to the findings as they are now. A new analysis
+// numbers its findings again, so an id alone could settle the wrong one. Pass
+// the returned list and answers to applyAnswers, and show what is left over.
+export function matchAnswers(sent: Ask[], answers: Answers, claims: Claim[]) {
+  const wording = (ask: Ask) => ask.canonical ?? ask.question;
+  const list = asks(claims.filter((c) => c.status !== "Confirmed"));
+  const matched: Answers = {};
+  const left = sent.filter((ask) => {
+    if (!answers[ask.id]?.trim()) return false;
+    const same = list.filter(
+      (open) => wording(open) === wording(ask) && !(open.id in matched),
+    );
+    const target = same.find((open) => open.id === ask.id) ?? same[0];
+    if (target) matched[target.id] = answers[ask.id];
+    return !target;
+  });
+  return { list, answers: matched, left };
+}
+
 // Client answers join the evidence below the untouched request, so existing
 // offsets stay valid and every answer can be traced to its own words.
 export function applyAnswers(
