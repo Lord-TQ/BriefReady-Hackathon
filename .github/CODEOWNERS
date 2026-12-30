@@ -1,0 +1,44 @@
+# Proposed review ownership for Project ARC.
+# GitHub requires owners to have write access before these rules are effective.
+# These are future review assignments, not claims of historical authorship.
+
+* @Lord-TQ
+
+# Understand
+/media.ts @Lord-TQ
+/src/extract.ts @Lord-TQ @madhurnalawade
+/src/origin.ts @Lord-TQ @madhurnalawade
+/tests/attachments.test.ts @Lord-TQ
+/tests/spoken.test.ts @Lord-TQ
+/tests/retry.test.ts @Lord-TQ
+
+# Analyse / backend
+/server.ts @madhurnalawade
+/.env.example @madhurnalawade
+/src/facts.ts @madhurnalawade
+/src/style.ts @madhurnalawade @Lord-TQ
+/tests/requirements.test.ts @madhurnalawade @AbdullaSyed-0
+/tests/milestones.test.ts @madhurnalawade
+
+# Generate / Verify and shared engine interfaces
+/gemini.ts @Lord-TQ @madhurnalawade @AbdullaSyed-0
+/src/pipeline.ts @madhurnalawade @AbdullaSyed-0
+/src/replay.ts @madhurnalawade @AbdullaSyed-0 @shreya-at
+/src/answers.ts @madhurnalawade @AbdullaSyed-0 @shreya-at
+/src/types.ts @Lord-TQ @madhurnalawade @AbdullaSyed-0 @shreya-at
+/tests/boundaries.test.ts @Lord-TQ @AbdullaSyed-0
+/tests/replay.test.ts @madhurnalawade @AbdullaSyed-0
+/tests/answers.test.ts @madhurnalawade @AbdullaSyed-0 @shreya-at
+/tests/scenarios.test.ts @Lord-TQ @madhurnalawade @AbdullaSyed-0
+
+# Frontend / product experience
+/index.html @shreya-at
+/src/main.tsx @shreya-at
+/src/AnswerForm.tsx @shreya-at
+/src/ReplayPanel.tsx @shreya-at
+/src/import.tsx @Lord-TQ @shreya-at
+/src/*.css @shreya-at
+/tests/browser.mjs @shreya-at @Lord-TQ @madhurnalawade @AbdullaSyed-0
+/tests/fitness.mjs @Lord-TQ @AbdullaSyed-0
+/.github/ @Lord-TQ
+/CONTRIBUTING.md @Lord-TQ @madhurnalawade @AbdullaSyed-0 @shreya-at
