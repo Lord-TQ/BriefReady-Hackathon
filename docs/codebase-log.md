@@ -44,3 +44,9 @@ Focused tests pass 8. TypeScript passed.
 src/understand/architecture.ts, src/understand/relevance.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 9. TypeScript passed.
+
+## 6. Constrain optional Gemini review to consented evidence links with local fallback
+
+gemini.ts, src/understand/codeReview.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 10. TypeScript passed.
