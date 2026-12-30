@@ -21,6 +21,7 @@ export type ExtractionIssueCode =
 export type ExtractionIssue = { code: ExtractionIssueCode; message: string };
 
 export type ExtractionDiagnostic = {
+  segment?: number;
   stage: "extraction" | "repair" | "review" | "translation";
   candidate?: {
     index: number;

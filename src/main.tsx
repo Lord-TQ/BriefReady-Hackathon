@@ -52,6 +52,7 @@ import "./style.css";
 import { examples, type Result, type Claim, type Status } from "./types";
 import { analyse, prioritise, tasks, sections, unresolved } from "./pipeline";
 import { assessInput, requestLimit } from "./understand/inputQuality";
+import { singlePassLimit } from "./understand/segmentation";
 
 const steps = ["Request", "Analysis", "Brief"];
 const statuses: Status[] = ["Confirmed", "Unclear", "Missing"];
@@ -585,7 +586,8 @@ function App() {
                       <small
                         className={source.length > requestLimit ? "red" : ""}
                       >
-                        {source.length.toLocaleString()} / 12,000
+                        {source.length.toLocaleString()} /{" "}
+                        {requestLimit.toLocaleString()}
                       </small>
                     </div>
                   </div>
@@ -657,7 +659,9 @@ function App() {
                       {busy ? (
                         <>
                           <Loader2 className="spin" />
-                          Reviewing…
+                          {ai && source.length > singlePassLimit
+                            ? "Reviewing sections…"
+                            : "Reviewing…"}
                         </>
                       ) : (
                         <>
@@ -776,6 +780,12 @@ function App() {
                     {w}
                   </p>
                 ))}
+                {result.processing && (
+                  <p className="mode">
+                    Reviewed {result.processing.completed} of{" "}
+                    {result.processing.total} sections.
+                  </p>
+                )}
                 <button className="replay-link" onClick={openReplay}>
                   <GitCompareArrows />
                   Scope Replay <span>Compare a client follow-up</span>

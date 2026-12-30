@@ -29,6 +29,11 @@ import {
 } from "./src/understand/multilingual";
 import { multilingualMarker } from "./src/understand/languages";
 import { unclearMarker } from "./src/understand/inputQuality";
+import {
+  mergeWindows,
+  requestWindows,
+  SegmentedAnalysisError,
+} from "./src/understand/segmentation";
 import type { Result } from "./src/types";
 const candidate = z.object({
   category: z.enum(categories),
@@ -112,7 +117,8 @@ export async function requestGemini(...args: Parameters<typeof send>) {
   try {
     return await attempt();
   } catch (error) {
-    if (/^Provider status 4/.test((error as Error).message)) throw error;
+    if (args[5]?.aborted || /^Provider status 4/.test((error as Error).message))
+      throw error;
     if (metrics) metrics.retries++;
     await new Promise((resolve) => setTimeout(resolve, 500));
     return attempt();
@@ -124,6 +130,7 @@ async function send(
   responseSchema: unknown,
   media?: unknown,
   metrics?: GeminiMetrics,
+  deadline?: AbortSignal,
 ) {
   const model = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
   const response = await fetch(
@@ -150,7 +157,9 @@ async function send(
           responseSchema,
         },
       }),
-      signal: AbortSignal.timeout(40000),
+      signal: deadline
+        ? AbortSignal.any([deadline, AbortSignal.timeout(40_000)])
+        : AbortSignal.timeout(40_000),
     },
   );
   if (!response.ok) throw Error("Provider status " + response.status);
@@ -433,7 +442,7 @@ function withExamples(localClaims: Claim[], claims: Claim[]) {
     ),
   );
 }
-export async function semantic(source: string, call = requestGemini) {
+async function semanticWindow(source: string, call: typeof requestGemini) {
   const diagnostics: ExtractionDiagnostic[] = [];
   type DiagnosticCandidate = Pick<Candidate, "category" | "value" | "quote">;
   const describe = (
@@ -742,5 +751,43 @@ export async function semantic(source: string, call = requestGemini) {
       );
   }
   result.extractionDiagnostics = diagnostics;
+  return result;
+}
+
+export async function semantic(
+  source: string,
+  call = requestGemini,
+): Promise<Result> {
+  const windows = requestWindows(source);
+  if (windows.length === 1) return semanticWindow(source, call);
+  const deadline = AbortSignal.timeout(150_000);
+  const responses: Result[] = [];
+  try {
+    for (const window of windows) {
+      deadline.throwIfAborted();
+      responses.push(
+        await semanticWindow(window.text, (...args) =>
+          call(args[0], args[1], args[2], args[3], args[4], deadline),
+        ),
+      );
+    }
+  } catch (error) {
+    throw new SegmentedAnalysisError(responses.length, windows.length, error);
+  }
+  const merged = mergeWindows(windows, responses);
+  const result = analyse(source, merged, "Gemini + evidence checks");
+  result.extractionDiagnostics = merged.diagnostics;
+  result.processing = { completed: responses.length, total: windows.length };
+  const languages = new Set(responses.map(({ language }) => language));
+  result.language = languages.size === 1 ? responses[0].language : "und";
+  if (
+    responses.some(
+      ({ language }) => language && !/^(en(-|$)|und$)/i.test(language),
+    )
+  ) {
+    result.warnings.push(
+      "Questions for combined sections are in English. Review them before sharing.",
+    );
+  }
   return result;
 }

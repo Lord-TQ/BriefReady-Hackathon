@@ -143,7 +143,7 @@ test("emoji and repeats", () => {
   assert.equal(r.claims.find((c) => c.value === "modern")?.evidence.length, 2);
 });
 test("invalid requests", () => {
-  for (const s of ["", "    ", "a".repeat(12001)])
+  for (const s of ["", "    ", "a".repeat(24001)])
     assert.throws(() => analyse(s));
 });
 test("one bounded correction, revalidate numbers and fail closed", async () => {

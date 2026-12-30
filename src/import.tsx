@@ -475,7 +475,8 @@ export function Importer({
                   added below anything already written.
                 </p>
                 <small className={length > requestLimit ? "red" : ""}>
-                  {length.toLocaleString()} / 12,000 in total.
+                  {length.toLocaleString()} / {requestLimit.toLocaleString()} in
+                  total.
                   {unread
                     ? " Transcribe or remove the remaining files."
                     : unclear

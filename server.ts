@@ -6,6 +6,10 @@ import { validateFile, transcribe } from "./media";
 import { semantic } from "./gemini";
 import { ExtractionOutputError } from "./src/understand/diagnostics";
 import { assessInput, requestLimit } from "./src/understand/inputQuality";
+import {
+  InputSegmentationError,
+  SegmentedAnalysisError,
+} from "./src/understand/segmentation";
 if (existsSync(".env")) process.loadEnvFile(".env");
 const app = express();
 app.disable("x-powered-by");
@@ -52,7 +56,7 @@ app.post(
 app.post(
   "/api/analyse",
   rateLimit({ windowMs: 60000, limit: 10 }),
-  express.json({ limit: "64kb" }),
+  express.json({ limit: "160kb" }),
   async (req, res) => {
     const parsed = z
       .object({
@@ -78,6 +82,13 @@ app.post(
     try {
       res.json(await semantic(parsed.data.source));
     } catch (error) {
+      if (error instanceof InputSegmentationError)
+        return res.status(400).json({ error: error.message });
+      if (error instanceof SegmentedAnalysisError)
+        return res.status(502).json({
+          error: error.message,
+          processing: { completed: error.completed, total: error.total },
+        });
       if (error instanceof ExtractionOutputError)
         return res.status(502).json({
           error: error.message,

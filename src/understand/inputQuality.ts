@@ -1,6 +1,6 @@
 import { injection } from "../extract";
 
-export const requestLimit = 12_000;
+export const requestLimit = 24_000;
 export const fileLimit = 8 * 1024 * 1024;
 export const unclearMarker = /\[unclear\]/i;
 
@@ -39,7 +39,7 @@ export function assessInput(
         code: "request-too-long",
         kind: "processing",
         message:
-          "The request exceeds 12,000 characters. Shorten it or send one section at a time.",
+          "The request exceeds 24,000 characters. Shorten it or send one section at a time.",
       },
     ];
   const issues: InputQualityIssue[] = [];

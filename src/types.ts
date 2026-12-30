@@ -43,6 +43,7 @@ export type Result = {
   extractionDiagnostics?: ExtractionDiagnostic[];
   inputQuality?: InputQualityIssue[];
   sourceRevision?: number;
+  processing?: { completed: number; total: number };
   // The request, followed by any client answers.
   source: string;
   // The untouched request, set once answers have been added.

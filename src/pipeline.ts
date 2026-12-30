@@ -268,7 +268,7 @@ export function analyse(
   mode = "Local rules",
 ): Result {
   if (!source.trim() || source.length > requestLimit)
-    throw Error("Enter between 1 and 12,000 characters.");
+    throw Error("Enter between 1 and 24,000 characters.");
   extracted ??= localExtract(source);
   const warnings = [...extracted.warnings];
   const claims = reconcile(
