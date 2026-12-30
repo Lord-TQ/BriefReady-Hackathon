@@ -2,6 +2,13 @@ import type { understand } from "./understand/workItems";
 import type { ExtractionDiagnostic } from "./understand/diagnostics";
 import type { InputQualityIssue } from "./understand/inputQuality";
 import type { MeetingEvent } from "./understand/meeting";
+import type {
+  DeferredQuestion,
+  SuppressedQuestion,
+} from "./generate/questions";
+import type { DependencyGraph } from "./generate/dependencies";
+import type { VerificationSummary } from "./verify/qualityGate";
+import type { TaskReadiness } from "./generate/readiness";
 export const categories = [
   "Deliverable",
   "Feature",
@@ -30,6 +37,8 @@ export type Claim = {
   localizedQuestion?: string;
   affects?: string[];
   priority?: number;
+  basePriority?: number;
+  priorityReason?: string;
 };
 export type Candidate = {
   category: Category;
@@ -57,6 +66,11 @@ export type Result = {
   constraintIds?: string[];
   claims: Claim[];
   questions: Claim[];
+  suppressedQuestions?: SuppressedQuestion[];
+  deferredQuestions?: DeferredQuestion[];
+  dependencies?: Omit<DependencyGraph, "boosts">;
+  verification?: VerificationSummary;
+  readiness?: TaskReadiness[];
   warnings: string[];
   mode: string;
 };

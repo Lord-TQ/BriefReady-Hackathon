@@ -1,9 +1,12 @@
 import { nativeNegative, nativeTentative } from "./understand/multilingual";
 import { understand } from "./understand/workItems";
+import { selectQuestions } from "./generate/questions";
+import { buildDependencyGraph } from "./generate/dependencies";
+import { verifyClaims } from "./verify/qualityGate";
+import { evaluateReadiness } from "./generate/readiness";
 import type { Claim, Result } from "./types";
 import { injection, negative, span, tentative, vague } from "./extract";
 import { calendar, money } from "./facts";
-import { prioritise } from "./pipeline";
 
 export type Ask = {
   id: string;
@@ -310,12 +313,40 @@ export function applyAnswers(
       c === target ? made : drop.includes(c) ? [] : [c],
     );
   }
+  const derived = understand(source, next);
+  const depGraph = buildDependencyGraph(next, derived.workItems);
+  const selection = selectQuestions(next, {
+    dependencyBoosts: depGraph.boosts,
+  });
+  const nextById = new Map(next.map((c) => [c.id, c]));
+  const questions = selection.questions.map((q) => {
+    const target = nextById.get(q.id)!;
+    return { ...target, priority: q.priority, priorityReason: q.priorityReason };
+  });
+  const verification = verifyClaims(source, next, result.warnings);
+  const readiness = evaluateReadiness(
+    next,
+    derived.workItems,
+    verification,
+    depGraph,
+    { currentRevision: result.sourceRevision ?? 1 },
+  );
   return {
     ...result,
     request: result.request ?? result.source,
     source,
     claims: next,
-    ...understand(source, next),
-    questions: prioritise(next),
+    ...derived,
+    questions,
+    suppressedQuestions: selection.suppressed,
+    deferredQuestions: selection.deferred,
+    dependencies: {
+      edges: depGraph.edges,
+      byDecision: depGraph.byDecision,
+      byTask: depGraph.byTask,
+      cycles: depGraph.cycles,
+    },
+    verification,
+    readiness,
   };
 }
