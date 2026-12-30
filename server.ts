@@ -4,6 +4,9 @@ import { z } from "zod";
 import { existsSync } from "node:fs";
 import { validateFile, transcribe } from "./media";
 import { semantic } from "./gemini";
+import { projectRoutes } from "./projects";
+import { openStore } from "./store";
+import { databaseKey } from "./vault";
 import { ExtractionOutputError } from "./src/understand/diagnostics";
 import { assessInput, requestLimit } from "./src/understand/inputQuality";
 import {
@@ -105,16 +108,33 @@ app.post(
     }
   },
 );
+app.use(
+  "/api/projects",
+  projectRoutes(
+    openStore(
+      process.env.DATABASE_PATH || "data.local/briefready.db",
+      databaseKey(process.env.DATABASE_KEY, "keys.local/database.key"),
+    ),
+  ),
+);
 app.use("/api", ((_err, _req, res, _next) => {
   res.status(400).json({ error: "Invalid input." });
 }) as express.ErrorRequestHandler);
 if (process.argv.includes("--production")) app.use(express.static("dist"));
 else {
   const vite = await import("vite");
+  // Setting deny replaces the defaults that protect .env, so extend them.
+  const { deny } = (await vite.resolveConfig({}, "serve")).server.fs;
   app.use(
     (
       await vite.createServer({
-        server: { middlewareMode: true, hmr: false },
+        server: {
+          middlewareMode: true,
+          hmr: false,
+          // Vite serves files from this folder. Keep saved projects out of it.
+          fs: { deny: [...deny, "*.db", "*.db-journal"] },
+          watch: { ignored: ["**/*.db", "**/*.db-journal"] },
+        },
         appType: "spa",
       })
     ).middlewares,
