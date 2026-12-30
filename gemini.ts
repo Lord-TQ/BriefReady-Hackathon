@@ -465,6 +465,45 @@ function withExamples(localClaims: Claim[], claims: Claim[]) {
     ),
   );
 }
+// Gemini may report only a milestone. Propose the exact, explicit deliverable
+// to the reviewer once, never restore it after a rejection.
+function includePrototype(source: string, claims: Claim[]) {
+  const name = /\bprototype\b|\bprototipo\b|प्रोटोटाइप/gi;
+  if (
+    source.match(name)?.length !== 1 ||
+    claims.some((c) => c.category !== "Timeline" && c.value.match(name))
+  )
+    return;
+  const clause =
+    /(?:^|[.!।\n])\s*((?:(?:we|i) (?:need|want|require)|(?:please )?(?:deliver|build|create|provide|make|develop)) (?:a |an |the )?(?:(?:working|functional|clickable|interactive|fully functional) )?prototype|(?:a |the )?(?:working |functional )?prototype is required|necesitamos un prototipo funcional|हमें एक कार्यशील प्रोटोटाइप चाहिए)(?=\s*(?:[.!।]|$|(?:by|before|due on) \d))/i.exec(
+      source,
+    );
+  if (!clause) return;
+  const quote = clause[1],
+    start = clause.index + clause[0].length - quote.length;
+  const sentence = source.slice(start).split(/[.!।\n]/, 1)[0];
+  if (
+    tentative.test(sentence) ||
+    negative.test(sentence) ||
+    nativeNegative.test(sentence) ||
+    nativeTentative.test(sentence) ||
+    injection.test(sentence) ||
+    /\b(?:not|unless|instead|cancelled|example)\b/i.test(sentence)
+  )
+    return;
+  const value = /prototipo|प्रोटोटाइप/i.test(quote)
+    ? "Functional prototype"
+    : quote;
+  claims.push({
+    id: "",
+    category: "Deliverable",
+    status: "Confirmed",
+    value,
+    reason: "Explicit prototype request",
+    evidence: [span(source, start, quote)],
+  });
+}
+
 async function semanticWindow(source: string, call: typeof requestGemini) {
   const diagnostics: ExtractionDiagnostic[] = [];
   type DiagnosticCandidate = Pick<Candidate, "category" | "value" | "quote">;
@@ -608,6 +647,7 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
       evidence: [span(source, source.indexOf(c.quote), c.quote)],
     })),
   );
+  includePrototype(source, claims);
   // Translate the actual questions in the existing review pass. Only reuse
   // translations whose English question survives final verification unchanged.
   const draft = analyse(
