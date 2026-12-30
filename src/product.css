@@ -180,3 +180,41 @@ progress {
     display: none;
   }
 }
+.project-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.project-title h1 {
+  margin: 0;
+}
+.project-page td {
+  overflow-wrap: anywhere;
+}
+.project-page form {
+  margin-bottom: 18px;
+}
+@media (max-width: 760px) {
+  .project-page :is(table, tbody, tr, td) {
+    display: block;
+  }
+  .project-page th {
+    display: none;
+  }
+  .project-page tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .project-page td {
+    padding: 6px 0;
+    border: 0;
+  }
+  .project-page td:nth-child(3):before {
+    content: "Unresolved · ";
+  }
+  .project-page td:nth-child(4):before {
+    content: "Development · ";
+  }
+}

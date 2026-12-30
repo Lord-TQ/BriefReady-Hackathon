@@ -64,7 +64,13 @@ const captions = [
   "Features · Performance",
   "Logo · File formats",
 ];
-function App() {
+function App({
+  initialText,
+  update,
+}: {
+  initialText: string;
+  update: (count?: number) => void;
+}) {
   const [demo, setDemo] = useState(false);
   const [replayOpen, setReplayOpen] = useState(false);
   function openReplay() {
@@ -87,7 +93,7 @@ function App() {
   const [origin, setOrigin] = useState<Part[]>(),
     [previousOrigin, setPreviousOrigin] = useState<Part[]>();
   const names = (parts: Part[]) => parts.map((p) => p.name).join(", ");
-  const [source, setSource] = useState(""),
+  const [source, setSource] = useState(initialText),
     [sourceRevision, setSourceRevision] = useState(0),
     [result, setResult] = useState<Result>(),
     [step, setStep] = useState(0);
@@ -118,6 +124,16 @@ function App() {
   const current =
     result?.sourceRevision === sourceRevision &&
     (result.request ?? result.source) === source;
+  useEffect(() => {
+    if (sourceRevision || result)
+      update(
+        current
+          ? result?.claims.filter(
+              (c) => c.status !== "Confirmed" || flagged.includes(c.id),
+            ).length
+          : undefined,
+      );
+  }, [sourceRevision, result, flagged, current]);
   const attachmentHint = assessInput(source, !!origin?.length).find(
     ({ code }) => code === "missing-attachment",
   );

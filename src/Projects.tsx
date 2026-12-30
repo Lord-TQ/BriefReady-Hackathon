@@ -1,6 +1,19 @@
 import { useState, type ComponentType } from "react";
 import { LayoutDashboard, FolderOpen, FileText, Settings2 } from "lucide-react";
-import { Navigation, Button, Card, Field, Empty } from "./ui";
+import {
+  Dialog,
+  Table,
+  Tip,
+  Progress,
+  Badge,
+  Tabs,
+  Alert,
+  Navigation,
+  Button,
+  Card,
+  Field,
+  Empty,
+} from "./ui";
 import "./product.css";
 const destinations: Record<string, string> = {
   Client: "Client review and approvals require the shared project service.",
@@ -9,9 +22,43 @@ const destinations: Record<string, string> = {
   MID: "To compare a follow-up, open Scope Replay from an analysed request.",
   POST: "Maintenance history requires a delivered project record.",
 };
-export function Projects({ Workspace }: { Workspace: ComponentType }) {
+type Project = {
+  name: string;
+  demo?: boolean;
+  openCount?: number;
+  activity: string;
+};
+const initial: Project[] = [
+  { name: "My project", activity: "New draft" },
+  { name: "Juniper Studio", demo: true, activity: "Homepage review • Demo" },
+];
+export function Projects({
+  Workspace,
+}: {
+  Workspace: ComponentType<{
+    initialText: string;
+    update: (count?: number) => void;
+  }>;
+}) {
   const [page, go] = useState("Requirements");
-  const [name, rename] = useState("My project");
+  const [projects, setProjects] = useState(initial);
+  const [active, select] = useState(0);
+  const [draft, setDraft] = useState("");
+  const [filter, choose] = useState("All");
+  const [creating, create] = useState(false);
+  const name = projects[active].name;
+  function update(i: number, changes: Partial<Project>) {
+    setProjects((list) =>
+      list.map((p, j) => (j === i ? { ...p, ...changes } : p)),
+    );
+  }
+  function open(i: number) {
+    visit((list) => (list.includes(i) ? list : [...list, i]));
+    select(i);
+    go("Requirements");
+  }
+  const [visited, visit] = useState([0]);
+  const dashboard = page === "Dashboard" || page === "Projects";
   return (
     <>
       <div className="project-strip">
@@ -49,31 +96,149 @@ export function Projects({ Workspace }: { Workspace: ComponentType }) {
             >
               <Settings2 />
               {name}
+              {projects[active].demo ? " · Demo" : ""}
             </button>
           </Navigation>
         </div>
       </div>
-      <div hidden={page !== "Requirements"}>
-        <Workspace />
-      </div>
+      {projects.map(
+        (p, i) =>
+          visited.includes(i) && (
+            <div key={i} hidden={page !== "Requirements" || active !== i}>
+              <Workspace
+                initialText={
+                  p.demo
+                    ? "Build a website for Juniper Studio with a gallery and a contact form. No online payments."
+                    : ""
+                }
+                update={(openCount) =>
+                  update(i, {
+                    openCount,
+                    activity:
+                      openCount === undefined
+                        ? "Request edited"
+                        : "Analysis reviewed",
+                  })
+                }
+              />
+            </div>
+          ),
+      )}
       {page !== "Requirements" && (
         <main className="wrap project-page">
-          <h1>{page}</h1>
-          <Card>
-            {page === "Settings" ? (
-              <Field
-                label="Session project name"
-                value={name}
-                maxLength={60}
-                onChange={(e) => rename(e.target.value)}
-              />
-            ) : (
-              <Empty>{destinations[page] ?? name}</Empty>
+          <div className="project-title">
+            <h1>{page}</h1>
+            {dashboard && (
+              <Button className="primary" onClick={() => create(true)}>
+                + New project
+              </Button>
             )}
-            <Button onClick={() => go("Requirements")}>
-              Open requirements
-            </Button>
-          </Card>
+          </div>
+          <Alert>
+            Session only · Refreshing clears these projects and edits.
+          </Alert>
+          {dashboard ? (
+            <Card>
+              <Tabs
+                labels={["All", "Drafts", "Demo"]}
+                value={filter}
+                choose={choose}
+              />
+              <Table
+                columns={[
+                  "Project",
+                  "Status",
+                  "Unresolved",
+                  "Development",
+                  "Latest change",
+                ]}
+              >
+                {projects.map((p, i) =>
+                  filter === "All" ||
+                  Boolean(p.demo) === (filter === "Demo") ? (
+                    <tr key={i}>
+                      <td>
+                        <Button onClick={() => open(i)}>{p.name}</Button>
+                      </td>
+                      <td>
+                        <Badge>
+                          {p.demo
+                            ? "Demo · MID"
+                            : p.openCount === undefined
+                              ? "Draft"
+                              : "In review"}
+                        </Badge>
+                      </td>
+                      <td>{p.openCount ?? (p.demo ? "2 · Demo" : "—")}</td>
+                      <td>
+                        {p.demo ? (
+                          <Progress value={40} />
+                        ) : (
+                          <>
+                            Unavailable{" "}
+                            <Tip text="Development records require the project service." />
+                          </>
+                        )}
+                      </td>
+                      <td>{p.activity}</td>
+                    </tr>
+                  ) : null,
+                )}
+              </Table>
+            </Card>
+          ) : (
+            <>
+              <Card>
+                {page === "Settings" ? (
+                  <Field
+                    label="Session project name"
+                    value={name}
+                    maxLength={60}
+                    onChange={(e) =>
+                      update(active, { name: e.target.value || "Untitled" })
+                    }
+                  />
+                ) : (
+                  <Empty>{destinations[page] ?? name}</Empty>
+                )}
+                <Button onClick={() => go("Requirements")}>
+                  Open requirements
+                </Button>
+              </Card>
+            </>
+          )}
+          {creating && (
+            <Dialog title="New project" close={() => create(false)}>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!draft.trim()) return;
+                  setProjects([
+                    ...projects,
+                    { name: draft.trim(), activity: "New draft" },
+                  ]);
+                  setDraft("");
+                  create(false);
+                  open(projects.length);
+                }}
+              >
+                <Field
+                  autoFocus
+                  label="Project name"
+                  maxLength={60}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                />
+                <Button
+                  className="primary"
+                  type="submit"
+                  disabled={!draft.trim()}
+                >
+                  Create project
+                </Button>
+              </form>
+            </Dialog>
+          )}
         </main>
       )}
     </>
