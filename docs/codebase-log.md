@@ -104,3 +104,9 @@ Focused tests pass 19. TypeScript passed.
 src/understand/codeReview.ts, src/understand/features.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 20. TypeScript passed.
+
+## 13b. Keep consent flags separate from client text and verify inventory kinds
+
+scripts/inspect-source.ts, src/understand/codeContract.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 21. TypeScript passed.

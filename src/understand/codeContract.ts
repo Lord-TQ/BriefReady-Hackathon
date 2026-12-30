@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { features, statuses, topics } from "./features";
+import { vocabulary, features, statuses, topics } from "./features";
 import { interpretation } from "./codeReview";
 import { safePath, digest } from "./repository";
 const count = z.number().int().nonnegative(),
@@ -136,6 +136,12 @@ export const codebaseSchema = z
     const files = new Set(ctx.inventory.map((x) => x.file));
     const byId = new Map(ctx.observed.map((x) => [x.id, x]));
     return (
+      ctx.api.every((id) => byId.get(id)?.kind === "api") &&
+      ctx.technology.every((id) => byId.get(id)?.kind === "stack") &&
+      ctx.constraints.every((id) => byId.get(id)?.kind === "constraint") &&
+      ctx.database.every((id) =>
+        ["model", "schema"].includes(byId.get(id)?.kind ?? ""),
+      ) &&
       files.size === ctx.inspectedFiles &&
       files.size === ctx.inventory.length &&
       digest(
@@ -164,6 +170,11 @@ export const codebaseSchema = z
         (x) =>
           ctx.review.status === "reviewed" &&
           byId.get(x.id)?.excerpt === x.quote &&
+          vocabulary[x.topic].test(x.quote) &&
+          ["authentication-reference", "call"].includes(
+            byId.get(x.id)?.kind ?? "",
+          ) ===
+            (x.relation === "related-call") &&
           ctx.mappings.some(
             (m) =>
               m.topic === x.topic &&

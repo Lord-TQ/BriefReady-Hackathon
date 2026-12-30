@@ -1,12 +1,14 @@
-import { open } from "node:fs/promises";
+import { open, lstat } from "node:fs/promises";
 import { inspectRepository } from "../src/understand/codebase";
 import type { RepositoryInput } from "../src/understand/repository";
 
 const args = process.argv.slice(2);
+const options: string[] = [];
+while (args[0]?.startsWith("--")) options.push(args.shift()!);
 function flag(name: string) {
-  const i = args.indexOf(name);
+  const i = options.indexOf(name);
   if (i < 0) return false;
-  args.splice(i, 1);
+  options.splice(i, 1);
   return true;
 }
 const consent = flag("--consent-gemini"),
@@ -15,7 +17,7 @@ const consent = flag("--consent-gemini"),
   github = flag("--github");
 const [target, ...request] = args;
 async function source(): Promise<RepositoryInput> {
-  if (!target || (zip && github) || (privateRepo && !github))
+  if (options.length || !target || (zip && github) || (privateRepo && !github))
     throw Error("Expected a local directory, --zip archive or --github URL");
   if (github) {
     const readToken = privateRepo
@@ -25,6 +27,8 @@ async function source(): Promise<RepositoryInput> {
     return { kind: "github", url: target, readToken };
   }
   if (zip) {
+    if (!(await lstat(target)).isFile())
+      throw Error("Select a regular archive file");
     const h = await open(target, "r");
     try {
       const stat = await h.stat();

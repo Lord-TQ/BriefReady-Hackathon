@@ -435,3 +435,9 @@ test("checkout sessions are not sign-in evidence", () => {
     "no-evidence",
   );
 });
+test("a declaration cannot be substituted into the API inventory", async () => {
+  const a = await inspectRepository(
+    await archive({ "x.ts": "function Login(){}" }),
+  );
+  assert.equal(codebaseSchema.safeParse({ ...a, api: ["E1"] }).success, false);
+});
