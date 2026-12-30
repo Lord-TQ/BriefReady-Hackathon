@@ -250,6 +250,7 @@ export function Dashboard({
   problem,
   remote,
   browse,
+  live,
   showGraph,
 }: Shell & {
   load: () => void;
@@ -257,6 +258,7 @@ export function Dashboard({
   problem: string;
   remote: { id: string; name: string; role?: string; inbox?: number }[];
   browse: (id: string) => void;
+  live: () => void;
   showGraph: () => void;
 }) {
   const [query, search] = useState("");
@@ -302,6 +304,9 @@ export function Dashboard({
                 }}
               >
                 Start walkthrough <ArrowRight />
+              </button>
+              <button disabled={loading} onClick={live}>
+                Start live Juniper
               </button>
             </div>
           </section>

@@ -111,6 +111,7 @@ try {
   );
   await client.getByRole("textbox", { name: /Answer:/ }).fill("30 May 2027");
   await shot(client, "Client");
+  await click(client, "Review answers");
   await click(client, "Submit answers");
   await client.getByText("Response recorded.").waitFor();
   await click(dev, "Refresh activity");

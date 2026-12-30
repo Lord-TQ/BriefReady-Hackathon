@@ -1,5 +1,5 @@
 import { Chrome, Dashboard } from "./WorkspaceChrome";
-import { listProjects, restore, explain, type Saved } from "./projectApi";
+import { api, listProjects, restore, explain, type Saved } from "./projectApi";
 import { juniper } from "./juniper";
 import { join } from "./origin";
 import { Account } from "./Account";
@@ -82,6 +82,42 @@ export function Projects({
     const id = location.hash.match(/^#project=([a-f0-9-]{36})$/)?.[1];
     if (id) void browse(id);
   }, []);
+  useEffect(() => {
+    if (page === "POST" && projects[active].saved)
+      void listProjects()
+        .then(setRemote)
+        .catch((e) => setProblem(explain(e)));
+  }, [page, active]);
+  async function createSaved(name: string, source = "", parentId?: string) {
+    if (
+      loading ||
+      !confirm(
+        parentId
+          ? "Save this support request as a linked project? Invite clients separately."
+          : "Create a saved Juniper project? Use Share to invite a client in another browser, then open Inbox for the clothing request.",
+      )
+    )
+      return;
+    setLoading(true);
+    setProblem("");
+    try {
+      await listProjects();
+      const child = await api("", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          parentId,
+          state: { source, sourceRevision: 1 },
+        }),
+      });
+      await browse(child.id);
+    } catch (e) {
+      setProblem(explain(e));
+    } finally {
+      setLoading(false);
+    }
+  }
   const name = projects[active].name;
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -132,6 +168,8 @@ export function Projects({
     <div className="studioShell">
       <Chrome {...shell} />
       <div className="canvas">
+        {!dashboard && problem && <p role="alert">{problem}</p>}
+        {loading && <p role="status">Opening projects…</p>}
         {dashboard && (
           <Dashboard
             {...shell}
@@ -140,6 +178,7 @@ export function Projects({
             load={() => browse()}
             problem={problem}
             browse={browse}
+            live={() => createSaved("Juniper Studio · Live")}
             showGraph={() => {
               open(1);
               visit("Dependencies");
@@ -256,19 +295,46 @@ export function Projects({
                     update(i, { saved, activity: "Saved snapshot" })
                   }
                   intake={intake}
-                  maintenance={p.parent !== undefined}
+                  maintenance={!!p.saved?.parentId || p.parent !== undefined}
                   intent={p.intent}
                   viewMode={mode}
                   role={i === active ? page : "Inactive"}
                   previous={
-                    p.parent === undefined ? undefined : () => open(p.parent!)
+                    p.saved?.parentId
+                      ? () => browse(p.saved!.parentId!)
+                      : p.parent === undefined
+                        ? undefined
+                        : () => open(p.parent!)
                   }
-                  history={projects.flatMap((child, j) =>
-                    child.parent === i
-                      ? [{ name: child.name, open: () => open(j) }]
-                      : [],
-                  )}
+                  history={
+                    p.saved
+                      ? remote
+                          .filter((x) => x.parentId === p.saved!.id)
+                          .map((x) => ({
+                            name: x.name,
+                            open: () => browse(x.id),
+                          }))
+                      : projects.flatMap((child, j) =>
+                          child.parent === i
+                            ? [{ name: child.name, open: () => open(j) }]
+                            : [],
+                        )
+                  }
                   startCycle={(kind, text) => {
+                    if (p.saved) {
+                      void createSaved(
+                        p.name.slice(0, 32) +
+                          " · " +
+                          kind +
+                          " " +
+                          (remote.filter((x) => x.parentId === p.saved!.id)
+                            .length +
+                            1),
+                        text,
+                        p.saved.id,
+                      );
+                      return;
+                    }
                     const count =
                       projects.filter((x) => x.parent === i).length + 1;
                     setProjects([

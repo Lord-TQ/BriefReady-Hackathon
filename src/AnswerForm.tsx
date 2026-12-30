@@ -16,10 +16,14 @@ const months =
     " ",
   );
 export function AnswerFields({
+  budget = [],
+  offset = 0,
   list,
   answers,
   onChange,
 }: {
+  budget?: string[];
+  offset?: number;
   list: Ask[];
   answers: Answers;
   onChange: (a: Answers) => void;
@@ -44,13 +48,19 @@ export function AnswerFields({
         return (
           <fieldset key={a.id} className="answer">
             <legend>
-              {i + 1}. {a.question}
+              {i + 1 + offset}. {a.question}
             </legend>
             {a.affects.length > 0 && (
               <small>This affects: {a.affects.join(", ").toLowerCase()}</small>
             )}
             <div className="chips">
-              {[...options, unsure].map((o) => {
+              {[
+                ...new Set([
+                  ...(a.category === "Budget" ? budget : []),
+                  ...options,
+                  unsure,
+                ]),
+              ].map((o) => {
                 const on = many ? picked.includes(o) : value === o;
                 return (
                   <button

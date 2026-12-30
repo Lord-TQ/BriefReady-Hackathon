@@ -50,6 +50,7 @@ try {
     .getByRole("textbox", { name: /Answer:/ })
     .first()
     .fill("30 May 2027");
+  await click("Review answers", client);
   await click("Submit answers", client);
   await client.getByText("Response recorded.").waitFor();
   await click("Refresh activity");

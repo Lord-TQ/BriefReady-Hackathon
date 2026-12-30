@@ -72,6 +72,13 @@ try {
   await p.getByText(/Earlier request/).waitFor();
   await start();
   await p.getByText(/Scan complete/).waitFor({ timeout: 20000 });
+  await p.locator(".changeGroups > summary").click();
+  assert.match(
+    await p.locator(".changeGroups").innerText(),
+    /Snapshot [a-f0-9]{12}/,
+  );
+  await p.locator(".changeGroups details summary").first().click();
+  assert.match(await p.locator(".changeGroups").innerText(), /checkout.ts/);
   await stage("Developer");
   await p
     .getByText(/checkout.ts ·/)

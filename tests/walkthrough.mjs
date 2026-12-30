@@ -1,5 +1,5 @@
 import { chromium } from "playwright";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 const b = await chromium.launch(
@@ -54,12 +54,18 @@ try {
       assert.match(md, /Juniper Studio/);
       assert.match(md, /30000/);
       const bytes = await p.pdf({ format: "A4" });
+      mkdirSync("test-results", { recursive: true });
+      writeFileSync("test-results/Juniper-report.md", md);
+      writeFileSync("test-results/Juniper-report.pdf", bytes);
       const pdf = await getDocument({ data: new Uint8Array(bytes) }).promise;
       let all = "";
-      for (let n = 1; n <= pdf.numPages; n++)
-        all += (await (await pdf.getPage(n)).getTextContent()).items
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const pageText = (await (await pdf.getPage(n)).getTextContent()).items
           .map((i) => i.str)
           .join(" ");
+        assert.ok(pageText.trim(), "Blank report page " + n);
+        all += pageText;
+      }
       assert.match(all, /Juniper Studio/);
       assert.match(all, /30000/);
       assert.doesNotMatch(all, /Dashboard|Quick guide/);

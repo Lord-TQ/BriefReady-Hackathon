@@ -1,4 +1,5 @@
 import { CodebaseGuidance } from "./CodebaseGuidance";
+import { ProgressLog } from "./Sharing";
 import { api, explain } from "./projectApi";
 import { useState, useRef } from "react";
 import type { Props } from "./RoleViews";
@@ -354,24 +355,58 @@ function Scan({ scan: s }: { scan: CodebaseContext }) {
       </p>
       <details className="changeGroups">
         <summary>Potential changes · review before acting</summary>
-        {[
-          ["Add", /Addition/i],
-          ["Modify", /Modification|reuse/i],
-          ["Remove", /Removal/i],
-          ["Preserve", /preserv/i],
-        ].map(([label, re]) => {
-          const hints = s.warnings.filter((x) => (re as RegExp).test(x));
-          return (
-            <article key={String(label)}>
-              <strong>{String(label)}</strong>
-              {hints.length ? (
-                hints.map((x) => <p key={x}>{x}</p>)
-              ) : (
-                <p>No explicit suggestion.</p>
-              )}
-            </article>
-          );
-        })}
+        <p>
+          Local analysis · Human review required. Import links indicate possible
+          impact.
+        </p>
+        {!s.changes && (
+          <p>Rescan to see structured changes for this snapshot.</p>
+        )}
+        {["Add", "Modify", "Remove", "Preserve"].map((label) => (
+          <section key={label}>
+            <h3>{label}</h3>
+            {!s.changes?.some((c) => c.action === label) && (
+              <p>No explicit suggestion.</p>
+            )}
+            {s.changes
+              ?.filter((c) => c.action === label)
+              .map((c, i) => (
+                <article key={i}>
+                  <strong>{c.feature}</strong> · {c.grade} ·{" "}
+                  {c.requirementIds.join(", ") || "No linked requirement"}
+                  <p>
+                    <q>{c.source.quote}</q> · {c.reason}
+                  </p>
+                  <small>Snapshot {c.snapshot.slice(0, 12)}</small>
+                  {c.files.map((f) => (
+                    <p key={f}>{f}</p>
+                  ))}
+                  {c.evidence.map((id) => {
+                    const fact = refs.get(id);
+                    return (
+                      fact && (
+                        <details key={id}>
+                          <summary>
+                            {id} · {fact.file} · {fact.line || "path"}
+                          </summary>
+                          <code>{fact.excerpt}</code>
+                        </details>
+                      )
+                    );
+                  })}
+                  {s.imports
+                    ?.filter(
+                      (x) => c.files.includes(x.from) || c.files.includes(x.to),
+                    )
+                    .map((x, j) => (
+                      <p key={j}>
+                        Import · {x.from} line {x.line} → {x.to}
+                      </p>
+                    ))}
+                </article>
+              ))}
+          </section>
+        ))}
       </details>
       <h3>Observed source</h3>
       {groups.map(([title, ids]) => (
@@ -535,12 +570,12 @@ function Readiness() {
     </Card>
   );
 }
-const edges = [
+const demoEdges = [
   { from: "R1", to: "T1", why: "The grid uses the selected photos." },
   { from: "R1", to: "T2", why: "Captions need the final image set." },
   { from: "R2", to: "T3", why: "Routing needs a recipient." },
 ];
-const positions: Record<string, [number, number]> = {
+const demoPositions: Record<string, [number, number]> = {
   R1: [18, 92],
   T1: [380, 20],
   T2: [380, 164],
@@ -549,16 +584,52 @@ const positions: Record<string, [number, number]> = {
   T4: [380, 440],
   T5: [18, 440],
 };
-function Dependencies() {
-  const [selected, select] = useState("R2");
+function Dependencies({
+  live,
+}: {
+  live?: NonNullable<Props["standing"]["data"]>;
+}) {
+  const categories = new Map(live?.requirements.map((r) => [r.id, r.category]));
+  const work = live
+    ? [
+        ...live.requirements.map((r) => ({
+          id: r.id,
+          title: r.value,
+          kind: "Requirement",
+          module: r.category,
+          state: r.ready
+            ? "Ready for development"
+            : r.approved
+              ? "Approved"
+              : r.confirmed
+                ? "Awaiting approval"
+                : "Awaiting clarification",
+          reason: r.reason,
+        })),
+        ...live.tasks.map((t) => ({
+          ...t,
+          module: categories.get(t.claimId) ?? "Other",
+        })),
+      ]
+    : demoWork;
+  const edges = live
+    ? live.dependencies.edges
+    : demoEdges.map((e) => ({ ...e, hard: true }));
+  const [selected, select] = useState(live ? work[0]?.id : "R2");
   const [module, filter] = useState("");
   const [zoom, scale] = useState(1);
   const drag = useRef<{ x: number; y: number } | undefined>(undefined);
-  const nodes = demoWork.filter((n) => !module || n.module === module);
-  const links = edges.filter(
-    (e) =>
-      nodes.some((n) => n.id === e.from) && nodes.some((n) => n.id === e.to),
-  );
+  const nodes = work.filter((n) => !module || n.module === module);
+  const positions: Record<string, [number, number]> = live ? {} : demoPositions;
+  let left = 0,
+    right = 0;
+  if (live)
+    for (const n of nodes)
+      positions[n.id] =
+        n.kind === "Task" ? [380, 20 + 144 * right++] : [18, 20 + 144 * left++];
+  const height = live ? Math.max(300, 40 + 144 * Math.max(left, right)) : 580;
+  const visible = new Set(nodes.map((n) => n.id));
+  const links = edges.filter((e) => visible.has(e.from) && visible.has(e.to));
   const relevant = links.filter(
     (e) => e.from === selected || e.to === selected,
   );
@@ -567,8 +638,11 @@ function Dependencies() {
     <Card>
       <h2>Dependency graph</h2>
       <p>
-        Demo · Fictional requirements and tasks. Arrows run from prerequisite to
-        dependent work. Drag the background to pan.
+        {live
+          ? "Saved project · Solid lines show hard dependencies, dashed lines show related work."
+          : "Demo · Fictional requirements and tasks."}{" "}
+        Arrows run from prerequisite to dependent work. Drag the background to
+        pan.
       </p>
       <div className="reg-tools">
         <select
@@ -577,14 +651,13 @@ function Dependencies() {
           onChange={(e) => {
             filter(e.target.value);
             select(
-              demoWork.find(
-                (n) => !e.target.value || n.module === e.target.value,
-              )!.id,
+              work.find((n) => !e.target.value || n.module === e.target.value)!
+                .id,
             );
           }}
         >
           <option value="">All modules</option>
-          {[...new Set(demoWork.map((x) => x.module))].map((m) => (
+          {[...new Set(work.map((x) => x.module))].map((m) => (
             <option key={m}>{m}</option>
           ))}
         </select>
@@ -625,36 +698,59 @@ function Dependencies() {
         <div
           style={{
             width: 660 * zoom,
-            height: 580 * zoom,
+            height: height * zoom,
             overflow: "hidden",
             margin: "auto",
           }}
         >
           <div
             className="graph-plane"
-            style={{ transform: "scale(" + zoom + ")" }}
+            style={{ height, transform: "scale(" + zoom + ")" }}
           >
-            <svg width="660" height="580" aria-hidden="true">
+            <svg
+              style={{ height }}
+              width="660"
+              height={height}
+              aria-hidden="true"
+            >
               {links.map((e) => {
                 const [x, y] = positions[e.from],
                   [u, v] = positions[e.to];
                 return (
                   <g
-                    key={e.to}
+                    key={e.from + "-" + e.to}
                     style={{
                       color: relevant.includes(e) ? "#136c53" : "#8a9c95",
                     }}
                   >
                     <path
+                      strokeDasharray={e.hard ? undefined : "6 5"}
                       d={
-                        "M" +
-                        (x + 248) +
-                        " " +
-                        (y + 57) +
-                        " L" +
-                        (u - 10) +
-                        " " +
-                        (v + 57)
+                        x === u
+                          ? "M" +
+                            x +
+                            " " +
+                            (y + 57) +
+                            " C" +
+                            (x - 17) +
+                            " " +
+                            (y + 57) +
+                            " " +
+                            (x - 17) +
+                            " " +
+                            (v + 57) +
+                            " " +
+                            (u - 10) +
+                            " " +
+                            (v + 57)
+                          : "M" +
+                            (x + 248) +
+                            " " +
+                            (y + 57) +
+                            " L" +
+                            (u - 10) +
+                            " " +
+                            (v + 57)
                       }
                       stroke="currentColor"
                       strokeWidth="3"
@@ -682,7 +778,15 @@ function Dependencies() {
                 <small>
                   {n.kind} · {n.id}
                 </small>
-                {n.title}
+                <span
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {n.title}
+                </span>
                 <small>{n.state}</small>
               </button>
             ))}
@@ -693,8 +797,8 @@ function Dependencies() {
         <h3>{node?.title}</h3>
         <p>{node?.reason}</p>
         {relevant.map((e) => (
-          <p key={e.to}>
-            {e.from} → {e.to} · {e.why}
+          <p key={e.from + "-" + e.to}>
+            {e.from} → {e.to} · {e.hard ? "Hard" : "Soft"} · {e.why}
           </p>
         ))}
       </div>
@@ -721,7 +825,7 @@ function Dependencies() {
     </Card>
   );
 }
-function Timeline({ claims, inspect }: Props) {
+function Timeline({ claims, inspect, saved, isSample }: Props) {
   const dates = claims.filter((c) => c.category === "Timeline");
   const milestones = [
     [
@@ -773,18 +877,28 @@ function Timeline({ claims, inspect }: Props) {
         )}
       </Card>
       <Card>
-        <h2>Milestone timeline · Demo</h2>
-        <p>Fictional Juniper Studio records</p>
-        <ol className="milestones">
-          {milestones.map(([title, state, description, date]) => (
-            <li key={title}>
-              <Badge>{state}</Badge>
-              <h3>{title}</h3>
-              <p>{description}</p>
-              <small>{date}</small>
-            </li>
-          ))}
-        </ol>
+        {!isSample ? (
+          saved ? (
+            <ProgressLog id={saved.id} />
+          ) : (
+            <p>Save this project to track milestones.</p>
+          )
+        ) : (
+          <>
+            <h2>Milestone timeline · Demo</h2>
+            <p>Fictional Juniper Studio records</p>
+            <ol className="milestones">
+              {milestones.map(([title, state, description, date]) => (
+                <li key={title}>
+                  <Badge>{state}</Badge>
+                  <h3>{title}</h3>
+                  <p>{description}</p>
+                  <small>{date}</small>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
       </Card>
     </div>
   );
@@ -827,13 +941,14 @@ function ReadinessPanel(props: Props & { links?: boolean }) {
       <Button onClick={refresh}>Refresh readiness</Button>
       {props.links ? (
         <>
+          <Dependencies live={data} key={data.version} />
           {data.dependencies.edges.map((e, i) => (
             <article className="dependencyLine" key={i}>
               <strong>
                 {label(e.from)} → {label(e.to)}
               </strong>
               <p>
-                {e.hard ? "Blocked" : "Related"} · {e.why}
+                {e.hard ? "Hard dependency" : "Related"} · {e.why}
               </p>
             </article>
           ))}
