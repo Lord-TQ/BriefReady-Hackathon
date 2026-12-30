@@ -301,35 +301,37 @@ function Attachment({
               ) : (
                 <small>{cue.replace("Image · ", "")}</small>
               )}
-              {s.speakerLabel && (
-                <small>Speaker label · Identity unverified</small>
-              )}
-              {unclearMarker.test(s.text) && (
-                <small className="red">
-                  Unclear passage · Check the source
-                </small>
-              )}
-              {original.current[i] && original.current[i].text !== s.text && (
-                <details>
-                  <summary>Original extraction</summary>
-                  <p dir="auto">{original.current[i].text}</p>
-                </details>
-              )}
-              {/* The wrapper holds a copy of the text so the box fits it. */}
-              <div className="grow" data-text={s.text}>
-                <textarea
-                  aria-label={"Review " + item.name + " segment " + (i + 1)}
-                  rows={1}
-                  dir="auto"
-                  value={s.text}
-                  onChange={(e) =>
-                    onChange(
-                      item.segments.map((x, j) =>
-                        j === i ? { ...x, text: e.target.value } : x,
-                      ),
-                    )
-                  }
-                />
+              <div className="cue-review">
+                {s.speakerLabel && (
+                  <small>Speaker label · Identity unverified</small>
+                )}
+                {unclearMarker.test(s.text) && (
+                  <small className="red">
+                    Unclear passage · Check the source
+                  </small>
+                )}
+                {original.current[i] && original.current[i].text !== s.text && (
+                  <details>
+                    <summary>Original extraction</summary>
+                    <p dir="auto">{original.current[i].text}</p>
+                  </details>
+                )}
+                {/* The wrapper holds a copy of the text so the box fits it. */}
+                <div className="grow" data-text={s.text}>
+                  <textarea
+                    aria-label={"Review " + item.name + " segment " + (i + 1)}
+                    rows={1}
+                    dir="auto"
+                    value={s.text}
+                    onChange={(e) =>
+                      onChange(
+                        item.segments.map((x, j) =>
+                          j === i ? { ...x, text: e.target.value } : x,
+                        ),
+                      )
+                    }
+                  />
+                </div>
               </div>
             </React.Fragment>
           );

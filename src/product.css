@@ -269,3 +269,28 @@ progress {
 .source-citation small {
   margin-bottom: 4px;
 }
+.cue-review {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cue-review summary {
+  cursor: pointer;
+  color: var(--green);
+}
+.segments .ref,
+.segments > small {
+  max-width: 180px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .segments {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .segments .ref,
+  .segments > small {
+    max-width: 100%;
+  }
+  .project-page article {
+    overflow-wrap: anywhere;
+  }
+}
