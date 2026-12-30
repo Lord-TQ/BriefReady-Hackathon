@@ -39,6 +39,7 @@ type Item = Part & {
   cloud: boolean;
   error: string;
   pdf?: PdfPages;
+  attempted?: boolean;
 };
 
 async function pdfText(file: File): Promise<PdfPages> {
@@ -143,9 +144,27 @@ async function transcribe(item: Item): Promise<Partial<Item>> {
       method: "POST",
       headers: { "Content-Type": item.kind, "X-Upload-Consent": "yes" },
       body: item.file,
+      signal: AbortSignal.timeout(100000),
     });
     if (r.ok) {
       const segments: Segment[] = await r.json();
+      if (
+        !Array.isArray(segments) ||
+        !segments.length ||
+        segments.some(
+          (s) =>
+            !s ||
+            typeof s.text !== "string" ||
+            !s.text.trim() ||
+            !(s.location === null || Number.isFinite(s.location)) ||
+            (s.speakerLabel !== undefined &&
+              typeof s.speakerLabel !== "string") ||
+            (s.section !== undefined && typeof s.section !== "string"),
+        )
+      )
+        return {
+          error: "Incomplete transcription. Retry or remove this file.",
+        };
       return {
         segments: item.pdf ? mergePdfPages(item.pdf, segments) : segments,
         error: "",
@@ -177,6 +196,12 @@ function Attachment({
   onRemove: () => void;
 }) {
   const [url, setUrl] = useState("");
+  const [playbackError, setPlaybackError] = useState(false);
+  const original = useRef<Segment[]>([]);
+  useEffect(() => {
+    if (!original.current.length && item.segments.length)
+      original.current = item.segments;
+  }, [item.segments]);
   const audio = useRef<HTMLAudioElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const isAudio = item.kind.startsWith("audio"),
@@ -210,12 +235,36 @@ function Attachment({
           Remove
         </button>
       </div>
+      {url && (
+        <a className="ref" download={item.name} href={url}>
+          Download original
+        </a>
+      )}
+      {playbackError && (
+        <p role="alert">
+          Playback unavailable. Check the original file on your device.
+        </p>
+      )}
       {isImage && url && <img src={url} alt={item.name} />}
       {isAudio && url && <audio ref={audio} controls src={url} />}
       {isVideo && url && (
         <video ref={video} controls preload="metadata" src={url} />
       )}
-      {item.error && <p className="warn">{item.error}</p>}
+      <small>
+        {Math.ceil(item.file.size / 1024)} KB ·{" "}
+        {item.error
+          ? "Needs attention"
+          : item.segments.length
+            ? "Ready for review"
+            : item.cloud
+              ? "Awaiting transcription"
+              : "Reading file"}
+      </small>
+      {item.error && (
+        <p role="alert" className="warn">
+          {item.error}
+        </p>
+      )}
       <div className="segments">
         {item.segments.map((s, i) => {
           const place =
@@ -241,7 +290,10 @@ function Attachment({
                     const player = audio.current ?? video.current;
                     if (!player) return;
                     player.currentTime = start;
-                    player.play();
+                    player
+                      .play()
+                      .then(() => setPlaybackError(false))
+                      .catch(() => setPlaybackError(true));
                   }}
                 >
                   {cue}
@@ -249,20 +301,37 @@ function Attachment({
               ) : (
                 <small>{cue.replace("Image · ", "")}</small>
               )}
-              {/* The wrapper holds a copy of the text so the box fits it. */}
-              <div className="grow" data-text={s.text}>
-                <textarea
-                  aria-label={"Review " + item.name + " segment " + (i + 1)}
-                  rows={1}
-                  value={s.text}
-                  onChange={(e) =>
-                    onChange(
-                      item.segments.map((x, j) =>
-                        j === i ? { ...x, text: e.target.value } : x,
-                      ),
-                    )
-                  }
-                />
+              <div className="cue-review">
+                {s.speakerLabel && (
+                  <small>Speaker label · Identity unverified</small>
+                )}
+                {unclearMarker.test(s.text) && (
+                  <small className="red">
+                    Unclear passage · Check the source
+                  </small>
+                )}
+                {original.current[i] && original.current[i].text !== s.text && (
+                  <details>
+                    <summary>Original extraction</summary>
+                    <p dir="auto">{original.current[i].text}</p>
+                  </details>
+                )}
+                {/* The wrapper holds a copy of the text so the box fits it. */}
+                <div className="grow" data-text={s.text}>
+                  <textarea
+                    aria-label={"Review " + item.name + " segment " + (i + 1)}
+                    rows={1}
+                    dir="auto"
+                    value={s.text}
+                    onChange={(e) =>
+                      onChange(
+                        item.segments.map((x, j) =>
+                          j === i ? { ...x, text: e.target.value } : x,
+                        ),
+                      )
+                    }
+                  />
+                </div>
               </div>
             </React.Fragment>
           );
@@ -330,7 +399,7 @@ export function Importer({
   async function send() {
     for (const item of waiting) {
       setWorking(item.name);
-      patch(item.id, await transcribe(item));
+      patch(item.id, { ...(await transcribe(item)), attempted: true });
     }
     setWorking("");
   }
@@ -370,7 +439,9 @@ export function Importer({
     }))
     .filter((p) => p.segments.length);
   const length = (used && used + 1) + join(parts).length;
-  const unread = items.some((i) => !i.segments.length);
+  const unread = items.some(
+    (i) => !i.segments.length || i.segments.some((s) => !s.text.trim()),
+  );
   const unclear = items.some((item) =>
     item.segments.some(({ text }) => unclearMarker.test(text)),
   );
@@ -401,6 +472,13 @@ export function Importer({
           if (!locked) close();
         }}
         className="import"
+        aria-label="Add attachments"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (!locked && e.dataTransfer.files.length)
+            add([...e.dataTransfer.files]);
+        }}
       >
         {open && (
           <>
@@ -423,6 +501,13 @@ export function Importer({
                   " documents of 8 MB each. Audio, images and video need a Gemini key on the server."}{" "}
               Word, text and text-layer PDF files are read in your browser.
             </p>
+            <div className="drop-note">
+              Drop files here{" "}
+              <small>
+                {accept(available).replaceAll(",", " · ")} · Text up to 50 KB ·
+                PDF up to 30 pages
+              </small>
+            </div>
             <div className="tools">
               <label className="pick">
                 <Paperclip />
@@ -475,7 +560,10 @@ export function Importer({
             {working && (
               <p className="mode" role="status">
                 <Loader2 className="spin" />
-                Reading {working}…
+                {items.some((i) => i.name === working && i.cloud)
+                  ? "Transcribing"
+                  : "Reading"}{" "}
+                {working}…
               </p>
             )}
             {waiting.length > 0 && (
@@ -486,7 +574,8 @@ export function Importer({
                   process. Obtain consent before recording others.
                 </p>
                 <button className="primary" disabled={locked} onClick={send}>
-                  Send {waiting.length > 1 ? waiting.length + " files " : ""}to
+                  {waiting.some((i) => i.attempted) ? "Retry sending" : "Send"}{" "}
+                  {waiting.length > 1 ? waiting.length + " files " : ""}to
                   Gemini for transcription
                 </button>
               </>
@@ -502,7 +591,7 @@ export function Importer({
                   {length.toLocaleString()} / {requestLimit.toLocaleString()} in
                   total.
                   {unread
-                    ? " Transcribe or remove the remaining files."
+                    ? " Complete blank segments, transcribe or remove remaining files."
                     : unclear
                       ? " Resolve any [unclear] markers in the reviewed text first."
                       : ""}

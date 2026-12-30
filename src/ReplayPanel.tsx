@@ -15,7 +15,8 @@ import {
   FileCheck2,
 } from "lucide-react";
 import type { Result, Claim } from "./types";
-import { analyse } from "./pipeline";
+import { sections, analyse } from "./pipeline";
+import { saveMarkdown } from "./ProjectExports";
 import { Importer } from "./import";
 import { join, typed } from "./origin";
 import {
@@ -30,6 +31,7 @@ import {
 import "./replay.css";
 
 export function Replay({
+  suggested,
   result,
   base,
   available,
@@ -38,6 +40,7 @@ export function Replay({
   demo,
   edited,
 }: {
+  suggested?: string;
   result: Result;
   base: Claim[];
   available: boolean;
@@ -46,7 +49,7 @@ export function Replay({
   demo: boolean;
   edited: boolean;
 }) {
-  const [text, setText] = useState(demo ? followup : "");
+  const [text, setText] = useState(demo ? followup : (suggested ?? ""));
   const [incoming, setIncoming] = useState<Result | undefined>(() =>
     demo ? analyse(followup) : undefined,
   );
@@ -141,6 +144,24 @@ export function Replay({
           from source findings only.
         </p>
       )}
+      {incoming && suggested && suggested !== text && (
+        <p className="warn">
+          This comparison uses an earlier follow-up. Select Edit follow-up, then
+          Use MID draft to review the new message.
+        </p>
+      )}
+      {!incoming && suggested && suggested !== text && (
+        <button
+          className="quiet"
+          disabled={busy}
+          onClick={() => {
+            if (!text || confirm("Replace this follow-up with the MID draft?"))
+              setText(suggested);
+          }}
+        >
+          Use MID draft
+        </button>
+      )}
       {!incoming ? (
         <div className="grid composer">
           <section className="panel">
@@ -226,6 +247,26 @@ export function Replay({
               {w}
             </p>
           ))}
+          <details className="impact-trace surface">
+            <summary>Compare original and proposed briefs</summary>
+            <p>
+              Source findings · {plan.pending.length} decisions still open.
+              Draft changes require approval.
+            </p>
+            <div className="brief-pair">
+              {[base, plan.claims].map((claims, i) => (
+                <section key={i}>
+                  <h2>{i ? "Proposed scope" : "Original scope"}</h2>
+                  {sections(claims).map((row) => (
+                    <article key={row.title}>
+                      <strong>{row.title}</strong>
+                      <p>{row.body}</p>
+                    </article>
+                  ))}
+                </section>
+              ))}
+            </div>
+          </details>
           <div className="replay-layout">
             <div className="changes">
               <div className="row">
@@ -399,6 +440,33 @@ export function Replay({
                 </div>
               </div>
               <div className="impact-body">
+                <details className="impact-trace">
+                  <summary>
+                    Decision impact · {plan.proposed.length} proposed
+                  </summary>
+                  {changes.map((c) => (
+                    <article key={c.next.id}>
+                      <strong>
+                        {c.kind} ·{" "}
+                        {choices[c.next.id] ??
+                          (c.kind === "Repeated"
+                            ? "Repeated"
+                            : "Pending review")}
+                      </strong>
+                      <p>Original · {c.prior?.value ?? "No linked finding"}</p>
+                      <p>Requested · {c.next.value}</p>
+                      {c.next.affects?.length ? (
+                        <p>Affects · {c.next.affects.join(", ")}</p>
+                      ) : null}
+                      {c.clarification && <p>{c.clarification}</p>}
+                      {shift(c) && <p>Requested date change · {shift(c)}</p>}
+                    </article>
+                  ))}
+                  <p>
+                    Effort, cost, dependency and rework estimates are
+                    unavailable. Date differences describe the request only.
+                  </p>
+                </details>
                 <div className="switch">
                   {["Impact", "Client reply", "Revision"].map((t, i) => (
                     <button
@@ -490,6 +558,20 @@ export function Replay({
                       <Copy />
                       Copy {view === 1 ? "reply" : "revision"}
                     </button>
+                    {view === 2 && (
+                      <button
+                        className="quiet"
+                        disabled={!changes.length || !!plan.pending.length}
+                        onClick={() =>
+                          saveMarkdown(
+                            "BriefReady-proposed-revision",
+                            plan.draft,
+                          )
+                        }
+                      >
+                        Download revision summary
+                      </button>
+                    )}
                     {!!plan.pending.length && (
                       <small>
                         Review the remaining {plan.pending.length} before

@@ -401,3 +401,43 @@ aside.impact {
 .pair q + q {
   margin-top: 8px;
 }
+.impact-trace {
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.impact-trace summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--green);
+  padding: 10px 0;
+}
+.impact-trace article {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.impact-trace p {
+  font-size: 14px;
+  line-height: 1.55;
+  margin: 6px 0;
+}
+.brief-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.brief-pair section {
+  padding: 16px;
+  background: #f7f6f0;
+  border-radius: 12px;
+}
+.brief-pair section + section {
+  background: var(--wash);
+}
+.brief-pair p {
+  white-space: pre-wrap;
+}
+@media (max-width: 650px) {
+  .brief-pair {
+    grid-template-columns: 1fr;
+  }
+}
