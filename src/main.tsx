@@ -522,6 +522,7 @@ function App({
                       ref={box}
                       aria-label="Client request"
                       disabled={busy}
+                      dir="auto"
                       value={source}
                       onChange={(e) => change(e.target.value)}
                       placeholder={
@@ -737,6 +738,11 @@ function App({
                 <div className="mode">
                   <ShieldCheck />
                   {result.mode} ·{" "}
+                  {result.language && (
+                    <span>
+                      Detected language · <bdi>{result.language}</bdi>
+                    </span>
+                  )}{" "}
                   {ai && result.mode.startsWith("Gemini")
                     ? "Check AI interpretations before sharing."
                     : "Review all findings before sharing."}
@@ -766,7 +772,9 @@ function App({
                         {result.request && " and client answers"}
                       </h2>
                       {previousOrigin && <small>{names(previousOrigin)}</small>}
-                      <div className="source">{highlight()}</div>
+                      <div className="source" dir="auto">
+                        {highlight()}
+                      </div>
                       <div className="hint">
                         {focus ? (
                           <>
@@ -843,10 +851,17 @@ function App({
                                   {previousOrigin &&
                                     locate(previousOrigin, c.evidence)}
                                 </small>
-                                <strong>{c.value}</strong>
+                                <strong dir="auto">
+                                  {result.language && c.evidence.length > 0 && (
+                                    <small>Interpretation</small>
+                                  )}
+                                  {c.value}
+                                </strong>
                                 {c.reason && <span>{c.reason}</span>}
                                 {c.evidence.map((e, i) => (
-                                  <q key={i}>{e.quote}</q>
+                                  <q dir="auto" key={i}>
+                                    {e.quote}
+                                  </q>
                                 ))}
                               </button>
                             )),

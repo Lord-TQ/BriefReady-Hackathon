@@ -233,3 +233,11 @@ progress {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+.source,
+.claim q,
+.segments textarea,
+.review-detail {
+  unicode-bidi: plaintext;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
