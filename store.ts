@@ -16,24 +16,30 @@ export type Summary = {
   version: number;
   // Findings still to settle. Null until a current analysis is saved.
   openCount: number | null;
-  // The scope the client approved last, and how many requests await a decision.
+  // The scope the client approved last.
   approvedScope: number | null;
+  // Records waiting for the client, and for a developer.
   pending: number;
+  inbox: number;
   createdAt: string;
   updatedAt: string;
 };
-export type Kind = "scope" | "assumption" | "delivery";
-export type Decision = "approved" | "rejected" | "withdrawn";
+export type Kind =
+  "scope" | "assumption" | "delivery" | "questions" | "request";
+export type Decision =
+  "approved" | "rejected" | "withdrawn" | "answered" | "handled";
 export type Entry = {
   number: number;
   kind: Kind;
   title: string;
-  // A newer scope supersedes one that was still pending.
+  // A newer scope or set of questions supersedes one that was still pending.
   status: "pending" | "superseded" | Decision;
   createdBy: Role;
+  // The member who sent it. Null for the owner and for older records.
+  sentBy: string | null;
   createdAt: string;
   decidedAt: string | null;
-  // The member who decided. Null when a developer withdrew the request.
+  // The client who decided or answered. Null when a developer closed it.
   decidedBy: string | null;
 };
 export type Changes = {
@@ -99,14 +105,41 @@ const migrations = [
     created_at TEXT NOT NULL,
     PRIMARY KEY (project_id, number)
   ) STRICT;`,
+  // SQLite cannot change a CHECK, so the table is copied.
+  `CREATE TABLE records_next (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN
+      ('scope', 'assumption', 'delivery', 'questions', 'request')),
+    title BLOB NOT NULL,
+    content BLOB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending',
+      'approved', 'rejected', 'withdrawn', 'superseded', 'answered',
+      'handled')),
+    reply BLOB,
+    created_by TEXT NOT NULL,
+    sent_by TEXT,
+    created_at TEXT NOT NULL,
+    decided_by TEXT,
+    decided_at TEXT,
+    PRIMARY KEY (project_id, number)
+  ) STRICT;
+  INSERT INTO records_next SELECT project_id, number, kind, title, content,
+    status, reply, created_by, NULL, created_at, decided_by, decided_at
+    FROM records;
+  DROP TABLE records;
+  ALTER TABLE records_next RENAME TO records;`,
 ];
 const entry = `number, kind, title, status, created_by AS createdBy,
-  created_at AS createdAt, decided_at AS decidedAt, decided_by AS decidedBy`;
+  sent_by AS sentBy, created_at AS createdAt, decided_at AS decidedAt, decided_by AS decidedBy`;
 const summary = `id, name, parent_id AS parentId, version, open_count AS openCount,
   (SELECT max(number) FROM records WHERE project_id = projects.id
    AND kind = 'scope' AND status = 'approved') AS approvedScope,
   (SELECT count(*) FROM records WHERE project_id = projects.id
-   AND status = 'pending') AS pending,
+   AND status = 'pending' AND kind <> 'request') AS pending,
+  (SELECT count(*) FROM records WHERE project_id = projects.id
+   AND (status = 'answered' OR status = 'pending' AND kind = 'request'))
+   AS inbox,
   created_at AS createdAt, updated_at AS updatedAt`;
 // Every read goes through these, so a browser finds only projects it owns or
 // has joined.
@@ -226,11 +259,20 @@ export function openStore(path: string, key: KeySource) {
     },
     remove: (workspace: string, id: string) =>
       erase.run(workspace, id).changes > 0,
+    member: (workspace: string, id: string) =>
+      (
+        db
+          .prepare(
+            "SELECT id FROM members WHERE project_id = ? AND workspace = ?",
+          )
+          .get(id, workspace) as { id: string } | undefined
+      )?.id ?? null,
     // Records are frozen once sent. Only their decision is added later.
     submit(
       id: string,
       { kind, title, content }: { kind: Kind; title: string; content: string },
       by: Role,
+      sender: string | null,
     ) {
       return atomic(() => {
         const now = new Date().toISOString();
@@ -240,18 +282,19 @@ export function openStore(path: string, key: KeySource) {
              WHERE project_id = ?`,
           )
           .get(id) as { number: number };
-        if (kind === "scope")
+        if (kind === "scope" || kind === "questions")
           db.prepare(
             `UPDATE records SET status = 'superseded', decided_at = ?
-             WHERE project_id = ? AND kind = 'scope' AND status = 'pending'`,
-          ).run(now, id);
+             WHERE project_id = ? AND kind = ? AND status = 'pending'`,
+          ).run(now, id, kind);
         const at = id + ":" + number;
         return titled(
           id,
           db
             .prepare(
               `INSERT INTO records (project_id, number, kind, title, content,
-               created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+               created_by, sent_by, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                RETURNING ${entry}`,
             )
             .get(
@@ -261,35 +304,42 @@ export function openStore(path: string, key: KeySource) {
               seal(title, "title:" + at),
               seal(content, "content:" + at),
               by,
+              sender,
               now,
             ),
         );
       });
     },
-    // Undefined when the record is missing or already decided.
+    // Undefined when the record is missing or no longer in the "from" status.
+    // Handling an answer keeps the client's words, name and time.
     decide(
       id: string,
       number: number,
+      from: Entry["status"],
       status: Decision,
-      reply: string,
+      reply: string | undefined,
       workspace: string,
     ) {
       const row = db
         .prepare(
-          `UPDATE records SET status = ?, reply = ?, decided_at = ?,
-           decided_by = (SELECT id FROM members
+          `UPDATE records SET status = ?, reply = coalesce(?, reply),
+           decided_at = coalesce(decided_at, ?),
+           decided_by = coalesce(decided_by, (SELECT id FROM members
              WHERE project_id = records.project_id AND workspace = ?
-             AND role = 'client')
-           WHERE project_id = ? AND number = ? AND status = 'pending'
+             AND role = 'client'))
+           WHERE project_id = ? AND number = ? AND status = ?
            RETURNING ${entry}`,
         )
         .get(
           status,
-          seal(reply, "reply:" + id + ":" + number),
+          reply === undefined
+            ? null
+            : seal(reply, "reply:" + id + ":" + number),
           new Date().toISOString(),
           workspace,
           id,
           number,
+          from,
         );
       return row && titled(id, row);
     },

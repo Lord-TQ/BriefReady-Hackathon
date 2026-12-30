@@ -1,6 +1,6 @@
 # Project service
 
-Owner: Madhur (Analyse and backend). The server saves encrypted projects, shares them with a client or another developer, records approvals and scans codebases. The interface does not call it yet, so refreshing the app still clears a session.
+Owner: Madhur (Analyse and backend). The server saves encrypted projects, shares them with a client or another developer, carries requests, answers and approvals between them, and scans codebases. The interface does not call it yet, so refreshing the app still clears a session.
 
 | File                        | Purpose                                                        |
 | --------------------------- | -------------------------------------------------------------- |
@@ -8,7 +8,7 @@ Owner: Madhur (Analyse and backend). The server saves encrypted projects, shares
 | `vault.ts`                  | AES-256-GCM encryption and the key                             |
 | `projectState.ts`           | Saved state schema and the evidence rule                       |
 | `projects.ts`               | Cookie, roles, project and invitation routes                   |
-| `records.ts`                | Scopes, assumptions and deliveries that wait for the client    |
+| `records.ts`                | Requests, questions, answers and approvals                     |
 | `scans.ts`, `scanWorker.ts` | Codebase scans in a separate process                           |
 
 ## Setup
@@ -23,13 +23,15 @@ Nothing is needed for local use. The first run creates `data.local/briefready.db
 
 There are no accounts. A private cookie identifies a browser. Whoever creates a project owns it and invites others with one-time links.
 
-| Action                         | Owner | Developer | Client                         |
-| ------------------------------ | ----- | --------- | ------------------------------ |
-| Open the project               | Yes   | Yes       | Yes, without the working draft |
-| Save, share a scope, scan code | Yes   | Yes       | No                             |
-| Approve or reject              | No    | No        | Yes                            |
-| Withdraw a request             | Yes   | Yes       | No                             |
-| Invite, remove people, delete  | Yes   | No        | No                             |
+| Action                         | Owner    | Developer | Client                         |
+| ------------------------------ | -------- | --------- | ------------------------------ |
+| Open the project               | Yes      | Yes       | Yes, without the working draft |
+| Save, share a scope, scan code | Yes      | Yes       | No                             |
+| Send questions                 | Yes      | Yes       | No                             |
+| Send a request, answer         | No       | No        | Yes                            |
+| Approve or reject              | No       | No        | Yes                            |
+| Withdraw                       | Own side | Own side  | Own requests                   |
+| Invite, remove people, delete  | Yes      | No        | No                             |
 
 People without access get `404`, as if the project did not exist.
 
@@ -45,7 +47,7 @@ All paths start with `/api/projects`.
 | `PATCH /:id`  | `{ version, name?, state? }`  | `200` summary                                          |
 | `DELETE /:id` |                               | `204`                                                  |
 
-A summary is `{ id, name, role, parentId, version, openCount, approvedScope, pending, createdAt, updatedAt }`. `openCount` matches the dashboard's unresolved count. It is `null` when there is no analysis or the request changed after it. `approvedScope` is the number of the last scope the client approved. `pending` counts requests waiting for a decision.
+A summary is `{ id, name, role, parentId, version, openCount, approvedScope, pending, inbox, createdAt, updatedAt }`. `openCount` matches the dashboard's unresolved count. It is `null` when there is no analysis or the request changed after it. `approvedScope` is the number of the last scope the client approved. `pending` counts records waiting for the client. `inbox` counts requests and answers waiting for a developer.
 
 `state` replaces the saved state as a whole. `ProjectState` in `projectState.ts` defines it. The fields use the same names as the values in `src/main.tsx`: `source`, `sourceRevision`, `origin`, `previousOrigin`, `result`, `flagged`, `checked`, `skipped`, `fresh`, `edits` and `past`. `drafts` holds the review drafts' `notes`, and `followup` holds the Scope Replay message. Only `source` and `sourceRevision` are required.
 
@@ -61,23 +63,46 @@ A summary is `{ id, name, role, parentId, version, openCount, approvedScope, pen
 
 Put the token in a link's fragment, such as `/#invite=…`, so it stays out of server logs. A link works once and expires after seven days. The token cannot be shown again.
 
-## Approvals
+## Records
 
-A record is a frozen copy that waits for the client. Later edits to the project do not change it.
+A record is a frozen copy that waits for the other side. Later edits to the project do not change it. Sending or answering one never changes the project's `version`, so it cannot interrupt a save.
 
-| Request                      | Body                           | Success                                 |
-| ---------------------------- | ------------------------------ | --------------------------------------- |
-| `GET /:id/records?kind=`     |                                | `200` list, newest first                |
-| `GET /:id/records/:number`   |                                | `200` record with `content` and `reply` |
-| `POST /:id/records`          | See below                      | `201` record                            |
-| `PATCH /:id/records/:number` | `{ status, comment?, notes? }` | `200` record                            |
+| Request                      | Body                      | Success                                 |
+| ---------------------------- | ------------------------- | --------------------------------------- |
+| `GET /:id/records?kind=`     |                           | `200` list, newest first                |
+| `GET /:id/records/:number`   |                           | `200` record with `content` and `reply` |
+| `POST /:id/records`          | See below                 | `201` record                            |
+| `PATCH /:id/records/:number` | A new `status`, see below | `200` record                            |
+
+### Requests from a client
+
+The client sends `{ kind: "request", text, title? }`. The text is kept exactly as typed, up to 24,000 characters. A project can hold 20 unhandled requests. The server never sends one to Gemini. That still needs the developer's consent at analysis.
+
+After using it, a developer sends `{ status: "handled" }`. Until then, the person who wrote it can send `{ status: "withdrawn" }`.
+
+### Questions and answers
+
+1. A developer sends `{ kind: "questions", version, ids?, title?, note? }`. The server takes up to five open questions from the saved analysis, so save first. `ids` picks particular findings. A new set supersedes one the client has not answered.
+2. The client reads `content.questions`, which works with `AnswerFields` and `choices()`, and sends `{ status: "answered", answers }`, keyed by question id. One answer is enough. Answers are final.
+3. A developer reviews `reply.answers` and adds them to the brief:
+
+   ```ts
+   const fit = matchAnswers(content.questions, reply.answers, claims);
+   const next = applyAnswers(result, claims, fit.list, fit.answers);
+   ```
+
+   Always go through `matchAnswers`. A new analysis numbers its findings again, so an old id can point at a different one. Show `fit.left`, the questions that are no longer open.
+
+4. Save the project, then send `{ status: "handled" }`. The client's answers stay on the record.
+
+### Approvals
 
 - **Scope:** `{ kind: "scope", title, note?, version }`. The server builds the brief from the saved analysis at that version, so save first. Flagged findings stay unclear, and the developer's own wording is kept apart in `edits`. A new scope supersedes one that is still pending.
 - **Scope from Scope Replay:** add `followup: { source, claims }` with the follow-up text and the claims from `preview()`. Findings whose id starts with `F` must quote the follow-up, and the rest must quote the saved request.
 - **Assumption:** `{ kind: "assumption", title, note?, recommendation?, evidence? }`. Any evidence must quote the saved request.
 - **Delivery:** `{ kind: "delivery", title, note?, url? }`. Only `http` and `https` links are accepted.
 
-The client sends `approved` or `rejected`, with an optional `comment` and `notes` by finding id. Developers can only send `withdrawn`. A decision is final. Send a new record to ask again. The approved scope changes only when the client approves a newer one.
+The client sends `{ status, comment?, notes? }` with `approved` or `rejected`, and `notes` by finding id. Developers can only send `withdrawn`. A decision is final. Send a new record to ask again. The approved scope changes only when the client approves a newer one.
 
 ## Codebase scans
 
@@ -103,19 +128,21 @@ Every side of an open conflict carries the same `conflict` value, such as `budge
 3. On `409`, another tab saved first. Reload the project before saving again. Do not retry with the new version, because that overwrites the other tab.
 4. After restoring a project, continue revision numbers above the saved `sourceRevision`. `run` in `src/main.tsx` starts at 0 in a new session, and a repeated number could make an old analysis look current.
 5. Do not save the demo project. Change the “Session only” notice only once saving works, and tell users that projects are stored on the server.
-6. Show client comments and record text as plain text. The server stores what people type.
+6. Show client requests, answers, comments and record text as plain text. The server stores what people type.
+7. For developers, show `inbox`. Put a first request in the request box. Compare a later one in Scope Replay.
+8. Keep a client's typed answers on screen when a `409` says the questions were superseded. The new set may ask the same things.
 
-| Status | Meaning                                                  |
-| ------ | -------------------------------------------------------- |
-| `400`  | Invalid data, with the failing `field`, or no cookie yet |
-| `403`  | This role cannot do that                                 |
-| `404`  | Not found, or no access                                  |
-| `409`  | Out of date or already decided. The `error` says which   |
-| `413`  | Over 4 MB, or 16 MB for a ZIP                            |
-| `422`  | The scan could not read the code                         |
-| `429`  | Over 120 requests a minute from one IP, or 10 scans      |
-| `500`  | The database failed. Nothing was saved                   |
-| `503`  | Two scans are already running                            |
+| Status | Meaning                                                                             |
+| ------ | ----------------------------------------------------------------------------------- |
+| `400`  | Invalid data, with the failing `field`, or no cookie yet                            |
+| `403`  | This role cannot do that                                                            |
+| `404`  | Not found, or no access                                                             |
+| `409`  | Out of date, already decided or too many unhandled requests. The `error` says which |
+| `413`  | Over 4 MB, or 16 MB for a ZIP                                                       |
+| `422`  | The scan could not read the code                                                    |
+| `429`  | Over 120 requests a minute from one IP, or 10 scans                                 |
+| `500`  | The database failed. Nothing was saved                                              |
+| `503`  | Two scans are already running                                                       |
 
 ## Rules the server enforces
 
@@ -135,4 +162,4 @@ Every side of an open conflict carries the same `conflict` value, such as `budge
 
 ## Tests
 
-`tests/projects.test.ts` covers the service over HTTP, `tests/conflicts.test.ts` covers conflict ids, and `tests/devServer.test.ts` checks that the dev server refuses to serve the database, its key and `.env`.
+`tests/projects.test.ts` covers the service over HTTP, `tests/submissions.test.ts` covers client requests and answers, `tests/conflicts.test.ts` covers conflict ids, and `tests/devServer.test.ts` checks that the dev server refuses to serve the database, its key and `.env`.

@@ -176,7 +176,7 @@ export function projectRoutes(
       return res.status(404).json(absent);
     res.sendStatus(204);
   });
-  recordRoutes(router, store, only);
+  recordRoutes(router, store);
   scanRoutes(router, store, only, run);
   router.use(((error, _req, res, _next) => {
     if (error?.status === 413)
