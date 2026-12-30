@@ -103,3 +103,38 @@ export function mapRequest(
     ].sort((a, b) => b.score - a.score),
   };
 }
+
+import { mixedClaims } from "./languages";
+import { span } from "../extract";
+import type { Claim } from "../types";
+// Hints are retrieval terms only, including mentions in excluded scope.
+export function mapMultilingual(
+  request: string,
+  evidence: Evidence[],
+  claims: Claim[] = [],
+) {
+  const original = Array.from(request);
+  const anchored = [
+    ...(mixedClaims(request, 0, request, span) ?? []),
+    ...claims,
+  ].filter(
+    (c) =>
+      c.status !== "Missing" &&
+      c.evidence.some(
+        (e) =>
+          e.quote &&
+          e.start >= 0 &&
+          original.slice(e.start, e.end).join("") === e.quote,
+      ),
+  );
+  const hints = topics.filter((t) =>
+    anchored.some((c) => vocabulary[t].test(c.value)),
+  );
+  if (/लॉग\s?इन|लॉगिन|प्रवेश|साइन इन/.test(request)) hints.push("authentication");
+  if (/(?:गूगल|गुगल|google)\s*(?:लॉगिन|login)/i.test(request))
+    hints.push("googleLogin");
+  if (/पेमेंट|भुगतान|देयक|चेकआउट/.test(request)) hints.push("payment");
+  if (/डॅशबोर्ड|डैशबोर्ड/.test(request)) hints.push("dashboard");
+  if (/खोज|शोध/.test(request)) hints.push("search");
+  return mapRequest(request, evidence, hints);
+}

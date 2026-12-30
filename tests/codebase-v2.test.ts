@@ -203,3 +203,29 @@ test("consent, allowlisted snippets, exact model links and failure fallback", as
     "review-failed",
   );
 });
+import { mapMultilingual } from "../src/understand/relevance";
+test("Hindi, Marathi, Hinglish and anchored existing Gemini claims retain source", () => {
+  const facts = signals("a.ts", "auth.signInWithPassword(data)");
+  for (const request of [
+    "मुझे गूगल लॉगिन चाहिए",
+    "मला गुगल लॉगिन हवे",
+    "Mujhe existing website mein Google login add karna hai.",
+  ]) {
+    const r = mapMultilingual(request, facts);
+    assert.equal(r.request, request);
+    assert.equal(r.candidates[0].file, "a.ts");
+  }
+  const claim = {
+    id: "1",
+    category: "Feature" as const,
+    value: "Add login",
+    status: "Confirmed" as const,
+    reason: "",
+    evidence: [{ start: 0, end: 6, quote: "登录功能添加" }],
+  };
+  assert.equal(
+    mapMultilingual("登录功能添加", facts, [claim]).candidates.length,
+    1,
+  );
+  assert.equal(mapMultilingual("其他", facts, [claim]).candidates.length, 0);
+});

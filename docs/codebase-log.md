@@ -50,3 +50,9 @@ Focused tests pass 9. TypeScript passed.
 gemini.ts, src/understand/codeReview.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 10. TypeScript passed.
+
+## 7. Reuse multilingual claims and preserve original text for technical retrieval
+
+src/understand/relevance.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 11. TypeScript passed.
