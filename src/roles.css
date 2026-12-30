@@ -82,7 +82,7 @@
 .role-view article + article {
   margin-top: 14px;
 }
-.role-view article {
+.role-view article:not(.reg-grid > article) {
   padding: 10px 0;
 }
 .role-view .brief-preview section + section {

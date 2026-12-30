@@ -69,7 +69,7 @@ export function Findings({
           <Search />
           <input
             aria-label="Search requirements"
-            placeholder="Search requirements or quotes"
+            placeholder="Search findings"
             value={query}
             onChange={(e) => search(e.target.value)}
           />
