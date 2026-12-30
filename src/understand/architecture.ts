@@ -25,6 +25,7 @@ export function architecture(file: string, text: string) {
     if (excerpt && excerpt.length <= 140 && value.length <= 150)
       facts.push({ kind, value, line, method, excerpt });
   }
+  add("module", base, 1, "path");
   const js = /\.[cm]?[jt]sx?$/.test(file);
   const imports = new Map<number, string>();
   const pattern: [RegExp, Signal["kind"]][] = [

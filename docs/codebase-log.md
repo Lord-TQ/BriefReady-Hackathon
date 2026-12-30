@@ -38,3 +38,9 @@ Focused tests pass 7. TypeScript passed.
 src/understand/features.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 8. TypeScript passed.
+
+## 5. Rank request topics by calls, endpoints, symbols, dependencies and paths
+
+src/understand/architecture.ts, src/understand/relevance.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 9. TypeScript passed.

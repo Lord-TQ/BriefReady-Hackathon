@@ -125,3 +125,24 @@ test("features distinguish calls from stubs, declarations and gaps", () => {
   assert.equal(grade("payment"), "partial");
   assert.equal(features([], true)[0].status, "unknown");
 });
+import { mapRequest } from "../src/understand/relevance";
+test("Google login ranks password calls above a login page without claiming Google OAuth", () => {
+  const result = mapRequest(
+    "Add Google login, improve dashboard loading speed and introduce online payments.",
+    [
+      ...signals("src/account.ts", "auth.signInWithPassword(input)"),
+      ...signals("pages/Login.tsx", ""),
+      ...signals("Dashboard.tsx", ""),
+      ...signals("server.ts", "app.post('/payment',handler)"),
+    ],
+  );
+  assert.deepEqual(
+    result.candidates.map((x) => x.file),
+    ["src/account.ts", "server.ts", "pages/Login.tsx", "Dashboard.tsx"],
+  );
+  assert.deepEqual(
+    result.mappings.find((x) => x.topic === "googleLogin")?.matches,
+    [],
+  );
+  assert.equal(result.candidates[0].score, 90);
+});
