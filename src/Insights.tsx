@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import type { Props } from "./RoleViews";
 import type { CodebaseContext } from "./understand/codeContract";
 import { Badge, Button, Card, Empty } from "./ui";
@@ -9,6 +9,7 @@ export function Insights(props: Props) {
   const [tab, setTab] = useState("Codebase");
   const panels: Record<string, React.ReactNode> = {
     Codebase: <Codebase {...props} />,
+    Dependencies: <Dependencies />,
     Readiness: <Readiness />,
   };
   return (
@@ -291,6 +292,192 @@ function Readiness() {
             <Badge>{x.state}</Badge>
           </article>
         ))}
+    </Card>
+  );
+}
+const edges = [
+  { from: "R1", to: "T1", why: "The grid uses the selected photos." },
+  { from: "R1", to: "T2", why: "Captions need the final image set." },
+  { from: "R2", to: "T3", why: "Routing needs a recipient." },
+];
+const positions: Record<string, [number, number]> = {
+  R1: [18, 92],
+  T1: [380, 20],
+  T2: [380, 164],
+  R2: [18, 300],
+  T3: [380, 300],
+  T4: [380, 440],
+  T5: [18, 440],
+};
+function Dependencies() {
+  const [selected, select] = useState("R2");
+  const [module, filter] = useState("");
+  const [zoom, scale] = useState(1);
+  const drag = useRef<{ x: number; y: number } | undefined>(undefined);
+  const nodes = demoWork.filter((n) => !module || n.module === module);
+  const links = edges.filter(
+    (e) =>
+      nodes.some((n) => n.id === e.from) && nodes.some((n) => n.id === e.to),
+  );
+  const relevant = links.filter(
+    (e) => e.from === selected || e.to === selected,
+  );
+  const node = nodes.find((n) => n.id === selected);
+  return (
+    <Card>
+      <h2>Dependency graph</h2>
+      <p>
+        Demo · Fictional requirements and tasks. Arrows run from prerequisite to
+        dependent work. Drag the background to pan.
+      </p>
+      <div className="reg-tools">
+        <select
+          aria-label="Graph module"
+          value={module}
+          onChange={(e) => {
+            filter(e.target.value);
+            select(
+              demoWork.find(
+                (n) => !e.target.value || n.module === e.target.value,
+              )!.id,
+            );
+          }}
+        >
+          <option value="">All modules</option>
+          {[...new Set(demoWork.map((x) => x.module))].map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+        </select>
+        <Button disabled={zoom <= 0.5} onClick={() => scale(zoom - 0.25)}>
+          Zoom out
+        </Button>
+        <Button onClick={() => scale(1)}>{zoom * 100}%</Button>
+        <Button disabled={zoom >= 2} onClick={() => scale(zoom + 0.25)}>
+          Zoom in
+        </Button>
+      </div>
+      <div
+        className="graph-frame"
+        tabIndex={0}
+        aria-label="Scrollable dependency diagram"
+        onPointerDown={(e) => {
+          if (
+            e.pointerType === "touch" ||
+            (e.target as Element).closest("button")
+          )
+            return;
+          const frame = e.currentTarget;
+          frame.setPointerCapture(e.pointerId);
+          drag.current = {
+            x: e.clientX + frame.scrollLeft,
+            y: e.clientY + frame.scrollTop,
+          };
+        }}
+        onPointerMove={(e) => {
+          if (!drag.current) return;
+          e.currentTarget.scrollTo(
+            drag.current.x - e.clientX,
+            drag.current.y - e.clientY,
+          );
+        }}
+        onLostPointerCapture={() => (drag.current = undefined)}
+      >
+        <div
+          style={{
+            width: 660 * zoom,
+            height: 580 * zoom,
+            overflow: "hidden",
+            margin: "auto",
+          }}
+        >
+          <div
+            className="graph-plane"
+            style={{ transform: "scale(" + zoom + ")" }}
+          >
+            <svg width="660" height="580" aria-hidden="true">
+              {links.map((e) => {
+                const [x, y] = positions[e.from],
+                  [u, v] = positions[e.to];
+                return (
+                  <g
+                    key={e.to}
+                    style={{
+                      color: relevant.includes(e) ? "#136c53" : "#8a9c95",
+                    }}
+                  >
+                    <path
+                      d={
+                        "M" +
+                        (x + 248) +
+                        " " +
+                        (y + 57) +
+                        " L" +
+                        (u - 10) +
+                        " " +
+                        (v + 57)
+                      }
+                      stroke="currentColor"
+                      strokeWidth="3"
+                    />
+                    <path
+                      d={"M" + (u - 12) + " " + (v + 50) + " l12 7 -12 7Z"}
+                      fill="currentColor"
+                    />
+                  </g>
+                );
+              })}
+            </svg>
+            {nodes.map((n) => (
+              <button
+                key={n.id}
+                style={{ left: positions[n.id][0], top: positions[n.id][1] }}
+                aria-pressed={n.id === selected}
+                className={
+                  relevant.some((e) => e.from === n.id || e.to === n.id)
+                    ? "related"
+                    : ""
+                }
+                onClick={() => select(n.id)}
+              >
+                <small>
+                  {n.kind} · {n.id}
+                </small>
+                {n.title}
+                <small>{n.state}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div aria-live="polite">
+        <h3>{node?.title}</h3>
+        <p>{node?.reason}</p>
+        {relevant.map((e) => (
+          <p key={e.to}>
+            {e.from} → {e.to} · {e.why}
+          </p>
+        ))}
+      </div>
+      <details>
+        <summary>Dependency list</summary>
+        {nodes.map((n) => (
+          <article key={n.id}>
+            <Button onClick={() => select(n.id)}>
+              {n.id} · {n.title}
+            </Button>
+            <p>
+              {n.state} · {n.reason}
+            </p>
+            {links
+              .filter((e) => e.to === n.id)
+              .map((e) => (
+                <p key={e.from}>
+                  Requires {e.from} · {e.why}
+                </p>
+              ))}
+          </article>
+        ))}
+      </details>
     </Card>
   );
 }

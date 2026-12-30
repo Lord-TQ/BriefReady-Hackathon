@@ -30,3 +30,50 @@
 .insights .surface {
   max-width: 100%;
 }
+.graph-frame {
+  max-width: 100%;
+  overflow: auto;
+  max-height: 460px;
+  border-radius: 14px;
+  background:
+    radial-gradient(#cdd9d1 1px, transparent 1px) 0 0/16px 16px,
+    #f4f7f3;
+  border: 1px solid var(--line);
+  cursor: grab;
+}
+.graph-plane {
+  position: relative;
+  transform-origin: top left;
+  width: 660px;
+  height: 580px;
+}
+.graph-plane svg {
+  width: 660px;
+  height: 580px;
+}
+.graph-plane button {
+  position: absolute;
+  width: 248px;
+  height: 114px;
+  border: 1px solid #c0ccc5;
+  background: white;
+  padding: 15px;
+  border-radius: 12px;
+  display: grid;
+  text-align: left;
+  font-size: 16px;
+  box-shadow: 0 3px 9px #23442d0c;
+}
+.graph-plane button.related {
+  border: 2px solid var(--green);
+}
+.graph-plane button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+.graph-plane button[aria-pressed="true"] small {
+  color: #eef8f2;
+}
+.graph-plane small {
+  font-size: 13px;
+}
