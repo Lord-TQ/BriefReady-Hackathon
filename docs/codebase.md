@@ -76,3 +76,24 @@ The first pass misclassified checkout sessions as authentication. Correcting tha
 
 The first live response was withheld as unsupported (104 prompt and 103 output tokens). With per-excerpt topic options, one live request used 115 prompt and 98 output tokens, about 1.45 s including scanning. Zero of two accepted links lacked a matching labeled topic, path and excerpt. There were no accepted first-run links, so the initial unsupported-link rate is undefined. This tiny sample cannot establish a hallucination rate for arbitrary repositories.
 
+## Git review
+
+Branch **understand/codebase-intelligence-v2** starts at **6e2a9ea** on **understand/adaption-labs**. Commits through the integration guide follow.
+
+- 6b19b51 Read bounded local trees and GitHub or uploaded ZIP snapshots without extraction
+- d35b0c5 Separate manifest and lock declarations from imports and deployment configuration
+- ac279c9 Parse JS and TS syntax trees and collect framework routes, models and symbols
+- c64d566 Grade feature signals conservatively and keep Google and password sign-in separate
+- cd3e5ad Rank request topics by calls, endpoints, symbols, dependencies and paths
+- 732e4f5 Constrain optional Gemini review to consented evidence links with local fallback
+- 59d8639 Reuse multilingual claims and preserve original text for technical retrieval
+- a7fd1d2 Anchor observed facts to exact source fragments and a content-addressed inventory
+- 1b2d549 Bound evidence volume and reuse parsed content in small serial batches
+- 7a91b6b Reject risky inputs and suppress secret-like identifiers before handoff
+- 07b71f2 Validate optional Understand context and expose local, ZIP and GitHub CLI modes
+- 0a3e0ca Compare same-project snapshots and distinguish partial scans from deletions
+- 6d1437d Reduce incidental call matches and retain multiple imports per line
+- 1b9b9e3 Measure eight separate synthetic cases, six safety checks and a bounded 600-file scan
+- 5010ebb Separate checkout sessions from login and restrict review choices per excerpt
+- 18ac391 Keep consent flags separate from client text and verify inventory kinds
+- 6ce720f Document the UAGV handoff, CLI, preliminary measurements and remaining limits
