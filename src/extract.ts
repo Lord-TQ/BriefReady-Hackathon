@@ -1,4 +1,4 @@
-import { mixedClaims } from "./understand/languages";
+import { localLanguageWarning, mixedClaims } from "./understand/languages";
 import type { Category, Claim, Span } from "./types";
 import { complaint, directions, hollow, undecorated } from "./style";
 
@@ -110,7 +110,7 @@ export function localExtract(source: string) {
   let signed = false;
   // A line that stops after "a" or "with" continues on the next one.
   const clauses = source.matchAll(
-    /(?:[^.!?;\n]|\.(?=\d)|(?<=\b(?:an?|the|my|our|of|with|for|to|and|or)[^\S\n]*)\n(?=[a-z]))+(?:[?])?/g,
+    /(?:[^.!?;\n।॥]|\.(?=\p{Nd})|(?<=\b(?:an?|the|my|our|of|with|for|to|and|or)[^\S\n]*)\n(?=[a-z]))+(?:[?])?/gu,
   );
   for (const m of clauses) {
     const raw = m[0].trim();
@@ -159,9 +159,18 @@ export function localExtract(source: string) {
       !feature.test(sentence);
     signed = false;
     if (signature) continue;
-    if (!role || /^(client|customer|me)$/.test(role)) {
-      const mixed = mixedClaims(sentence, pos, source, span);
-      if (mixed) { claims.push(...mixed); continue; }
+    const mixed = mixedClaims(
+      source.slice(pos, pos + sentence.length),
+      pos,
+      source,
+      span,
+      !!role && !/^(client|customer|me)$/.test(role),
+    );
+    if (mixed) {
+      claims.push(...mixed);
+      if (mixed.some(({ status }) => status === "Unclear"))
+        warnings.push(localLanguageWarning);
+      continue;
     }
     // A trailing "and maybe…" is tentative without weakening what precedes it.
     // "Add chat, but maybe later" still qualifies the whole request.

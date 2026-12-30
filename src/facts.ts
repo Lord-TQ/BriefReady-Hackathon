@@ -1,5 +1,6 @@
 import type { Claim } from "./types";
 import { reported } from "./extract";
+import { decimalDigits } from "./understand/multilingual";
 
 // Scope Replay compares what two findings say, not how they are worded.
 // These helpers reduce amounts, dates and work items to comparable facts.
@@ -21,10 +22,13 @@ const monthFirst = new RegExp(
 function days(s: string): Day[] {
   const month = (m: string) => months.indexOf(m.toLowerCase().slice(0, 3));
   const found: Day[] = [];
-  let rest = s.replace(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g, (_, y, m, d) => {
-    found.push({ day: +d, month: m - 1, year: +y });
-    return " ";
-  });
+  let rest = decimalDigits(s).replace(
+    /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g,
+    (_, y, m, d) => {
+      found.push({ day: +d, month: m - 1, year: +y });
+      return " ";
+    },
+  );
   rest = rest.replace(dayFirst, (_, d, m, y) => {
     found.push({ day: +d, month: month(m), year: y ? +y : undefined });
     return " ";
@@ -57,7 +61,7 @@ const scale: Record<string, number> = {
   million: 1e6,
 };
 const currency = (s = "") =>
-  /₹|inr|rs|rupee/i.test(s)
+  /₹|inr|rs|rupee|रुपये|रुपए|रुपयांचा|rupaye/i.test(s)
     ? "INR"
     : /\$|usd|dollar/i.test(s)
       ? "USD"
@@ -68,8 +72,8 @@ const currency = (s = "") =>
           : undefined;
 export function money(s: string) {
   return [
-    ...s.matchAll(
-      /([₹$€£]|\b(?:INR|USD|EUR|GBP|Rs\.?))?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|lakh|crore|million)?s?\b(?!\s*(?:%|days?|weeks?|months?|pages?|hours?))\s*(rupees|dollars|euros|pounds|INR|USD|EUR|GBP)?/gi,
+    ...decimalDigits(s).matchAll(
+      /([₹$€£]|\b(?:INR|USD|EUR|GBP|Rs\.?))?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|lakh|crore|million)?s?\b(?!\s*(?:%|days?|weeks?|months?|pages?|hours?))\s*(rupees|dollars|euros|pounds|INR|USD|EUR|GBP|रुपये|रुपए|रुपयांचा|rupaye)?/gi,
     ),
   ].map((m) => ({
     amount:

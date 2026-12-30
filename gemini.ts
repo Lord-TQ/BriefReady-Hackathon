@@ -23,9 +23,11 @@ import {
   reviewPolicy,
   nativeNegative,
   nativeTentative,
+  nativeCondition,
   purchaseWords,
   nativeDigits,
 } from "./src/understand/multilingual";
+import { multilingualMarker } from "./src/understand/languages";
 import type { Result } from "./src/types";
 const candidate = z.object({
   category: z.enum(categories),
@@ -273,7 +275,16 @@ function evidenceIssue(
       code: "vague-confirmation",
       message: "The value includes an undefined quality or timing term.",
     };
-  if (tentative.test(c.quote) || nativeTentative.test(c.quote))
+  const sourcePrefix =
+    source
+      .slice(0, i)
+      .split(/[.!?;\n।॥]/)
+      .at(-1) ?? "";
+  if (
+    tentative.test(c.quote) ||
+    nativeTentative.test(c.quote) ||
+    nativeCondition.test(sourcePrefix + c.quote)
+  )
     return {
       code: "lost-condition-or-uncertainty",
       message: "The quotation includes a condition or tentative wording.",
@@ -642,6 +653,10 @@ export async function semantic(source: string, call = requestGemini) {
     "Gemini + evidence checks",
   );
   result.language = language;
+  if (language === "und" && multilingualMarker.test(source))
+    result.warnings.push(
+      "Gemini could not identify the source language. Review the original quotations and clarify any ambiguity.",
+    );
   if (!/^(en(-|$)|und$)/i.test(language)) {
     for (const c of result.claims) {
       if (c.status === "Confirmed" || !c.question) continue;

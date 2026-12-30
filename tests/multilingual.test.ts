@@ -4,6 +4,7 @@ import { semantic } from "../gemini";
 import { asks, choices, pack, unpack, applyAnswers } from "../src/answers";
 import { anchored } from "../src/extract";
 import { analyse, tasks } from "../src/pipeline";
+import { money } from "../src/facts";
 const make = (category: string, value: string, quote: string) => ({
   category,
   value,
@@ -95,4 +96,104 @@ test("exclusion labels cannot read as a requested feature in the brief", () => {
     s.title.includes("exclusions"),
   );
   assert.equal(section?.body, "Excluded: Online payment");
+});
+
+test("offline code switching keeps tasks, exclusions and existing work distinct", () => {
+  const sources = [
+    [
+      "🚀 Mujhe website chahiye lekin payment gateway nahi chahiye. Contact form chahiye aur login jodna hai.",
+      ["Website", "Add a contact form", "Add login"],
+      "No payment gateway",
+    ],
+    [
+      "माझ्याकडे आधीपासून वेबसाइट आहे. फक्त लॉगिनची समस्या सोडवा. पहिल्या रिलीजमध्ये checkout नको.",
+      ["Fix the login issue"],
+      "No checkout in the first release",
+    ],
+    [
+      "Hamein site pe samaan dikhana hai, paise online lene ki zaroorat nahin.",
+      ["Display products on the website"],
+      "No online payments",
+    ],
+  ] as const;
+  for (const [source, expected, exclusion] of sources) {
+    const result = analyse(source);
+    assert.deepEqual(
+      tasks(result.claims).map((item) => item.value),
+      [...expected],
+    );
+    assert.ok(
+      result.claims.some(
+        (claim) => claim.category === "Exclusion" && claim.value === exclusion,
+      ),
+    );
+    assert.ok(
+      result.claims.every((claim) =>
+        claim.evidence.every((e) => anchored(source, e)),
+      ),
+    );
+  }
+});
+
+test("uninterpreted languages and qualified actions stay open offline", () => {
+  for (const source of [
+    "अगर बजट मंजूर हुआ तो लॉगिन जोड़ना है।",
+    "Shayad login chahiye aur contact form chahiye.",
+    "Developer: login chahiye.",
+    "カートを追加するか検討しています。 शायद",
+    "লগইন যুক্ত করার কথা ভাবছি।",
+  ]) {
+    const result = analyse(source);
+    assert.equal(tasks(result.claims).length, 0, source);
+    assert.ok(
+      result.warnings.some((warning) => warning.includes("multilingual")),
+      source,
+    );
+    assert.ok(
+      result.claims.some((claim) => claim.status === "Unclear"),
+      source,
+    );
+  }
+});
+
+test("native-script budget amounts compare without rewriting the original evidence", () => {
+  const source = "बजट ₹२५,००० है। बजेट ३०,००० रुपये आहे.";
+  const budgets = analyse(source).claims.filter(
+    (claim) => claim.category === "Budget",
+  );
+  assert.equal(budgets.length, 2);
+  assert.deepEqual(
+    budgets.map((claim) => money(claim.value)[0]),
+    [
+      { amount: 25000, currency: "INR" },
+      { amount: 30000, currency: "INR" },
+    ],
+  );
+  assert.ok(
+    budgets.every(
+      (claim) =>
+        claim.status === "Unclear" &&
+        claim.evidence.every((part) => anchored(source, part)),
+    ),
+  );
+});
+
+test("Gemini cannot drop the native condition immediately outside its quote", async () => {
+  const source = "अगर बजट मंजूर हुआ तो लॉगिन जोड़ना है।";
+  const responses = [
+    [make("Feature", "Add login", "लॉगिन जोड़ना है")],
+    [],
+    { reject: [], omitted: false, language: "und" },
+  ];
+  const result = await semantic(source, async () => responses.shift());
+  assert.equal(tasks(result.claims).length, 0);
+  assert.equal(
+    result.extractionDiagnostics?.[0].issue.code,
+    "lost-condition-or-uncertainty",
+  );
+  assert.ok(
+    result.warnings.some((warning) =>
+      warning.includes("identify the source language"),
+    ),
+  );
 });
