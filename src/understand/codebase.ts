@@ -1,6 +1,7 @@
 import { architecture } from "./architecture";
 import {
   digest,
+  sensitive,
   ingest,
   type Limits,
   type RepositoryInput,
@@ -76,6 +77,12 @@ export async function inspectRepository(
 ) {
   if (typeof request !== "string" || request.length > 24000)
     throw Error("Expected a request up to 24,000 characters");
+  if (
+    /(?:api[-_ ]?key|token|secret|password)\s*[:=]|BEGIN [A-Z ]*PRIVATE KEY|ghp_|github_pat_|AIza|AQ\.[\w-]{20,}|Bearer\s+\S{8,}/i.test(
+      request,
+    )
+  )
+    throw Error("Remove sensitive data from the request");
   const { id, files, coverage, limits, testDirs } = await ingest(
     input,
     options.limits,
@@ -109,7 +116,11 @@ export async function inspectRepository(
         const key = JSON.stringify(f);
         if (seen.has(key)) continue;
         seen.add(key);
-        if (!anchored(file, lines, f)) {
+        if (
+          sensitive.test(f.value) ||
+          sensitive.test(f.excerpt) ||
+          !anchored(file, lines, f)
+        ) {
           rejected++;
           continue;
         }

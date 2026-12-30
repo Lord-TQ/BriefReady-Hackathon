@@ -68,3 +68,9 @@ Focused tests pass 12. TypeScript passed.
 src/understand/codebase.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 13. TypeScript passed.
+
+## 10. Reject risky inputs and suppress secret-like identifiers before handoff
+
+src/understand/codebase.ts, src/understand/repository.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 16. TypeScript passed.

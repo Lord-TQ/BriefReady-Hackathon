@@ -23,6 +23,8 @@ const caps: Limits = {
 const archiveLimit = 16 * 1024 ** 2;
 export const digest = (s: string | Buffer) =>
   createHash("sha256").update(s).digest("hex");
+export const sensitive =
+  /(?:secret|credential|api[-_]?key|private[-_]?key|access[-_]?token|bearer|gh[pousr]_|github_pat_|AIza|AKIA|sk[_-](?:test|live)|AQ\.|[A-Za-z0-9_-]{36,}|BEGIN [A-Z ]*PRIVATE KEY|ignore[-_ ]?(?:previous|all)[-_ ]?instructions)/i;
 const excluded =
   /^(?:[.]|node_modules$|vendor$|dist$|build$|coverage$|target$|test-results$|fixtures?$|docs?$|scripts$|examples?$|venv$|__pycache__$|private$)|secret|credential|private[-_]?key|token|password|(?:^|[._-])env(?:[._-]|$)/i;
 const supported =
@@ -126,7 +128,7 @@ export async function ingest(
   ) {
     const parts = file.split("/"),
       base = parts.at(-1)!;
-    if (parts.some((x) => excluded.test(x))) {
+    if (sensitive.test(file) || parts.some((x) => excluded.test(x))) {
       coverage.excluded++;
       return;
     }
@@ -168,6 +170,8 @@ export async function ingest(
     if (!(await lstat(input.path)).isDirectory())
       throw Error("Expected a local directory without symlinks");
     const root = await realpath(input.path);
+    if (resolve(input.path) !== root)
+      throw Error("Use a canonical local path without linked ancestors");
     id = input.id ?? "local-" + digest(root).slice(0, 16);
     const dirs = [root];
     outer: for (const dir of dirs) {
@@ -192,7 +196,7 @@ export async function ingest(
           coverage.unsafe++;
           continue;
         }
-        if (excluded.test(e.name)) {
+        if (sensitive.test(e.name) || excluded.test(e.name)) {
           coverage.excluded++;
           continue;
         }
@@ -263,6 +267,8 @@ export async function ingest(
           )
             throw Error();
           names.add(raw.toLowerCase());
+          if (github && !raw.includes("/") && !entry.fileName.endsWith("/"))
+            throw Error();
           if (entry.fileName.endsWith("/")) continue;
           await accept(
             github ? raw.split("/").slice(1).join("/") : raw,
@@ -294,7 +300,7 @@ export async function ingest(
       );
     }
   }
-  if (!safePath(id) || id.length > 100)
+  if (sensitive.test(id) || !safePath(id) || id.length > 100)
     throw Error("Invalid repository identifier");
   return { id, files, coverage, limits, testDirs: [...testDirs] };
 }
