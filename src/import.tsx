@@ -196,6 +196,12 @@ function Attachment({
   onRemove: () => void;
 }) {
   const [url, setUrl] = useState("");
+  const [playbackError, setPlaybackError] = useState(false);
+  const original = useRef<Segment[]>([]);
+  useEffect(() => {
+    if (!original.current.length && item.segments.length)
+      original.current = item.segments;
+  }, [item.segments]);
   const audio = useRef<HTMLAudioElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const isAudio = item.kind.startsWith("audio"),
@@ -229,6 +235,16 @@ function Attachment({
           Remove
         </button>
       </div>
+      {url && (
+        <a className="ref" download={item.name} href={url}>
+          Download original
+        </a>
+      )}
+      {playbackError && (
+        <p role="alert">
+          Playback unavailable. Check the original file on your device.
+        </p>
+      )}
       {isImage && url && <img src={url} alt={item.name} />}
       {isAudio && url && <audio ref={audio} controls src={url} />}
       {isVideo && url && (
@@ -274,7 +290,10 @@ function Attachment({
                     const player = audio.current ?? video.current;
                     if (!player) return;
                     player.currentTime = start;
-                    player.play();
+                    player
+                      .play()
+                      .then(() => setPlaybackError(false))
+                      .catch(() => setPlaybackError(true));
                   }}
                 >
                   {cue}
@@ -282,11 +301,26 @@ function Attachment({
               ) : (
                 <small>{cue.replace("Image · ", "")}</small>
               )}
+              {s.speakerLabel && (
+                <small>Speaker label · Identity unverified</small>
+              )}
+              {unclearMarker.test(s.text) && (
+                <small className="red">
+                  Unclear passage · Check the source
+                </small>
+              )}
+              {original.current[i] && original.current[i].text !== s.text && (
+                <details>
+                  <summary>Original extraction</summary>
+                  <p dir="auto">{original.current[i].text}</p>
+                </details>
+              )}
               {/* The wrapper holds a copy of the text so the box fits it. */}
               <div className="grow" data-text={s.text}>
                 <textarea
                   aria-label={"Review " + item.name + " segment " + (i + 1)}
                   rows={1}
+                  dir="auto"
                   value={s.text}
                   onChange={(e) =>
                     onChange(
@@ -403,7 +437,9 @@ export function Importer({
     }))
     .filter((p) => p.segments.length);
   const length = (used && used + 1) + join(parts).length;
-  const unread = items.some((i) => !i.segments.length);
+  const unread = items.some(
+    (i) => !i.segments.length || i.segments.some((s) => !s.text.trim()),
+  );
   const unclear = items.some((item) =>
     item.segments.some(({ text }) => unclearMarker.test(text)),
   );
@@ -553,7 +589,7 @@ export function Importer({
                   {length.toLocaleString()} / {requestLimit.toLocaleString()} in
                   total.
                   {unread
-                    ? " Transcribe or remove the remaining files."
+                    ? " Complete blank segments, transcribe or remove remaining files."
                     : unclear
                       ? " Resolve any [unclear] markers in the reviewed text first."
                       : ""}
