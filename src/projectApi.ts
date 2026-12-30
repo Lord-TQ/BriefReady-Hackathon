@@ -17,6 +17,7 @@ export type Snapshot = {
   followup: string;
 };
 export type Saved = {
+  parentId?: string | null;
   id: string;
   version: number;
   name: string;

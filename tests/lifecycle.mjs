@@ -96,7 +96,7 @@ try {
     assert.match(await p.locator(".insights").innerText(), /Captions need/);
     await fits();
     await click("Timeline");
-    await p.getByText("Milestone timeline · Demo").waitFor();
+    await p.getByText("Save this project to track milestones.").waitFor();
     await fits();
     await click("Impact");
     await click("Open impact simulator");

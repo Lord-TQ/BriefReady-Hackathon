@@ -1,4 +1,4 @@
-import { ShareSite } from "./Sharing";
+import { Rows, ShareSite } from "./Sharing";
 import { Copy } from "lucide-react";
 import { SubmitFeedback, FeedbackInbox } from "./Feedback";
 import { JuniperPreview } from "./JuniperPreview";
@@ -21,7 +21,9 @@ export function Lifecycle(props: StageProps) {
           <small>
             {isSample
               ? "Demo project · Simulated milestone"
-              : "Session project · Stage unrecorded"}
+              : props.saved
+                ? "Saved project · " + role
+                : "Unsaved draft"}
           </small>
           <h1>{projectName}</h1>
         </div>
@@ -49,8 +51,11 @@ export function Lifecycle(props: StageProps) {
             " unresolved findings"
           : "Analysis pending"}{" "}
         ·{" "}
-        {isSample ? "Demo · Homepage review pending" : "Milestones unavailable"}{" "}
-        · Session only
+        {isSample
+          ? "Demo · Homepage review pending"
+          : props.saved
+            ? "Saved version " + props.saved.version
+            : "Session only"}
       </div>
       {role === "PRE" && <Discovery {...props} />}
       {role === "MID" && <Development {...props} />}
@@ -142,6 +147,7 @@ function Development(props: StageProps) {
             </>
           ) : (
             <ShareSite
+              example={projectName === "Juniper Studio · Live"}
               id={props.saved?.id}
               preview={props.viewMode === "Client"}
               open={() => props.navigate("Brief")}
@@ -235,6 +241,9 @@ function Maintenance(props: StageProps) {
       <div className="role-stack">
         <Card>
           <h2>Request a change</h2>
+          {props.saved && props.viewMode === "Developer" && (
+            <Rows id={props.saved.id} load={(t) => write(kind, t)} />
+          )}
           {props.isSample && !messages["Bug report"] && (
             <Button
               onClick={() => {
@@ -270,8 +279,9 @@ function Maintenance(props: StageProps) {
             />
           </label>
           <p>
-            Open a linked session project to attach references and analyse this
-            request. The original project stays available until refresh.
+            {props.saved
+              ? "Save a linked project for this request. Client access requires a new invitation."
+              : "Open a linked session project. The original stays available until refresh."}
           </p>
           <SubmitFeedback title={kind} text={text} />
           <Button disabled={!text.trim()} onClick={() => props.copy(text)}>
@@ -280,14 +290,16 @@ function Maintenance(props: StageProps) {
           </Button>
           <Button
             className="primary"
-            disabled={!text.trim()}
+            disabled={
+              !text.trim() || (!!props.saved && props.viewMode === "Client")
+            }
             onClick={() => startCycle(kind, text)}
           >
             Start new cycle
           </Button>
         </Card>
         <Card>
-          <h2>Session history</h2>
+          <h2>{props.saved ? "Linked support projects" : "Session history"}</h2>
           {history.length ? (
             history.map((child, i) => (
               <Button key={i} onClick={child.open}>
