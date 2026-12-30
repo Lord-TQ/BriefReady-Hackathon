@@ -80,3 +80,9 @@ Focused tests pass 16. TypeScript passed.
 scripts/inspect-source.ts, src/types.ts, src/understand/codeContract.ts, src/understand/codebase.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 17. TypeScript passed.
+
+## 12. Compare same-project snapshots and distinguish partial scans from deletions
+
+src/understand/codeChanges.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 18. TypeScript passed.

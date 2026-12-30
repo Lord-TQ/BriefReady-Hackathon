@@ -379,3 +379,35 @@ test("optional handoff leaves scope untouched and rejects stale hashes and refer
     false,
   );
 });
+import { compareSnapshots } from "../src/understand/codeChanges";
+test("PRE, MID and POST comparisons require shared identity and retain both evidence sets", async () => {
+  const a = await inspectRepository({
+    ...(await archive({ "a.ts": "app.get('/v1',fn)", "b.ts": "" })),
+    id: "shop",
+  });
+  const input = {
+    ...(await archive({ "a.ts": "app.get('/v2',fn)", "c.ts": "" })),
+    id: "shop",
+  };
+  const b = await inspectRepository(input, "repair dashboard");
+  const diff = compareSnapshots(a, b);
+  assert.deepEqual(diff.modified, ["a.ts"]);
+  assert.deepEqual(diff.onlyBefore, ["b.ts"]);
+  assert.deepEqual(diff.onlyAfter, ["c.ts"]);
+  assert.ok(diff.observedAfterOnly.some((x) => x.value === "GET /v2"));
+  assert.ok(diff.observedBeforeOnly.some((x) => x.value === "GET /v1"));
+  assert.equal(diff.provisional, false);
+  assert.equal(
+    compareSnapshots(
+      a,
+      await inspectRepository(input, "", { limits: { files: 1 } }),
+    ).provisional,
+    true,
+  );
+  assert.throws(() =>
+    compareSnapshots(a, {
+      ...b,
+      repository: { ...b.repository, id: "different" },
+    }),
+  );
+});
