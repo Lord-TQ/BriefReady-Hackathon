@@ -135,9 +135,7 @@ function App({
           : undefined,
       );
   }, [sourceRevision, result, flagged, current]);
-  const attachmentHint = assessInput(source, !!origin?.length).find(
-    ({ code }) => code === "missing-attachment",
-  );
+  const issues = assessInput(source, !!origin?.length);
   function change(s: string, from?: Part[], restoredRevision?: number) {
     const revision = restoredRevision ?? run.current + 1;
     setOrigin(from);
@@ -591,9 +589,15 @@ function App({
                       {error}
                     </p>
                   )}
-                  {attachmentHint && (
-                    <p className="warn">{attachmentHint.message}</p>
-                  )}
+                  {issues.map((x) => (
+                    <p
+                      role="status"
+                      key={x.code}
+                      className={x.code === "empty-request" ? "mode" : "warn"}
+                    >
+                      {x.message}
+                    </p>
+                  ))}
                   {result && !current && (
                     <p className="warn">
                       Previous results are out of date.{" "}
@@ -749,6 +753,13 @@ function App({
                     : "Review all findings before sharing."}
                 </div>
                 {step === 1 && <Meeting result={result} />}
+                {result.inputQuality
+                  ?.filter((x) => !result.warnings.includes(x.message))
+                  .map((x) => (
+                    <p key={x.code} className="warn">
+                      {x.message}
+                    </p>
+                  ))}
                 {result.warnings.map((w) => (
                   <p key={w} className="warn">
                     {w}
@@ -757,7 +768,9 @@ function App({
                 {result.processing && (
                   <p className="mode">
                     Reviewed {result.processing.completed} of{" "}
-                    {result.processing.total} sections.
+                    {result.processing.total} sections.{" "}
+                    {result.processing.completed < result.processing.total &&
+                      "Review is incomplete. Retry or split the request."}
                   </p>
                 )}
                 <button className="replay-link" onClick={openReplay}>
