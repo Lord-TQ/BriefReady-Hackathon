@@ -105,3 +105,6 @@ Passing fixtures are not a general accuracy benchmark. The [evaluation plan](Bri
 Codex and Claude Code assisted with research, design, implementation and testing. Claude Code wrote much of the Scope Replay comparison, the shared style and fact matching, and their regression tests. Google Gemini supplies optional inference. Dependencies include PDF.js, Mammoth, Lucide, Inter and Manrope. See the lockfile for exact versions. No client interviews or comparative accuracy claims are presented.
 
 Next priorities are held-out evaluation with freelance developers, stronger cross-message revision tracking and better multilingual and document-region evidence.
+
+## Frontend workspace
+Use Dashboard to open a session project or try the labelled demo. Refreshing clears drafts. See the [frontend audit and phase reports](docs/frontend.md) for integration status and browser test instructions.
