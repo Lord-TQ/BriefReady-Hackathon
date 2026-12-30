@@ -1,3 +1,4 @@
+import { understand } from "./understand/workItems";
 import type { Claim, Result } from "./types";
 import { injection, negative, span, tentative, vague } from "./extract";
 import { calendar, money } from "./facts";
@@ -276,6 +277,7 @@ export function applyAnswers(
     request: result.request ?? result.source,
     source,
     claims: next,
+    ...understand(source, next),
     questions: prioritise(next),
   };
 }

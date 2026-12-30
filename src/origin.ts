@@ -69,22 +69,29 @@ export const join = (parts: Part[]) =>
     .map(flow)
     .join("\n");
 
-// Where each quote came from. Offsets are code points into join(parts).
+// Code-point offsets into join(parts). Never infer an end time from the next cue.
+export function traceEvidence(parts: Part[], evidence: Span[]) {
+ const source=Array.from(join(parts));
+ const valid=evidence.filter(e=>Number.isInteger(e.start)&&Number.isInteger(e.end)&&
+ e.start>=0&&e.end>e.start&&e.end<=source.length&&source.slice(e.start,e.end).join("")===e.quote);
+ let offset=0;
+ return parts.flatMap((p,partIndex)=>{
+ const modality=p.kind.startsWith("audio/")?"audio":p.kind.startsWith("image/")?"image":
+ p.kind==="application/pdf"?"pdf":p.kind===word?"document":"text";
+ return p.segments.flatMap((segment,segmentIndex)=>{
+ const start=offset,end=start+Array.from(segment.text).length;
+ offset=end+1;
+ const hits=valid.filter(e=>e.start<end&&e.end>start);
+ if(!hits.length||start===end)return [];
+ return [{partIndex,segmentIndex,name:p.name,kind:p.kind,modality,location:segment.location,
+ ranges:hits.map(e=>({start:Math.max(start,e.start)-start,end:Math.min(end,e.end)-start}))}];
+ });
+ });
+}
 export function locate(parts: Part[], evidence: Span[]) {
-  let offset = 0;
-  return parts
-    .flatMap((p) =>
-      p.segments
-        .filter((s) => {
-          const start = offset;
-          offset += Array.from(s.text).length + 1;
-          return evidence.some((e) => e.start < offset && e.end > start);
-        })
-        .map((s) => {
-          const place = label(p.kind, s.location);
-          if (parts.length === 1) return place;
-          return place === "Text" ? p.name : p.name + " · " + place;
-        }),
-    )
-    .join(", ");
+ return traceEvidence(parts,evidence).map(s=>{
+ const place=label(s.kind,s.location);
+ if(parts.length===1)return place;
+ return place==="Text"?s.name:s.name+" · "+place;
+ }).join(", ");
 }
