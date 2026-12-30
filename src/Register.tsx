@@ -112,6 +112,7 @@ export function Register(props: ReviewProps) {
   const [panel, show] = useState("");
   const panels: Record<string, React.ReactNode> = {
     "All findings": <Findings {...props} />,
+    Assumptions: <Ledger result={props.result} />,
     Conflicts: <ConflictReview items={conflicts(props.claims)} {...props} />,
     Exclusions: <Exclusions {...props} />,
     "Work items": <Work {...props} />,
@@ -210,6 +211,68 @@ export function Exclusions({
           <Button onClick={() => inspect(c)}>Source {c.id}</Button>
         </article>
       ))}
+    </>
+  );
+}
+type Assumption = {
+  text: string;
+  source: string;
+  reason: string;
+  recommendation: string;
+  status: "Pending" | "Approved" | "Rejected";
+  correction?: string;
+};
+const exampleAssumptions: Assumption[] = [
+  {
+    text: "The gallery needs a shopping cart.",
+    source: "Show our new collection online.",
+    reason: "The client mentioned displaying products.",
+    recommendation: "Ask if visitors can purchase.",
+    status: "Rejected",
+    correction: "Display only. Customers order by phone.",
+  },
+  {
+    text: "The client supplies all photos.",
+    source: "We have product photos.",
+    reason: "Ownership of delivery is unclear.",
+    recommendation: "Confirm who sends the files.",
+    status: "Pending",
+  },
+];
+function Ledger({ result }: { result: Result }) {
+  const proposals =
+    result.meetingEvents?.filter((e) => e.kind === "proposal") ?? [];
+  return (
+    <>
+      <h2>Assumption ledger</h2>
+      <Empty>
+        The analysis service has supplied no assumption records or approvals.
+      </Empty>
+      {proposals.length > 0 && (
+        <>
+          <h3>Meeting proposals</h3>
+          {proposals.map((e, i) => (
+            <q key={i}>
+              {e.speaker} · {e.evidence.quote}
+            </q>
+          ))}
+        </>
+      )}
+      <details>
+        <summary>Preview a fictional ledger · Demo</summary>
+        <div className="reg-grid">
+          {exampleAssumptions.map((a) => (
+            <article key={a.text}>
+              <Badge>{a.status}</Badge>
+              <h3>{a.text}</h3>
+              <q>{a.source}</q>
+              <p>{a.reason}</p>
+              <p>{a.recommendation}</p>
+              {a.correction && <p>Client correction · {a.correction}</p>}
+            </article>
+          ))}
+        </div>
+      </details>
     </>
   );
 }
