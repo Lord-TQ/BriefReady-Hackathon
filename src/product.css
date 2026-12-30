@@ -125,3 +125,58 @@ progress {
     scroll-behavior: auto !important;
   }
 }
+.project-strip {
+  background: #f1efe6;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.project-nav button,
+.project-nav select {
+  background: transparent;
+  border: 0;
+  color: #3f534b;
+  font: 600 13px "Inter Variable";
+  max-width: 100%;
+  cursor: pointer;
+}
+.project-nav select {
+  padding: 9px;
+}
+.project-nav button[aria-current] {
+  background: white;
+  box-shadow: 0 1px 4px #0001;
+}
+.project-nav .settings-link {
+  margin-left: auto;
+  max-width: 220px;
+  overflow-wrap: anywhere;
+}
+.project-page {
+  padding: 42px 0;
+}
+.project-page h1 {
+  margin-bottom: 25px;
+}
+@media (max-width: 700px) {
+  .project-nav {
+    gap: 3px;
+  }
+  .project-nav button {
+    font-size: 12px;
+    padding: 7px;
+  }
+  .project-nav button svg {
+    display: none;
+  }
+  .project-nav .settings-link {
+    max-width: 45%;
+  }
+  .project-nav .settings-link svg {
+    display: block;
+  }
+}
+@media print {
+  .project-strip {
+    display: none;
+  }
+}

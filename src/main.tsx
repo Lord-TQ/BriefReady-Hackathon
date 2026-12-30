@@ -1089,8 +1089,13 @@ function App() {
     </>
   );
 }
+import { Projects } from "./Projects";
 const invite = window.location.hash.match(/^#answer=(.*)$/)?.[1];
 window.addEventListener("hashchange", () => window.location.reload());
 createRoot(document.getElementById("root")!).render(
-  invite === undefined ? <App /> : <ClientPage list={unpack(invite)} />,
+  invite === undefined ? (
+    <Projects Workspace={App} />
+  ) : (
+    <ClientPage list={unpack(invite)} />
+  ),
 );
