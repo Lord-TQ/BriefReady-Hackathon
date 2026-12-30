@@ -420,3 +420,24 @@ aside.impact {
   line-height: 1.55;
   margin: 6px 0;
 }
+.brief-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.brief-pair section {
+  padding: 16px;
+  background: #f7f6f0;
+  border-radius: 12px;
+}
+.brief-pair section + section {
+  background: var(--wash);
+}
+.brief-pair p {
+  white-space: pre-wrap;
+}
+@media (max-width: 650px) {
+  .brief-pair {
+    grid-template-columns: 1fr;
+  }
+}

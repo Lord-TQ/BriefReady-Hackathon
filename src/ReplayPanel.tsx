@@ -15,7 +15,7 @@ import {
   FileCheck2,
 } from "lucide-react";
 import type { Result, Claim } from "./types";
-import { analyse } from "./pipeline";
+import { sections, analyse } from "./pipeline";
 import { Importer } from "./import";
 import { join, typed } from "./origin";
 import {
@@ -239,6 +239,26 @@ export function Replay({
               {w}
             </p>
           ))}
+          <details className="impact-trace surface">
+            <summary>Compare original and proposed briefs</summary>
+            <p>
+              Source findings · {plan.pending.length} decisions still open.
+              Draft changes require approval.
+            </p>
+            <div className="brief-pair">
+              {[base, plan.claims].map((claims, i) => (
+                <section key={i}>
+                  <h2>{i ? "Proposed scope" : "Original scope"}</h2>
+                  {sections(claims).map((row) => (
+                    <article key={row.title}>
+                      <strong>{row.title}</strong>
+                      <p>{row.body}</p>
+                    </article>
+                  ))}
+                </section>
+              ))}
+            </div>
+          </details>
           <div className="replay-layout">
             <div className="changes">
               <div className="row">
