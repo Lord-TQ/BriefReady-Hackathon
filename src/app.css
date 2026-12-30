@@ -193,17 +193,17 @@
     align-items: center;
     gap: 0.35rem;
   }
-  .projectActions .btn {
+  .projectActions > .btn {
     min-height: 2.1rem;
     padding: 0.2rem 0.7rem;
     font-size: 0.9rem;
   }
-  .projectActions .btn:not(:first-of-type) {
+  .projectActions > .btn:not(:first-of-type) {
     background: none;
     border-color: transparent;
     color: var(--soft);
   }
-  .projectActions .btn:not(:first-of-type):hover {
+  .projectActions > .btn:not(:first-of-type):hover {
     background: var(--hover);
   }
   .savestate {
@@ -426,13 +426,13 @@
       border-radius: 50%;
       background: var(--ok);
     }
-    .projectActions .btn {
+    .projectActions > .btn {
       width: 2.2rem;
       padding: 0;
       font-size: 0;
       gap: 0;
     }
-    .projectActions .btn svg {
+    .projectActions > .btn svg {
       font-size: 1rem;
     }
   }
@@ -754,10 +754,9 @@
   .projectrow {
     width: 100%;
     display: grid;
-    grid-template-columns: auto minmax(8rem, 1.6fr) minmax(7rem, 1fr) minmax(
-        7rem,
-        1fr
-      ) 9rem auto;
+    grid-template-columns:
+      auto minmax(8rem, 1.6fr) minmax(7rem, 1fr) minmax(7rem, 1fr)
+      9rem auto;
     align-items: center;
     gap: 1rem;
     min-height: 3.7rem;
@@ -1770,17 +1769,102 @@
     gap: 0.6rem;
     align-content: start;
   }
-  .recordRows > .btn {
-    justify-content: flex-start;
-    justify-self: stretch;
-    text-align: left;
-    min-height: 2.9rem;
-    background: transparent;
-    border-color: var(--line);
+  .recordHead,
+  .sharehead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 0.8rem;
   }
-  .recordRows > .btn:first-of-type {
+  .recordHead > p,
+  .sharehead > div:first-child {
+    flex: 1 1 14rem;
+  }
+  .recordHead > p {
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .recordHead select {
+    width: auto;
+    max-width: 100%;
+  }
+  .recordRow {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    align-items: center;
+    gap: 0.8rem;
+    min-height: 3.1rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--r-s);
+    font-weight: 560;
+    transition:
+      background 0.12s,
+      border-color 0.12s;
+  }
+  .recordRow:hover:enabled {
+    background: var(--hover);
+  }
+  .recordRow[aria-expanded="true"] {
+    border-color: var(--edge);
+    background: var(--raise);
+  }
+  .recordRow > svg {
+    color: var(--mute);
+  }
+  .recordRow > span {
+    overflow-wrap: anywhere;
+  }
+  .recordRow i {
+    font: 500 0.82rem var(--mono);
+    color: var(--mute);
+  }
+  .card > section,
+  .share > section {
+    display: grid;
+    gap: 0.7rem;
+    justify-items: start;
+  }
+  :is(.card, .share) > section > :is(details, label, p) {
+    width: 100%;
+  }
+  .card > section details > label {
+    margin-top: 0.8rem;
+  }
+  main.wrap > .btn {
     justify-self: start;
-    min-height: 2.2rem;
+  }
+  .shareways {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: 1rem;
+  }
+  .shareways > article {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 1.2rem 1.3rem;
+    border-radius: var(--r);
+    background: var(--raise);
+  }
+  .shareways > article > :is(label, details) {
+    width: 100%;
+  }
+  .shareways > article > svg {
+    width: 1.5rem;
+    height: 1.5rem;
+    color: var(--mute);
+  }
+  .shareways > article > p {
+    font-size: 0.95rem;
+  }
+  .shareways > article > .btn {
+    margin-top: auto;
+  }
+  .shareways details {
+    padding: 0.5rem 0;
+    border: 0;
   }
   .recordRows > article {
     display: grid;
@@ -1826,6 +1910,9 @@
   }
   .clientReview {
     max-width: 78rem;
+  }
+  .clientReview h2 {
+    margin-top: 0.6rem;
   }
   .clientReview > .surface > .btn,
   .client .panel > .btn {
