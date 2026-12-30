@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { transcribe, validateFile } from "../media";
 import { accept, join, kindOf, locate, typed, type Part } from "../src/origin";
 import { semantic } from "../gemini";
-import { analyse, sections } from "../src/pipeline";
+import { analyse, sections, tasks } from "../src/pipeline";
+import { span } from "../src/extract";
+import { mergePdfPages } from "../src/understand/documents";
 
 const voice: Part = {
   name: "voice.m4a",
@@ -32,6 +34,130 @@ test("browser file types map to what the server accepts", () => {
     ["constructor", ""],
   ])
     assert.equal(kindOf(name, type), "");
+});
+
+test("audio retains cue order and flags inaudible words without inventing timestamps", async () => {
+  const segments = await transcribe(
+    "audio/wav",
+    Buffer.from("mock"),
+    async (prompt) => {
+      assert.match(prompt, /Keep language switches/);
+      assert.match(prompt, /both the old statement and its correction/);
+      return [
+        { location: 1.25, text: "Budget तीस हज़ार रुपये." },
+        { location: null, text: "[inaudible words]" },
+        { location: 0.5, text: "Correction: budget चालीस हज़ार रुपये." },
+        { location: 4, text: "[background noise]" },
+        { location: 6, text: "ऑनलाइन payment नको." },
+      ];
+    },
+  );
+  assert.deepEqual(segments, [
+    { location: 1.25, text: "Budget तीस हज़ार रुपये." },
+    { location: null, text: "[unclear]" },
+    { location: null, text: "Correction: budget चालीस हज़ार रुपये." },
+    { location: 6, text: "ऑनलाइन payment नको." },
+  ]);
+});
+
+test("diarized voices use generic, stable labels and never establish approved work", async () => {
+  const segments = await transcribe(
+    "audio/wav",
+    Buffer.from("mock"),
+    async () => [
+      { location: 0, text: "Add checkout.", speaker: 4 },
+      { location: 2.5, text: "Keep the dashboard.", speaker: 7 },
+      { location: null, text: "Add login.", speaker: null },
+      { location: 6, text: "Add a contact form.", speaker: 4 },
+    ],
+  );
+  assert.deepEqual(
+    segments.map((s) => s.speakerLabel),
+    ["Speaker 1", "Speaker 2", "Unknown speaker", "Speaker 1"],
+  );
+  const parts = [{ name: "meeting.wav", kind: "audio/wav", segments }];
+  const source = join(parts);
+  assert.match(source, /^Speaker 1: Add checkout\.\nSpeaker 2:/);
+  assert.equal(tasks(analyse(source).claims).length, 0);
+  const proposed = [
+    {
+      category: "Feature",
+      value: "Checkout",
+      quote: "Add checkout",
+      status: "Confirmed",
+      reason: "",
+      question: "",
+    },
+  ];
+  const responses = [proposed, [], { reject: [], omitted: false }];
+  const result = await semantic(source, async () => responses.shift());
+  assert.equal(
+    result.extractionDiagnostics?.[0].issue.code,
+    "unestablished-speaker-approval",
+  );
+  assert.equal(tasks(result.claims).length, 0);
+});
+
+test("OCR keeps original scripts and table rows and does not invent image positions", async () => {
+  const segments = await transcribe(
+    "image/png",
+    Buffer.from("mock"),
+    async (prompt) => {
+      assert.match(prompt, /Read each column in reading order/);
+      assert.match(
+        prompt,
+        /Never guess characters, positions or missing table cells/,
+      );
+      return [
+        { location: 30, text: "REQ-01 | Add dashboard" },
+        { location: null, text: "बजट | ₹२५,०००" },
+        { location: 1250, text: "Owner | [illegible initials]" },
+        { location: -5, text: "No checkout" },
+      ];
+    },
+  );
+  assert.deepEqual(segments, [
+    { location: 3, text: "REQ-01 | Add dashboard" },
+    { location: null, text: "बजट | ₹२५,०००" },
+    { location: null, text: "Owner | [unclear]" },
+    { location: null, text: "No checkout" },
+  ]);
+  const part = { name: "client-notes.png", kind: "image/png", segments };
+  const source = join([part]);
+  const quote = "बजट | ₹२५,०००";
+  assert.equal(
+    locate([part], [span(source, source.indexOf(quote), quote)]),
+    "client-notes.png · Location unavailable",
+  );
+});
+
+test("mixed PDFs preserve local pages and require review for missing scan results", () => {
+  const pdf = {
+    pageCount: 3,
+    textPages: [{ location: 1, text: "Budget ₹40,000." }],
+  };
+  const segments = mergePdfPages(pdf, [
+    { location: 2, text: "Budget ₹30,000." },
+    { location: 1, text: "Budget ₹90,000." },
+    { location: 2, text: "Client supplies the photos." },
+  ]);
+  assert.deepEqual(segments, [
+    { location: 1, text: "Budget ₹40,000." },
+    { location: 2, text: "Budget ₹30,000.\nClient supplies the photos." },
+    { location: 3, text: "[unclear]" },
+  ]);
+  assert.throws(
+    () => mergePdfPages(pdf, [{ location: 4, text: "Budget ₹90,000." }]),
+    /outside the attached PDF/,
+  );
+  const source = join([
+    { name: "contract.pdf", kind: "application/pdf", segments },
+  ]);
+  const budgets = analyse(source).claims.filter(
+    ({ category }) => category === "Budget",
+  );
+  assert.equal(budgets.length, 2);
+  assert.ok(budgets.every(({ status }) => status === "Unclear"));
 });
 test("audio and images are offered only when Gemini is available", () => {
   assert.equal(accept(false), ".txt,.md,.docx,.pdf");
@@ -70,8 +196,11 @@ test("findings point to the attachment they came from", () => {
   assert.equal(from("Deliverable"), "Typed message");
   assert.equal(from("Budget"), "voice.m4a · 1:05");
   assert.equal(from("Feature"), "brief.docx");
-  // One attachment on its own does not repeat its name.
-  assert.equal(locate([voice], [{ quote: "Hi", start: 0, end: 2 }]), "0:00");
+  // A single attachment still identifies the evidence source.
+  assert.equal(
+    locate([voice], [{ quote: "Hi", start: 0, end: 2 }]),
+    "voice.m4a · 0:00",
+  );
 });
 test("attachments that disagree stay open", () => {
   const { claims } = analyse(

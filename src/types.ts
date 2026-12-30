@@ -1,4 +1,7 @@
 import type { understand } from "./understand/workItems";
+import type { ExtractionDiagnostic } from "./understand/diagnostics";
+import type { InputQualityIssue } from "./understand/inputQuality";
+import type { MeetingEvent } from "./understand/meeting";
 export const categories = [
   "Deliverable",
   "Feature",
@@ -24,6 +27,7 @@ export type Claim = {
   evidence: Span[];
   reason: string;
   question?: string;
+  localizedQuestion?: string;
   affects?: string[];
   priority?: number;
 };
@@ -36,6 +40,12 @@ export type Candidate = {
   question: string;
 };
 export type Result = {
+  language?: string;
+  extractionDiagnostics?: ExtractionDiagnostic[];
+  inputQuality?: InputQualityIssue[];
+  sourceRevision?: number;
+  processing?: { completed: number; total: number };
+  meetingEvents?: MeetingEvent[];
   // The request, followed by any client answers.
   source: string;
   // The untouched request, set once answers have been added.

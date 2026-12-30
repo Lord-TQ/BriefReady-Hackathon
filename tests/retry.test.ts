@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { requestGemini } from "../gemini";
+import { geminiMetrics, requestGemini } from "../gemini";
 
 const answer = (text: string) =>
   new Response(
@@ -49,4 +49,38 @@ test("a used-up quota or a refused request is not retried", async () => {
 });
 test("a working request is sent once", async () => {
   assert.deepEqual(await ask(works, works), { calls: 1, result: [1] });
+});
+
+test("provider measurements keep retries and token metadata scoped to a single caller", async () => {
+  const original = globalThis.fetch;
+  const replies = [
+    new Response("", { status: 503 }),
+    new Response(
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ text: "[1]" }] } }],
+        usageMetadata: {
+          promptTokenCount: 20,
+          candidatesTokenCount: 3,
+          totalTokenCount: 25,
+        },
+      }),
+    ),
+  ];
+  globalThis.fetch = async () => replies.shift()!;
+  const stats = geminiMetrics();
+  try {
+    assert.deepEqual(await requestGemini("", {}, {}, undefined, stats), [1]);
+    assert.deepEqual(stats, {
+      attempts: 2,
+      retries: 1,
+      failedAttempts: 1,
+      responsesWithUsage: 1,
+      promptTokens: 20,
+      outputTokens: 3,
+      totalTokens: 25,
+    });
+    assert.equal(geminiMetrics().attempts, 0);
+  } finally {
+    globalThis.fetch = original;
+  }
 });

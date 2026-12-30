@@ -6,6 +6,7 @@ import {
   X,
   Loader2,
   AudioLines,
+  Video,
   Image,
   FileText,
 } from "lucide-react";
@@ -18,12 +19,29 @@ import {
   type Part,
   type Segment,
 } from "./origin";
+import {
+  mergePdfPages,
+  wordSegments,
+  type PdfPages,
+} from "./understand/documents";
+import {
+  assessFile,
+  decodeTextFile,
+  requestLimit,
+  unclearMarker,
+} from "./understand/inputQuality";
 
 // Leaves room for retries within the server's ten transcriptions per minute.
 const most = 4;
-type Item = Part & { id: number; file: File; cloud: boolean; error: string };
+type Item = Part & {
+  id: number;
+  file: File;
+  cloud: boolean;
+  error: string;
+  pdf?: PdfPages;
+};
 
-async function pdfText(file: File) {
+async function pdfText(file: File): Promise<PdfPages> {
   const pdf = await import("pdfjs-dist");
   const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
   pdf.GlobalWorkerOptions.workerSrc = worker.default;
@@ -42,10 +60,9 @@ async function pdfText(file: File) {
         )
         .join("")
         .trim();
-      if (!text) return [];
-      segments.push({ location: i, text });
+      if (text) segments.push({ location: i, text });
     }
-    return segments;
+    return { pageCount: doc.numPages, textPages: segments };
   } finally {
     await task.destroy();
   }
@@ -56,55 +73,56 @@ async function wordText(file: File) {
     arrayBuffer: await file.arrayBuffer(),
   });
   const { body } = new DOMParser().parseFromString(value, "text/html");
-  const blocks = "p,h1,h2,h3,h4,h5,h6,li,br";
-  for (const el of body.querySelectorAll(blocks + ",tr,td,th")) {
-    // A table row stays on one line, so "Launch" keeps its date.
-    const cell = el.closest("td,th");
-    const inline =
-      cell && (el === cell || cell.querySelectorAll(blocks).length < 2);
-    el.before(inline ? " " : "\n");
-    el.after(inline ? " " : "\n");
-  }
-  return body
-    .textContent!.replace(/[^\S\n]+/g, " ")
-    .replace(/\s*\n\s*/g, "\n")
-    .trim();
+  return wordSegments(body);
 }
 async function read(
   file: File,
   kind: string,
   available: boolean,
 ): Promise<Partial<Item>> {
-  if (file.size > 8 * 1024 * 1024 || !file.size)
-    return { error: "Choose a non-empty file up to 8 MB." };
-  if (!kind)
-    return {
-      error:
-        "Unsupported format. Save documents as DOCX or PDF, images as PNG or JPG, and audio as MP3 or M4A.",
-    };
+  const fileIssue = assessFile(kind, file.size);
+  if (fileIssue) return { error: fileIssue.message };
   try {
     if (kind === "text/plain") {
       if (file.size > 50000) return { error: "Choose a shorter text file." };
-      const text = await file.text();
+      let text: string;
+      try {
+        text = decodeTextFile(new Uint8Array(await file.arrayBuffer()));
+      } catch {
+        return {
+          error:
+            "Cannot read this text file. Save it as UTF-8 or Unicode text and attach it again.",
+        };
+      }
       return text.trim()
         ? { segments: [{ location: 0, text }] }
         : { error: "This file has no text." };
     }
     if (kind === word) {
-      const text = await wordText(file);
-      return text
-        ? { segments: [{ location: 0, text }] }
+      const segments = await wordText(file);
+      return segments.length
+        ? { segments }
         : { error: "No text in this document. Attach its images instead." };
     }
     if (kind === "application/pdf") {
-      const segments = await pdfText(file);
-      if (segments.length) return { segments };
+      const pdf = await pdfText(file);
+      if (pdf.textPages.length === pdf.pageCount)
+        return { segments: pdf.textPages };
+      const missing = Array.from(
+        { length: pdf.pageCount },
+        (_, index) => index + 1,
+      ).filter(
+        (page) => !pdf.textPages.some(({ location }) => page === location),
+      );
       return {
         cloud: available,
+        pdf,
         error:
-          "One or more pages lack a text layer. " +
+          "No selectable text on pages " +
+          missing.join(", ") +
+          ". " +
           (available
-            ? "Send the whole document to Gemini or choose a text PDF."
+            ? "Send the PDF to Gemini to read those pages. Selectable text will be kept."
             : "Choose a text PDF."),
       };
     }
@@ -116,7 +134,7 @@ async function read(
   }
   return available
     ? { cloud: true }
-    : { error: "Audio and images need a Gemini key on the server." };
+    : { error: "Audio, images and video need a Gemini key on the server." };
 }
 async function transcribe(item: Item): Promise<Partial<Item>> {
   const failed = "Could not transcribe. Check the file and connection.";
@@ -126,12 +144,24 @@ async function transcribe(item: Item): Promise<Partial<Item>> {
       headers: { "Content-Type": item.kind, "X-Upload-Consent": "yes" },
       body: item.file,
     });
-    if (r.ok) return { segments: await r.json(), error: "" };
+    if (r.ok) {
+      const segments: Segment[] = await r.json();
+      return {
+        segments: item.pdf ? mergePdfPages(item.pdf, segments) : segments,
+        error: "",
+      };
+    }
     if (r.status === 429)
       return { error: "Transcription limit reached. Retry in a minute." };
     return { error: (await r.json().catch(() => null))?.error || failed };
-  } catch {
-    return { error: failed };
+  } catch (error) {
+    return {
+      error:
+        error instanceof Error &&
+        error.message.startsWith("Gemini returned a page")
+          ? error.message
+          : failed,
+    };
   }
 }
 
@@ -148,9 +178,17 @@ function Attachment({
 }) {
   const [url, setUrl] = useState("");
   const audio = useRef<HTMLAudioElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
   const isAudio = item.kind.startsWith("audio"),
-    isImage = item.kind.startsWith("image");
-  const Icon = isAudio ? AudioLines : isImage ? Image : FileText;
+    isImage = item.kind.startsWith("image"),
+    isVideo = item.kind === "video/mp4";
+  const Icon = isAudio
+    ? AudioLines
+    : isImage
+      ? Image
+      : isVideo
+        ? Video
+        : FileText;
   useEffect(() => {
     const next = URL.createObjectURL(item.file);
     setUrl(next);
@@ -174,26 +212,42 @@ function Attachment({
       </div>
       {isImage && url && <img src={url} alt={item.name} />}
       {isAudio && url && <audio ref={audio} controls src={url} />}
+      {isVideo && url && (
+        <video ref={video} controls preload="metadata" src={url} />
+      )}
       {item.error && <p className="warn">{item.error}</p>}
       <div className="segments">
         {item.segments.map((s, i) => {
-          const place = label(item.kind, s.location);
+          const place =
+            s.section ??
+            (item.kind === word ? "Text" : label(item.kind, s.location));
+          const start = s.location;
+          const channel =
+            s.channel === "frame-text"
+              ? "Frame text"
+              : s.channel === "speech"
+                ? "Speech"
+                : undefined;
+          const cue = [place, channel, s.speakerLabel]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <React.Fragment key={i}>
-              {isAudio ? (
+              {(isAudio || isVideo) && start !== null ? (
                 <button
                   className="ref"
                   aria-label={"Play from " + place}
                   onClick={() => {
-                    if (!audio.current) return;
-                    audio.current.currentTime = s.location;
-                    audio.current.play();
+                    const player = audio.current ?? video.current;
+                    if (!player) return;
+                    player.currentTime = start;
+                    player.play();
                   }}
                 >
-                  {place}
+                  {cue}
                 </button>
               ) : (
-                <small>{place.replace("Image · ", "")}</small>
+                <small>{cue.replace("Image · ", "")}</small>
               )}
               {/* The wrapper holds a copy of the text so the box fits it. */}
               <div className="grow" data-text={s.text}>
@@ -317,6 +371,9 @@ export function Importer({
     .filter((p) => p.segments.length);
   const length = (used && used + 1) + join(parts).length;
   const unread = items.some((i) => !i.segments.length);
+  const unclear = items.some((item) =>
+    item.segments.some(({ text }) => unclearMarker.test(text)),
+  );
   function close() {
     modal.current?.close();
     setItems([]);
@@ -333,7 +390,9 @@ export function Importer({
         }}
       >
         <Paperclip />
-        {available ? "Attach audio, image or document" : "Attach document"}
+        {available
+          ? "Attach audio, image, video or document"
+          : "Attach document"}
       </button>
       <dialog
         ref={modal}
@@ -356,12 +415,12 @@ export function Importer({
             <h2>Add attachments</h2>
             <p>
               {available
-                ? "Attach voice notes, screenshots and documents, up to " +
+                ? "Attach voice notes, screenshots, videos and documents, up to " +
                   most +
-                  " files of 8 MB each."
+                  " files of 8 MB each. MP4 clips can be up to 60 seconds."
                 : "Attach up to " +
                   most +
-                  " documents of 8 MB each. Audio and images need a Gemini key on the server."}{" "}
+                  " documents of 8 MB each. Audio, images and video need a Gemini key on the server."}{" "}
               Word, text and text-layer PDF files are read in your browser.
             </p>
             <div className="tools">
@@ -439,19 +498,19 @@ export function Importer({
                   it. Approximate locations come from the extractor. The text is
                   added below anything already written.
                 </p>
-                <small className={length > 12000 ? "red" : ""}>
-                  {length.toLocaleString()} / 12,000 in total.
+                <small className={length > requestLimit ? "red" : ""}>
+                  {length.toLocaleString()} / {requestLimit.toLocaleString()} in
+                  total.
                   {unread
                     ? " Transcribe or remove the remaining files."
-                    : " Resolve any [unclear] markers first."}
+                    : unclear
+                      ? " Resolve any [unclear] markers in the reviewed text first."
+                      : ""}
                 </small>
                 <button
                   className="primary"
                   disabled={
-                    locked ||
-                    unread ||
-                    length > 12000 ||
-                    parts.some((p) => /\[unclear\]/i.test(join([p])))
+                    locked || unread || length > requestLimit || unclear
                   }
                   onClick={() => {
                     onUse(parts);

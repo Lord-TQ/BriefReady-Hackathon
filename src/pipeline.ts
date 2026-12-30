@@ -1,4 +1,6 @@
 import { understand } from "./understand/workItems";
+import { assessInput, requestLimit } from "./understand/inputQuality";
+import { meetingEvents } from "./understand/meeting";
 import { clashes, directions } from "./style";
 import type { Claim, Result, Category } from "./types";
 import {
@@ -263,11 +265,12 @@ function reconcile(claims: Claim[], source: string) {
 }
 export function analyse(
   source: string,
-  extracted = localExtract(source),
+  extracted?: ReturnType<typeof localExtract>,
   mode = "Local rules",
 ): Result {
-  if (!source.trim() || source.length > 12000)
-    throw Error("Enter between 1 and 12,000 characters.");
+  if (!source.trim() || source.length > requestLimit)
+    throw Error("Enter between 1 and 24,000 characters.");
+  extracted ??= localExtract(source);
   const warnings = [...extracted.warnings];
   const claims = reconcile(
     qualityClaims(source, extracted.claims).filter((c) => {
@@ -280,39 +283,53 @@ export function analyse(
     source,
   );
   const has = (cat: Category) => claims.some((c) => c.category === cat);
+  // Use normalized English claims as additional routing hints for multilingual
+  // requests. Evidence offsets always refer to the unmodified client source.
+  const routing =
+    /[^\u0000-\u007f]/.test(source.replace(/[₹£€’“”]/g, "")) ||
+    /\b(chahiye|mujhe|nahi|hai)\b/i.test(source)
+      ? [
+          source,
+          ...claims
+            .filter(
+              (c) => c.status === "Confirmed" && c.category !== "Exclusion",
+            )
+            .map((c) => c.value),
+        ].join("\n")
+      : source;
   const web =
     /\b(site|website|web app|landing page|webpage|store|e-?commerce)\b/i.test(
-      source,
+      routing,
     );
   const bug =
     /\b(bug|fix|repair|crash|error|fails?|broken|not working|instead of)\b/i.test(
-      source,
+      routing,
     );
   const design = /logo|brochure|brand kit|poster|illustration|flyer/i.test(
-    source,
+    routing,
   );
-  const create = /build|create|develop|new |need a |design a /i.test(source);
+  const create = /build|create|develop|new |need a |design a /i.test(routing);
   const existing =
-    /existing|already|currently|our current/i.test(source) || bug;
-  const adding = /\b(add|integrate|enable|implement)\b/i.test(source);
+    /existing|already|currently|our current/i.test(routing) || bug;
+  const adding = /\b(add|integrate|enable|implement)\b/i.test(routing);
   const labels = [
     web
       ? "Web development"
       : design
         ? "Graphic design"
-        : /mobile|android|ios/i.test(source)
+        : /mobile|android|ios/i.test(routing)
           ? "Mobile app"
-          : /api\b/i.test(source)
+          : /api\b/i.test(routing)
             ? "API"
-            : /article|copywriting|blog/i.test(source)
+            : /article|copywriting|blog/i.test(routing)
               ? "Content"
               : "General project",
     existing ? "Existing project" : create ? "New project" : "State unknown",
   ];
   if (bug) labels.push("Fix");
   if (adding) labels.push("Feature addition");
-  if (/redesign/i.test(source)) labels.push("Redesign");
-  if (/slow|optimis|optimiz/i.test(source)) labels.push("Performance");
+  if (/redesign/i.test(routing)) labels.push("Redesign");
+  if (/slow|optimis|optimiz/i.test(routing)) labels.push("Performance");
   if (create && !existing) labels.push("Build");
   const missing = (
     category: Category,
@@ -375,11 +392,16 @@ export function analyse(
   }
   if (web && !bug && !adding && (!existing || create)) {
     if (
+      !claims.some(
+        (c) =>
+          c.category === "Exclusion" &&
+          /payment|checkout|sales|purchase/i.test(c.value),
+      ) &&
       /brand|shop|clothing|product|fashion|catalog|bakery|retail|\bsell(?:s|ing)?\b/i.test(
-        source,
+        routing,
       ) &&
       !/checkout|purchase|buy online|payments?|online store|e-?commerce|sell online|showcase only|browse only/i.test(
-        source,
+        routing,
       )
     )
       missing(
@@ -404,7 +426,7 @@ export function analyse(
         "What should visitors be able to do on the site?",
         ["Features", "Design", "Testing", "Estimate"],
       );
-    if (!/pages?\b|one[- ]page|single[- ]page|home,|about us/i.test(source))
+    if (!/pages?\b|one[- ]page|single[- ]page|home,|about us/i.test(routing))
       missing(
         "Scope",
         "Page list",
@@ -412,7 +434,7 @@ export function analyse(
         "Which pages should the website include?",
         ["Design", "Content", "Estimate"],
       );
-    if (!/content|photos|copy|assets|text|branding/i.test(source))
+    if (!/content|photos|copy|assets|text|branding/i.test(routing))
       missing(
         "Responsibility",
         "Content owner",
@@ -426,7 +448,7 @@ export function analyse(
       /payments?|checkout|online store|e-?commerce/i.test(c.value),
     ) &&
     !/stripe|razorpay|paypal|paytm|phonepe|cashfree|payu\b|ccavenue|adyen|braintree|\bsquare\b|provider/i.test(
-      source,
+      routing,
     )
   )
     missing(
@@ -438,7 +460,7 @@ export function analyse(
     );
   if (
     tasks(claims).some((c) => /google login|google sign/i.test(c.value)) &&
-    !/link (?:the )?accounts|account linking/i.test(source)
+    !/link (?:the )?accounts|account linking/i.test(routing)
   )
     missing(
       "Scope",
@@ -447,7 +469,7 @@ export function analyse(
       "How should Google sign-in work for existing accounts?",
       ["Login", "Data", "Testing"],
     );
-  if (design && !/png|svg|jpg|pdf|eps|format/i.test(source))
+  if (design && !/png|svg|jpg|pdf|eps|format/i.test(routing))
     missing(
       "Deliverable",
       "File formats",
@@ -500,8 +522,30 @@ export function analyse(
       (/asap|urgent/i.test(c.value) ? 10 : 0);
   }
   const questions = prioritise(claims);
+  const inputQuality = assessInput(source);
+  if (
+    !claims.some(work) &&
+    claims.some(
+      (claim) => claim.category === "Scope" && claim.status !== "Confirmed",
+    )
+  )
+    inputQuality.push({
+      code: "vague-request",
+      kind: "interpretation",
+      message:
+        "The request needs a concrete deliverable or a change with a visible outcome.",
+    });
+  for (const issue of inputQuality) {
+    if (
+      issue.code !== "instruction-like-input" ||
+      !warnings.some((message) => /instruction-like/i.test(message))
+    )
+      warnings.push(issue.message);
+  }
   return {
     source,
+    inputQuality,
+    meetingEvents: meetingEvents(source),
     claims,
     labels,
     ...understand(source, claims),
@@ -545,7 +589,17 @@ export function sections(claims: Claim[]) {
       const confirmed = list.filter((c) => c.status === "Confirmed");
       return {
         title,
-        body: confirmed.map((c) => c.value).join("\n") || tbc,
+        body:
+          confirmed
+            .map((c) =>
+              c.category === "Exclusion" &&
+              !/^(?:no\b|do not\b|exclude|without\b|not\b|never\b)/i.test(
+                c.value,
+              )
+                ? "Excluded: " + c.value
+                : c.value,
+            )
+            .join("\n") || tbc,
         ids: confirmed.map((c) => c.id),
       };
     })

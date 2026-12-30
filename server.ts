@@ -4,6 +4,12 @@ import { z } from "zod";
 import { existsSync } from "node:fs";
 import { validateFile, transcribe } from "./media";
 import { semantic } from "./gemini";
+import { ExtractionOutputError } from "./src/understand/diagnostics";
+import { assessInput, requestLimit } from "./src/understand/inputQuality";
+import {
+  InputSegmentationError,
+  SegmentedAnalysisError,
+} from "./src/understand/segmentation";
 if (existsSync(".env")) process.loadEnvFile(".env");
 const app = express();
 app.disable("x-powered-by");
@@ -21,61 +27,81 @@ app.post(
   async (req, res) => {
     const mime = req.get("content-type")?.split(";")[0] || "";
     if (!process.env.GEMINI_API_KEY) return res.sendStatus(503);
-    if (
-      req.get("X-Upload-Consent") !== "yes" ||
-      !Buffer.isBuffer(req.body) ||
-      !validateFile(mime, req.body)
-    )
-      return res.sendStatus(400);
+    if (req.get("X-Upload-Consent") !== "yes")
+      return res
+        .status(400)
+        .json({ error: "Consent is required before sending files to Gemini." });
+    if (!Buffer.isBuffer(req.body) || !validateFile(mime, req.body))
+      return res.status(400).json({
+        error:
+          mime === "video/mp4"
+            ? "Choose a playable MP4 with duration metadata, up to 60 seconds and 8 MB."
+            : "The file could not be read. Check its format and size, then attach a valid copy.",
+      });
     try {
       const segments = await transcribe(mime, req.body);
       if (!segments.length)
         return res.status(422).json({
-          error:
-            "No words found in this file. Describe what it shows in the request instead.",
+          error: mime.startsWith("audio/")
+            ? "No speech could be read. Try a clearer recording or type the request."
+            : "No words found in this file. Attach a clearer copy or paste the original text.",
         });
       res.json(segments);
     } catch {
-      res
-        .status(502)
-        .json({
-          error:
-            "No usable transcript. Check the format, recording and provider availability.",
-        });
+      res.status(502).json({
+        error:
+          "No usable transcript. Check the format, recording and provider availability.",
+      });
     }
   },
 );
 app.post(
   "/api/analyse",
   rateLimit({ windowMs: 60000, limit: 10 }),
-  express.json({ limit: "64kb" }),
+  express.json({ limit: "160kb" }),
   async (req, res) => {
     const parsed = z
       .object({
         source: z
           .string()
-          .max(12000)
+          .max(requestLimit)
           .refine((s) => s.trim().length > 0),
         consent: z.literal(true),
       })
       .strict()
       .safeParse(req.body);
-    if (!parsed.success)
-      return res
-        .status(400)
-        .json({ error: "Invalid request or missing consent." });
+    if (!parsed.success) {
+      const source =
+        req.body?.consent === true && typeof req.body?.source === "string"
+          ? req.body.source
+          : undefined;
+      return res.status(400).json({
+        error: "Invalid request or missing consent.",
+        ...(source !== undefined && { inputQuality: assessInput(source) }),
+      });
+    }
     if (!process.env.GEMINI_API_KEY) return res.sendStatus(503);
     try {
       res.json(await semantic(parsed.data.source));
     } catch (error) {
-      res
-        .status(502)
-        .json({
-          error:
-            error instanceof Error && error.message === "Provider status 429"
-              ? "Gemini usage limit reached. Retry later or use local rules."
-              : "Gemini could not complete verification. Retry or use local rules.",
+      if (error instanceof InputSegmentationError)
+        return res.status(400).json({ error: error.message });
+      if (error instanceof SegmentedAnalysisError)
+        return res.status(502).json({
+          error: error.message,
+          processing: { completed: error.completed, total: error.total },
         });
+      if (error instanceof ExtractionOutputError)
+        return res.status(502).json({
+          error: error.message,
+          extractionDiagnostics: error.diagnostics,
+        });
+      res.status(502).json({
+        error:
+          error instanceof Error && error.message === "Provider status 429"
+            ? "Gemini usage limit reached. Retry later or use local rules."
+            : "Gemini could not complete verification. Retry or use local rules.",
+      });
     }
   },
 );

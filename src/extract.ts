@@ -1,4 +1,5 @@
-import { mixedClaims } from "./understand/languages";
+import { localLanguageWarning, mixedClaims } from "./understand/languages";
+import { isClientSpeaker, speakerPrefix } from "./understand/speakers";
 import type { Category, Claim, Span } from "./types";
 import { complaint, directions, hollow, undecorated } from "./style";
 
@@ -110,15 +111,13 @@ export function localExtract(source: string) {
   let signed = false;
   // A line that stops after "a" or "with" continues on the next one.
   const clauses = source.matchAll(
-    /(?:[^.!?;\n]|\.(?=\d)|(?<=\b(?:an?|the|my|our|of|with|for|to|and|or)[^\S\n]*)\n(?=[a-z]))+(?:[?])?/g,
+    /(?:[^.!?;\n।॥]|\.(?=\p{Nd})|(?<=\b(?:an?|the|my|our|of|with|for|to|and|or)[^\S\n]*)\n(?=[a-z]))+(?:[?])?/gu,
   );
   for (const m of clauses) {
     const raw = m[0].trim();
     if (!raw) continue;
     let pos = m.index! + m[0].indexOf(raw);
-    const speaker = raw.match(
-      /^(client|designer|developer|agency|freelancer|customer|me|you):\s*/i,
-    );
+    const speaker = raw.match(speakerPrefix);
     if (speaker) role = speaker[1].toLowerCase();
     // Hyphens keep the length, so evidence offsets into the source still hold.
     let sentence = raw
@@ -159,9 +158,18 @@ export function localExtract(source: string) {
       !feature.test(sentence);
     signed = false;
     if (signature) continue;
-    if (!role || /^(client|customer|me)$/.test(role)) {
-      const mixed = mixedClaims(sentence, pos, source, span);
-      if (mixed) { claims.push(...mixed); continue; }
+    const mixed = mixedClaims(
+      source.slice(pos, pos + sentence.length),
+      pos,
+      source,
+      span,
+      !!role && !isClientSpeaker(role),
+    );
+    if (mixed) {
+      claims.push(...mixed);
+      if (mixed.some(({ status }) => status === "Unclear"))
+        warnings.push(localLanguageWarning);
+      continue;
     }
     // A trailing "and maybe…" is tentative without weakening what precedes it.
     // "Add chat, but maybe later" still qualifies the whole request.
@@ -213,7 +221,7 @@ export function localExtract(source: string) {
           /\[unclear\]/i.test(part) ||
           tentative.test(part) ||
           reported.test(part) ||
-          /designer|developer|agency|freelancer/.test(role);
+          (!!role && !isClientSpeaker(role) && role !== "you");
         const excluded = negative.test(part);
         function add(
           category: Category,

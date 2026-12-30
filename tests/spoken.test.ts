@@ -284,7 +284,7 @@ test("a spoken sentence split across transcript lines is read whole", () => {
       analyse(join([shop])).claims.find((c) => c.category === "Budget")!
         .evidence,
     ),
-    "0:09",
+    "note.ogg · 0:09",
   );
   assert.ok(anchored(source, budget.evidence[0]));
   // Separate remarks and other files keep their own lines.

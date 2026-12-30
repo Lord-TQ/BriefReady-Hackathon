@@ -51,6 +51,8 @@ import "@fontsource-variable/manrope";
 import "./style.css";
 import { examples, type Result, type Claim, type Status } from "./types";
 import { analyse, prioritise, tasks, sections, unresolved } from "./pipeline";
+import { assessInput, requestLimit } from "./understand/inputQuality";
+import { singlePassLimit } from "./understand/segmentation";
 
 const steps = ["Request", "Analysis", "Brief"];
 const statuses: Status[] = ["Confirmed", "Unclear", "Missing"];
@@ -136,6 +138,7 @@ function App() {
     [previousOrigin, setPreviousOrigin] = useState<Part[]>();
   const names = (parts: Part[]) => parts.map((p) => p.name).join(", ");
   const [source, setSource] = useState(""),
+    [sourceRevision, setSourceRevision] = useState(0),
     [result, setResult] = useState<Result>(),
     [step, setStep] = useState(0);
   const [ai, setAI] = useState(false),
@@ -162,13 +165,21 @@ function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [step]);
-  const current = result && (result.request ?? result.source) === source;
-  function change(s: string, from?: Part[]) {
+  const current =
+    result?.sourceRevision === sourceRevision &&
+    (result.request ?? result.source) === source;
+  const attachmentHint = assessInput(source, !!origin?.length).find(
+    ({ code }) => code === "missing-attachment",
+  );
+  function change(s: string, from?: Part[], restoredRevision?: number) {
+    const revision = restoredRevision ?? run.current + 1;
     setOrigin(from);
     setSource(s);
+    setSourceRevision(revision);
     setError("");
     run.current++;
     setBusy(false);
+    return revision;
   }
   function reset() {
     if (
@@ -201,7 +212,7 @@ function App() {
     }
   }
   async function submit() {
-    if (!source.trim() || source.length > 12000 || busy) return;
+    if (!source.trim() || source.length > requestLimit || busy) return;
     if (
       result &&
       (Object.keys(edits).length || checked.length || replayOpen) &&
@@ -235,7 +246,7 @@ function App() {
       setFlagged([]);
       restart();
       setPreviousOrigin(origin);
-      setResult(data);
+      setResult({ ...data, sourceRevision });
       setFilter(undefined);
       setFocus(undefined);
       setChecked([]);
@@ -255,7 +266,15 @@ function App() {
       bits: React.ReactNode[] = [];
     let pos = 0;
     for (const s of [...focus.evidence].sort((a, b) => a.start - b.start)) {
-      if (s.start < pos) continue;
+      if (
+        !Number.isInteger(s.start) ||
+        !Number.isInteger(s.end) ||
+        s.start < pos ||
+        s.end <= s.start ||
+        s.end > chars.length ||
+        chars.slice(s.start, s.end).join("") !== s.quote
+      )
+        continue;
       bits.push(
         chars.slice(pos, s.start).join(""),
         <mark
@@ -332,7 +351,9 @@ function App() {
   const checklist = list
     .map((c) => "- [" + (checked.includes(c.id) ? "x" : " ") + "] " + c.value)
     .join("\n");
-  const qs = questions.map((c, i) => i + 1 + ". " + c.question).join("\n");
+  const qs = questions
+    .map((c, i) => i + 1 + ". " + (c.localizedQuestion ?? c.question))
+    .join("\n");
   const outputs = [brief, checklist, qs];
   function download() {
     const a = document.createElement("a");
@@ -467,8 +488,11 @@ function App() {
                 <button
                   className="demo-strip"
                   onClick={() => {
-                    change(baseline);
-                    setResult(analyse(baseline));
+                    const revision = change(baseline);
+                    setResult({
+                      ...analyse(baseline),
+                      sourceRevision: revision,
+                    });
                     restart();
                     setDemo(true);
                     setVersion((v) => v + 1);
@@ -559,8 +583,11 @@ function App() {
                           />
                         )}{" "}
                       </div>
-                      <small className={source.length > 12000 ? "red" : ""}>
-                        {source.length.toLocaleString()} / 12,000
+                      <small
+                        className={source.length > requestLimit ? "red" : ""}
+                      >
+                        {source.length.toLocaleString()} /{" "}
+                        {requestLimit.toLocaleString()}
                       </small>
                     </div>
                   </div>
@@ -596,6 +623,9 @@ function App() {
                       {error}
                     </p>
                   )}
+                  {attachmentHint && (
+                    <p className="warn">{attachmentHint.message}</p>
+                  )}
                   {result && !current && (
                     <p className="warn">
                       Previous results are out of date.{" "}
@@ -604,6 +634,7 @@ function App() {
                           change(
                             result.request ?? result.source,
                             previousOrigin,
+                            result.sourceRevision,
                           )
                         }
                       >
@@ -620,13 +651,17 @@ function App() {
                     </small>
                     <button
                       className="primary"
-                      disabled={busy || !source.trim() || source.length > 12000}
+                      disabled={
+                        busy || !source.trim() || source.length > requestLimit
+                      }
                       onClick={submit}
                     >
                       {busy ? (
                         <>
                           <Loader2 className="spin" />
-                          Reviewing…
+                          {ai && source.length > singlePassLimit
+                            ? "Reviewing sections…"
+                            : "Reviewing…"}
                         </>
                       ) : (
                         <>
@@ -745,6 +780,12 @@ function App() {
                     {w}
                   </p>
                 ))}
+                {result.processing && (
+                  <p className="mode">
+                    Reviewed {result.processing.completed} of{" "}
+                    {result.processing.total} sections.
+                  </p>
+                )}
                 <button className="replay-link" onClick={openReplay}>
                   <GitCompareArrows />
                   Scope Replay <span>Compare a client follow-up</span>
@@ -776,7 +817,7 @@ function App() {
                               </small>
                             )}
                             {focus.question && focus.status !== "Confirmed" && (
-                              <p>{focus.question}</p>
+                              <p>{focus.localizedQuestion ?? focus.question}</p>
                             )}
                             {(focus.status === "Confirmed" ||
                               flagged.includes(focus.id)) && (
@@ -983,7 +1024,7 @@ function App() {
                         {questions.map((c, i) => (
                           <div key={c.id} className="question">
                             <strong>
-                              {i + 1}. {c.question}
+                              {i + 1}. {c.localizedQuestion ?? c.question}
                             </strong>
                             <button className="ref" onClick={() => inspect(c)}>
                               {c.id}

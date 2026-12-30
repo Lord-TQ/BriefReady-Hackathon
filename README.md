@@ -47,11 +47,12 @@ The link carries the questions in its URL fragment, without the request or brief
 
 ## Audio, images and documents
 
-Select **Attach audio, image or document** under the request, or under a Scope Replay follow-up. Add up to four files at a time. Their text goes below anything already typed, so one request can combine a message, a voice note, a screenshot and a Word brief.
+Select **Attach audio, image, video or document** under the request, or under a Scope Replay follow-up. Add up to four files at a time. Their text goes below anything already typed.
 
 | Input | Formats | Read by |
 |---|---|---|
 | Audio | MP3, M4A, WAV, OGG, OPUS, WEBM, or record up to 60 seconds | Gemini |
+| Video | MP4 up to 60 seconds and 8 MB with readable duration metadata | Gemini, with separate speech and visible text cues |
 | Image | PNG, JPG, WEBP | Gemini |
 | Document | DOCX, TXT, MD, text-layer PDF up to 30 pages | Your browser |
 | Scanned PDF | PDF | Gemini |
@@ -64,12 +65,14 @@ Attachments that disagree, such as two budgets, stay unclear and raise a questio
 
 | Stage | Behaviour | Source |
 |---|---|---|
-| Understand | One message of up to 12,000 UTF-16 units. Up to four attachments at a time, 8 MB each. PDF.js and Mammoth read PDF and Word text in the browser. Server checks supported file signatures before cloud transcription. | [Intake](src/import.tsx), [attachment sources](src/origin.ts), [media API](media.ts) |
+| Understand | One request up to 24,000 UTF-16 units. Gemini splits longer requests into at most three sections with overlapping context. Up to four attachments at a time, 8 MB each. PDF.js and Mammoth read PDF and Word text in the browser. Server checks supported file signatures before cloud transcription. | [Intake](src/import.tsx), [attachment sources](src/origin.ts), [media API](media.ts) |
 | Analyse | Local English rules extract claims and original code-point spans. Gemini mode uses a structured extraction, deterministic filters, one bounded repair when needed and a separate semantic review. | [Local extractor](src/extract.ts), [Gemini](gemini.ts) |
 | Generate | Reconcile conflicts, select domain and intent questions, rank decisions by the number of affected areas with extra weight for conflicts and urgency, then compile confirmed scope. | [Pipeline](src/pipeline.ts), [types](src/types.ts) |
 | Verify and edit | Check exact quotes, inspect sources, flag findings, edit derived text, copy and export. Unresolved fields remain “To be confirmed.” | [Workspace](src/main.tsx) |
 
 The app uses React, TypeScript, Vite, Express and Zod. It does not need a database, task queue or a separate Python service. Analysis is synchronous per request. All UI state is in memory. Copy work before refreshing.
+
+Gemini analysis returns an `extractionDiagnostics` array for integration. It contains the stage, candidate and submitted quote when available, issue code, exact code-point locations, correction outcome, and whether the recorded candidate was withheld or needs human interpretation. A successful correction passed the deterministic check and still goes through semantic review. An ambiguous quote can list up to eight possible locations. The API returns the same diagnostic shape with HTTP 502 when structured output is invalid. The workspace continues to show summary warnings.
 
 ## Data handling and limitations
 
@@ -82,8 +85,16 @@ The app uses React, TypeScript, Vite, Express and Zod. It does not need a databa
 
 ## Validation
 
+Use \`node --import tsx scripts/inspect-source.ts "path-to-authorized-repo" "Add Google login"\` to generate a local JSON handoff from source you can access. It reads a bounded set of manifests and static files, ignores hidden and credential files and skips symlinks. The output distinguishes observed declarations and references from candidate files for the requested change.
+
 - `npm test` runs the local regression suite and mocked provider checks.
 - `npm run build` checks TypeScript and builds static assets.
+
+- `node --import tsx tests/briefready.bench.ts development` scores the six-case development set. Run with `holdout` for the separate eight-case synthetic set. The report uses counts for precision, recall, quote anchoring and support, and records per-case misses. The holdout is kept fixed for comparisons and has yet to be independently reviewed.
+
+- Add `--live` after the dataset name to compare local rules, Gemini's raw first extraction and the verified pipeline. This sends the synthetic cases to Gemini and uses provider quota. The comparison uses the same successful cases for all three scores and lists incomplete cases separately.
+
+- `node --import tsx tests/performance.bench.ts` measures local extraction, PDF page merging, and local processing with mocked Gemini replies. The live comparison separately reports real request attempts, retries and the token counts returned by the provider.
 - With the server running, `npm run test:browser` exercises desktop and mobile layouts, PDF and Word import, mixed attachments with mocked transcription, evidence, review, edits, clipboard and stale state. It uses Edge on Windows when present. Otherwise install the Playwright browser with `npx playwright install chromium`.
 - Set LIVE_GEMINI to 1 for an optional live browser test. This sends a synthetic screenshot and text to the configured provider. The default browser test requires no provider.
 
