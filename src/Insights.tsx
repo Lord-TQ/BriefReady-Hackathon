@@ -27,6 +27,7 @@ export function Insights(props: Props) {
     ),
     Dependencies: <Dependencies />,
     Readiness: <Readiness />,
+    Timeline: <Timeline {...props} />,
   };
   return (
     <main className="wrap role-view insights">
@@ -495,5 +496,73 @@ function Dependencies() {
         ))}
       </details>
     </Card>
+  );
+}
+function Timeline({ claims, inspect }: Props) {
+  const dates = claims.filter((c) => c.category === "Timeline");
+  const milestones = [
+    [
+      "Discovery",
+      "Completed",
+      "Client approved the gallery brief",
+      "Confirmed demo milestone · 4 Feb 2027",
+    ],
+    [
+      "Homepage review",
+      "In progress",
+      "Collection grid · 40% demo progress",
+      "Review target · 12 Feb 2027",
+    ],
+    [
+      "Contact form",
+      "Blocked",
+      "Recipient confirmation pending",
+      "No deadline supplied",
+    ],
+    [
+      "Payment change",
+      "Awaiting review",
+      "Client requested online checkout",
+      "Delivery estimate unavailable",
+    ],
+  ];
+  return (
+    <div className="role-layout">
+      <Card>
+        <h2>Client timing</h2>
+        <p>
+          Request evidence only. The project service has supplied no approved
+          schedule.
+        </p>
+        {dates.length ? (
+          dates.map((c) => (
+            <article key={c.id}>
+              <Badge>{c.status}</Badge>
+              <h3>{c.value}</h3>
+              {c.evidence.map((x, i) => (
+                <q key={i}>{x.quote}</q>
+              ))}
+              <Button onClick={() => inspect(c)}>Inspect {c.id}</Button>
+            </article>
+          ))
+        ) : (
+          <Empty>No current timing findings.</Empty>
+        )}
+      </Card>
+      <Card>
+        <h2>Milestone timeline · Demo</h2>
+        <p>Fictional Juniper Studio records</p>
+        <ol className="milestones">
+          {milestones.map(([title, state, description, date]) => (
+            <li key={title}>
+              <Badge>{state}</Badge>
+              <h3>{title}</h3>
+              <p>{description}</p>
+              <small>{date}</small>
+            </li>
+          ))}
+        </ol>
+      </Card>
+    </div>
   );
 }
