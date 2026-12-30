@@ -1,7 +1,12 @@
 import { understand } from "./understand/workItems";
-import { selectQuestions, type DependencyBoost } from "./generate/questions";
-import { buildDependencyGraph } from "./generate/dependencies";
-import { verifyClaims } from "./verify/qualityGate";
+import {
+  rank,
+  selectQuestions,
+  type DependencyBoost,
+} from "./generate/questions";
+import { around, buildDependencyGraph, nouns } from "./generate/dependencies";
+import { actionable, eligible, enforce } from "./verify/eligibility";
+import { byGemini, verifyClaims } from "./verify/qualityGate";
 import { evaluateReadiness } from "./generate/readiness";
 import { assessInput, requestLimit } from "./understand/inputQuality";
 import { meetingEvents } from "./understand/meeting";
@@ -15,15 +20,14 @@ import {
   negative,
   tentative,
 } from "./extract";
-import { excludes, item } from "./facts";
+import { excludes, item, releases } from "./facts";
 import { gaps, website } from "./ontology";
 export const tbc = "To be confirmed.";
 export const conflicting =
   "Conflicting values. No explicit replacement was identified.";
 const work = (c: Claim) =>
   c.category === "Deliverable" || c.category === "Feature";
-export const tasks = (claims: Claim[]) =>
-  claims.filter((c) => work(c) && c.status === "Confirmed");
+export const tasks = (claims: Claim[]) => claims.filter(actionable);
 const norm = (s: string) =>
   s
     .trim()
@@ -34,7 +38,7 @@ function milestone(c: Claim) {
   if (c.category !== "Timeline") return "";
   return (
     text.match(
-      /\b(?:prototype|(?:first|initial) draft|beta|phase \d+|milestone \d+|start date)\b/,
+      /\b(?:prototype|(?:first|initial) draft|beta|phase (?:\d+|one|two|three)|milestone \d+|start date)\b/,
     )?.[0] || "delivery"
   );
 }
@@ -141,7 +145,11 @@ function reconcile(claims: Claim[], source: string) {
         norm(p.value) === norm(c.value),
     );
     if (prior) {
-      prior.evidence.push(...c.evidence);
+      // Repeated wording can give the very same quote again.
+      const seen = new Set(prior.evidence.map((s) => s.start + "-" + s.end));
+      prior.evidence.push(
+        ...c.evidence.filter((s) => !seen.has(s.start + "-" + s.end)),
+      );
       continue;
     }
     out.push(c);
@@ -260,9 +268,16 @@ function reconcile(claims: Claim[], source: string) {
   for (const c of out.filter(work)) {
     for (const e of out.filter((x) => x.category === "Exclusion")) {
       const payments = /payment|stripe|checkout|paypal|razorpay/i;
+      // "Not in phase one" and "in phase two" are one plan, not a conflict.
+      const [ruled, planned] = [releases(e.value), releases(c.value)];
+      const apart =
+        ruled.length > 0 &&
+        planned.length > 0 &&
+        !planned.some((r) => ruled.includes(r));
       const same =
-        excludes(e.value, c.value) ||
-        (payments.test(c.value) && payments.test(e.value));
+        !apart &&
+        (excludes(e.value, c.value) ||
+          (payments.test(c.value) && payments.test(e.value)));
       if (
         same &&
         /actually|correction|instead|sorry|scratch that/i.test(
@@ -286,6 +301,39 @@ function reconcile(claims: Claim[], source: string) {
   }
   return out;
 }
+// "Modern gallery" and "clean admin page" need separate answers, and an answer
+// settles every finding with the same question. So name what each one is about.
+function distinguish(source: string, claims: Claim[]) {
+  const points = Array.from(source);
+  const open = claims
+    .filter(
+      (c) =>
+        c.status === "Unclear" &&
+        !c.conflict &&
+        ["Design", "Performance", "Timeline"].includes(c.category),
+    )
+    .slice(0, 40)
+    .map((c) => {
+      const dated = c.category === "Timeline";
+      const about = dated ? c.value : around(points, c).trim();
+      const words = dated
+        ? [milestone(c), ...releases(c.value)]
+        : nouns(about).filter((w) => !norm(c.value).includes(w));
+      return { c, about, words, question: c.question ?? "" };
+    });
+  for (const { c, about, words, question } of open)
+    if (
+      question.endsWith("?") &&
+      about.length <= 120 &&
+      open.some(
+        (o) =>
+          o.question === question &&
+          !words.every((w) => o.words.includes(w)) &&
+          !o.words.every((w) => words.includes(w)),
+      )
+    )
+      c.question = question.slice(0, -1) + " for “" + about + "”?";
+}
 export function analyse(
   source: string,
   extracted?: ReturnType<typeof localExtract>,
@@ -295,7 +343,8 @@ export function analyse(
     throw Error("Enter between 1 and 24,000 characters.");
   extracted ??= localExtract(source);
   const warnings = [...extracted.warnings];
-  const claims = reconcile(
+  const reviewed = byGemini(mode);
+  const found = reconcile(
     qualityClaims(source, extracted.claims).filter((c) => {
       const ok =
         c.evidence.length > 0 && c.evidence.every((s) => anchored(source, s));
@@ -305,6 +354,9 @@ export function analyse(
     }),
     source,
   );
+  for (const [i, c] of found.entries())
+    c.id = "R" + String(i + 1).padStart(2, "0");
+  const claims = enforce(source, found, { reviewed });
   const has = (cat: Category) => claims.some((c) => c.category === cat);
   // Use normalized English claims as additional routing hints for multilingual
   // requests. Evidence offsets always refer to the unmodified client source.
@@ -426,13 +478,8 @@ export function analyse(
           : c.category === "Design"
             ? ["Design", "Approval"]
             : ["Scope", "Review"];
-    c.priority =
-      c.affects.length * 10 +
-      (c.status === "Unclear" ? 6 : 0) +
-      (/conflict|excluded/i.test(c.reason) ? 50 : 0) +
-      (/asap|urgent/i.test(c.value) ? 10 : 0);
-    c.basePriority = c.priority;
   }
+  distinguish(source, claims);
   const inputQuality = assessInput(source);
   if (
     !claims.some(work) &&
@@ -455,24 +502,25 @@ export function analyse(
   }
   const uniqueWarnings = [...new Set(warnings)];
   const derived = understand(source, claims);
-  const depGraph = buildDependencyGraph(claims, derived.workItems);
-  const selection = selectQuestions(claims, {
-    dependencyBoosts: depGraph.boosts,
-  });
+  const { boosts: dependencyBoosts, ...dependencies } = buildDependencyGraph(
+    claims,
+    derived.workItems,
+    [],
+    source,
+  );
+  rank(claims, dependencyBoosts);
+  const selection = selectQuestions(claims);
   const claimById = new Map(claims.map((c) => [c.id, c]));
   // Preserve shared Claim references expected by gemini.ts when attaching localizedQuestion.
-  const questions = selection.questions.map((q) => {
-    const target = claimById.get(q.id)!;
-    target.priority = q.priority;
-    target.priorityReason = q.priorityReason;
-    return target;
+  const questions = selection.questions.map((q) => claimById.get(q.id)!);
+  const verification = verifyClaims(source, claims, uniqueWarnings, {
+    reviewed,
   });
-  const verification = verifyClaims(source, claims, uniqueWarnings);
   const readiness = evaluateReadiness(
     claims,
     derived.workItems,
     verification,
-    depGraph,
+    dependencies,
     { currentRevision: 1 },
   );
   return {
@@ -485,12 +533,7 @@ export function analyse(
     questions,
     suppressedQuestions: selection.suppressed,
     deferredQuestions: selection.deferred,
-    dependencies: {
-      edges: depGraph.edges,
-      byDecision: depGraph.byDecision,
-      byTask: depGraph.byTask,
-      cycles: depGraph.cycles,
-    },
+    dependencies,
     verification,
     readiness,
     mode,
@@ -530,7 +573,7 @@ export function sections(claims: Claim[]) {
   return Object.entries(sections)
     .map(([title, cats]) => {
       const list = claims.filter((c) => cats.includes(c.category));
-      const confirmed = list.filter((c) => c.status === "Confirmed");
+      const confirmed = list.filter(eligible);
       return {
         title,
         body:
@@ -556,12 +599,12 @@ export function unresolved(claims: Claim[]) {
   return [
     ...new Set(
       claims
-        .filter((c) => c.status !== "Confirmed")
+        .filter((c) => !eligible(c))
         .map(
           (c) =>
             (c.status === "Missing" ? c.value : c.category + " · " + c.value) +
             " — " +
-            tbc,
+            (c.withheld ? "Not verified. " + c.reason : tbc),
         ),
     ),
   ];

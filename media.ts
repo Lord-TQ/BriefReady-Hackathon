@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requestGemini } from "./gemini";
 import type { Segment } from "./src/origin";
+import { fileLimit } from "./src/understand/inputQuality";
 import { mp4Duration, videoLimitSeconds } from "./src/understand/video";
 export const formats = [
   "image/png",
@@ -28,7 +29,11 @@ export function validateFile(mime: string, bytes: Buffer) {
     "audio/mp4": /^.{8}66747970/,
   };
   const schema = z.enum(formats).safeParse(mime);
-  if (!schema.success || bytes.length <= 10 || bytes.length > 8 * 1024 * 1024)
+  if (
+    !schema.success ||
+    bytes.length <= 10 ||
+    bytes.length > fileLimit(mime) * 1024 * 1024
+  )
     return false;
   if (mime === "video/mp4") {
     const seconds = mp4Duration(bytes);

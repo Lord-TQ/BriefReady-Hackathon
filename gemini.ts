@@ -139,6 +139,8 @@ async function send(
   maxOutputTokens?: number,
 ) {
   const model = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
+  // A video has to be uploaded and watched first.
+  const patience = AbortSignal.timeout(media ? 75_000 : 40_000);
   const response = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/" +
       encodeURIComponent(model) +
@@ -164,9 +166,7 @@ async function send(
           responseSchema,
         },
       }),
-      signal: deadline
-        ? AbortSignal.any([deadline, AbortSignal.timeout(40_000)])
-        : AbortSignal.timeout(40_000),
+      signal: deadline ? AbortSignal.any([deadline, patience]) : patience,
     },
   );
   if (!response.ok) throw Error("Provider status " + response.status);
@@ -610,10 +610,11 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
   );
   // Translate the actual questions in the existing review pass. Only reuse
   // translations whose English question survives final verification unchanged.
-  const draft = analyse(source, {
-    claims: structuredClone(claims),
-    warnings: [],
-  });
+  const draft = analyse(
+    source,
+    { claims: structuredClone(claims), warnings: [] },
+    "Gemini + evidence checks",
+  );
   const questions = [
     ...new Set(
       draft.claims

@@ -41,6 +41,11 @@ test("text import reports malformed encoding and preserves valid Unicode", () =>
     assessFile("application/pdf", 9 * 1024 * 1024)?.code,
     "file-too-large",
   );
+  assert.equal(assessFile("video/mp4", 11 * 1024 * 1024), undefined);
+  assert.match(
+    assessFile("video/mp4", 13 * 1024 * 1024)!.message,
+    /up to 12 MB/,
+  );
   assert.throws(() => decodeTextFile(Uint8Array.of(0xc3, 0x28)));
   assert.throws(() => decodeTextFile(Uint8Array.of(0x41, 0x00, 0x42)));
   assert.equal(decodeTextFile(Uint8Array.of(0xff, 0xfe, 0x41, 0x00)), "A");

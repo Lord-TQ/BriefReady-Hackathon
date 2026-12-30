@@ -34,7 +34,14 @@ test("video acceptance requires a bounded MP4 with valid duration metadata", () 
   assert.equal(mp4Duration(movie(6)), 6);
   assert.equal(mp4Duration(movie(60, 1)), 60);
   assert.ok(validateFile("video/mp4", movie(60, 1)));
-  assert.ok(!validateFile("video/mp4", movie(60.5)));
+  assert.ok(validateFile("video/mp4", movie(180)));
+  assert.ok(!validateFile("video/mp4", movie(180.5)));
+  // Video may be larger than other files.
+  const padded = (mb: number) =>
+    Buffer.concat([movie(170), box("free", Buffer.alloc(mb * 1024 * 1024))]);
+  assert.ok(validateFile("video/mp4", padded(11)));
+  assert.ok(!validateFile("video/mp4", padded(12)));
+  assert.ok(!validateFile("audio/mp4", padded(8)));
   assert.ok(!validateFile("video/mp4", movie(6).subarray(0, -3)));
   assert.ok(!validateFile("video/mp4", movie(0)));
 });

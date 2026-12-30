@@ -51,8 +51,8 @@ Select **Attach audio, image, video or document** under the request, or under a 
 
 | Input | Formats | Read by |
 |---|---|---|
-| Audio | MP3, M4A, WAV, OGG, OPUS, WEBM, or record up to 60 seconds | Gemini |
-| Video | MP4 up to 60 seconds and 8 MB with readable duration metadata | Gemini, with separate speech and visible text cues |
+| Audio | MP3, M4A, WAV, OGG, OPUS, WEBM, or record up to 3 minutes | Gemini |
+| Video | MP4 up to 3 minutes and 12 MB with readable duration metadata | Gemini, with separate speech and visible text cues |
 | Image | PNG, JPG, WEBP | Gemini |
 | Document | DOCX, TXT, MD, text-layer PDF up to 30 pages | Your browser |
 | Scanned PDF | PDF | Gemini |
@@ -65,7 +65,7 @@ Attachments that disagree, such as two budgets, stay unclear and raise a questio
 
 | Stage | Behaviour | Source |
 |---|---|---|
-| Understand | One request up to 24,000 UTF-16 units. Gemini splits longer requests into at most three sections with overlapping context. Up to four attachments at a time, 8 MB each. PDF.js and Mammoth read PDF and Word text in the browser. Server checks supported file signatures before cloud transcription. | [Intake](src/import.tsx), [attachment sources](src/origin.ts), [media API](media.ts) |
+| Understand | One request up to 24,000 UTF-16 units. Gemini splits longer requests into at most three sections with overlapping context. Up to four attachments at a time, 8 MB each or 12 MB for MP4. PDF.js and Mammoth read PDF and Word text in the browser. Server checks supported file signatures before cloud transcription. | [Intake](src/import.tsx), [attachment sources](src/origin.ts), [media API](media.ts) |
 | Analyse | Local English rules extract claims and original code-point spans. Gemini mode uses a structured extraction, deterministic filters, one bounded repair when needed and a separate semantic review. | [Local extractor](src/extract.ts), [Gemini](gemini.ts) |
 | Generate | Reconcile conflicts, select domain and intent questions, rank decisions by the number of affected areas with extra weight for conflicts and urgency, then compile confirmed scope. | [Pipeline](src/pipeline.ts), [types](src/types.ts) |
 | Verify and edit | Check exact quotes, inspect sources, flag findings, edit derived text, copy and export. Unresolved fields remain “To be confirmed.” | [Workspace](src/main.tsx) |

@@ -32,10 +32,27 @@ type Decision = {
   affects: string[];
   // Words that show the client already covered it.
   known?: RegExp;
+  // The work can start before this is settled. Every other decision changes
+  // what has to be built, so it holds the work up.
+  canWait?: true;
+  // Decisions to settle first, because their answer can make this one pointless.
+  after?: string[];
 };
-type Job = { when: (f: Facts) => boolean; decisions: Decision[] };
+type Job = {
+  when: (f: Facts) => boolean;
+  // The work these decisions are about. Left out when "when" reads the work.
+  work?: RegExp;
+  decisions: Decision[];
+};
 
 const repair = /\b(?:bug|fix|repair|crash|error|fails?|broken|not working)\b/i;
+// "Show products on the website" is one part of it, not the site itself.
+const wholeSite = new RegExp(
+  "(?<!\\b(?:on|in|to|into) (?:the|my|our|your|this) )" + website.source,
+  "i",
+);
+const speed =
+  /\b(?:slow(?:ly)?|speed|fast(?:er)?|performance|optimi[sz]\w*|takes too long|load(?:s|ing)?)\b/i;
 const sales = /checkout|online store|e-?commerce|(?:buy|sell|shop) online/i;
 
 const reporting = ({ doing, slow }: Facts) =>
@@ -60,6 +77,7 @@ const pages = "site|website|store|shop|blog|wordpress|wix|squarespace|shopify";
 const jobs: Job[] = [
   {
     when: ({ bug }) => bug,
+    work: repair,
     decisions: [
       {
         id: "fix.steps",
@@ -82,6 +100,7 @@ const jobs: Job[] = [
       },
       {
         id: "fix.environment",
+        canWait: true,
         category: "Constraint",
         value: "Affected environment",
         reason: "The cause may depend on the environment.",
@@ -93,6 +112,7 @@ const jobs: Job[] = [
   },
   {
     when: ({ slow, bug }) => slow && !bug,
+    work: speed,
     decisions: [
       {
         id: "speed.view",
@@ -106,6 +126,7 @@ const jobs: Job[] = [
       },
       {
         id: "speed.conditions",
+        canWait: true,
         category: "Constraint",
         value: "Where it is slow",
         reason: "Speed has to be measured under the same conditions.",
@@ -126,6 +147,11 @@ const jobs: Job[] = [
       says(
         /brand|shop|clothing|product|fashion|catalog|bakery|retail|\bsell(?:s|ing)?\b/i,
       ),
+    work: new RegExp(
+      wholeSite.source +
+        "|\\bpayments?\\b|checkout|\\bcart\\b|(?:buy|sell) online",
+      "i",
+    ),
     decisions: [
       {
         id: "site.sales",
@@ -148,6 +174,7 @@ const jobs: Job[] = [
           ["Deliverable", "Feature", "Scope"].includes(c.category) &&
           c.evidence.length,
       ).length < 2,
+    work: wholeSite,
     decisions: [
       {
         id: "site.features",
@@ -161,6 +188,7 @@ const jobs: Job[] = [
   },
   {
     when: ({ site }) => site,
+    work: wholeSite,
     decisions: [
       {
         id: "site.pages",
@@ -173,6 +201,7 @@ const jobs: Job[] = [
       },
       {
         id: "site.content",
+        canWait: true,
         category: "Responsibility",
         value: "Content owner",
         reason: "Missing content can delay launch.",
@@ -188,6 +217,7 @@ const jobs: Job[] = [
     decisions: [
       {
         id: "store.provider",
+        after: ["site.sales"],
         category: "Constraint",
         value: "Payment provider",
         reason: "Provider choice changes integration work.",
@@ -203,6 +233,7 @@ const jobs: Job[] = [
     decisions: [
       {
         id: "store.delivery",
+        after: ["site.sales"],
         category: "Constraint",
         value: "Order delivery",
         reason: "Delivery areas and charges change the checkout.",
@@ -254,6 +285,7 @@ const jobs: Job[] = [
       },
       {
         id: "design.references",
+        canWait: true,
         category: "Constraint",
         value: "Brand references",
         reason: "Existing colours, fonts or examples limit the design.",
@@ -264,6 +296,7 @@ const jobs: Job[] = [
       },
       {
         id: "design.approver",
+        canWait: true,
         category: "Responsibility",
         value: "Design approval",
         reason: "Several reviewers can add revision rounds.",
@@ -303,6 +336,7 @@ const jobs: Job[] = [
       },
       {
         id: "app.publishing",
+        canWait: true,
         category: "Responsibility",
         value: "Store publishing",
         reason: "The app stores need a paid account and a review.",
@@ -370,6 +404,7 @@ const jobs: Job[] = [
       },
       {
         id: "content.audience",
+        canWait: true,
         category: "Scope",
         value: "Audience and tone",
         reason: "The reader decides the depth and style.",
@@ -380,6 +415,7 @@ const jobs: Job[] = [
       },
       {
         id: "content.sources",
+        canWait: true,
         category: "Responsibility",
         value: "Source material",
         reason: "Research takes time unless facts are supplied.",
@@ -474,6 +510,7 @@ const jobs: Job[] = [
       },
       {
         id: "chatbot.handover",
+        canWait: true,
         category: "Scope",
         value: "Unanswered questions",
         reason: "People need a way forward when it cannot help.",
@@ -483,6 +520,7 @@ const jobs: Job[] = [
       },
       {
         id: "chatbot.costs",
+        canWait: true,
         category: "Responsibility",
         value: "AI running costs",
         reason: "The AI provider charges for every conversation.",
@@ -514,6 +552,7 @@ const jobs: Job[] = [
     decisions: [
       {
         id: "move.links",
+        canWait: true,
         category: "Constraint",
         value: "Old page links",
         reason: "Changed addresses can lose visitors and search ranking.",
@@ -563,6 +602,7 @@ const jobs: Job[] = [
       },
       {
         id: "automation.failures",
+        canWait: true,
         category: "Constraint",
         value: "Failed runs",
         reason: "A silent failure can go unnoticed for weeks.",
@@ -638,4 +678,49 @@ export function gaps(context: Context): Gap[] {
     .flatMap((job) => job.decisions)
     .filter(({ id, known }) => !settled.has(id) && !known?.test(f.text))
     .map(({ id, known: _, ...gap }) => ({ ...gap, decision: id }));
+}
+
+const byId = new Map(
+  jobs.flatMap((job) => job.decisions).map((d) => [d.id, d] as const),
+);
+export const decision = (id: string) => byId.get(id);
+// The decisions that change this piece of work, by the same rules that raise
+// them. A contact form is never held up by the payment provider.
+export function decisionsAbout(task: string) {
+  const f = facts({
+    text: task,
+    claims: [
+      {
+        id: "",
+        category: "Feature",
+        value: task,
+        status: "Confirmed",
+        reason: "",
+        evidence: [{ quote: task, start: 0, end: 0 }],
+      },
+    ],
+  });
+  return new Set(
+    jobs
+      .filter((job) => (job.work ? job.work.test(task) : job.when(f)))
+      .flatMap((job) => job.decisions)
+      .map((d) => d.id),
+  );
+}
+// The decisions an open finding stands for. "Maybe Stripe" half answers the
+// payment provider, so it holds up the same work as an unanswered question.
+export function decisionsOf(c: Claim) {
+  if (c.decision) return [c.decision];
+  const value = c.value.trim().toLowerCase();
+  const all = [...byId.values()];
+  const named = all.find((d) => d.value.toLowerCase() === value);
+  if (named) return [named.id];
+  if (c.status !== "Unclear") return [];
+  return all
+    .filter(
+      (d) =>
+        // An unsure remark is often filed under Scope, whatever it is about.
+        [d.category, "Scope"].includes(c.category) && d.known?.test(c.value),
+    )
+    .map((d) => d.id);
 }

@@ -4,7 +4,7 @@ import { span } from "../src/extract";
 import type { Claim } from "../src/types";
 import { buildDependencyGraph } from "../src/generate/dependencies";
 import { verifyClaims } from "../src/verify/qualityGate";
-import { evaluateReadiness } from "../src/generate/readiness";
+import { evaluateReadiness, identity } from "../src/generate/readiness";
 
 const source = "Build a contact form and checkout flow. We need online sales.";
 
@@ -60,6 +60,7 @@ test("blocked checkout never prevents an explicitly approved contact form from b
     approvals: [
       {
         targetId: "W-R01",
+        identity: identity(claims[0]),
         revision: 2,
         approvedBy: "Client",
         approvedAt: "2026-12-30T14:00:00Z",
@@ -67,6 +68,7 @@ test("blocked checkout never prevents an explicitly approved contact form from b
       },
       {
         targetId: "W-R02",
+        identity: identity(claims[1]),
         revision: 2,
         approvedBy: "Client",
         approvedAt: "2026-12-30T14:00:00Z",

@@ -15,6 +15,8 @@ import { asks, type Ask } from "./src/answers";
 import { sections, unresolved } from "./src/pipeline";
 import type { Claim } from "./src/types";
 import { requestLimit } from "./src/understand/inputQuality";
+import { enforce, enforcer } from "./src/verify/eligibility";
+import { byGemini } from "./src/verify/qualityGate";
 
 const title = z.string().trim().min(1).max(300);
 const note = z.string().trim().max(5000).default("");
@@ -60,7 +62,10 @@ const submission = z.discriminatedUnion("kind", [
   // What a client wants, kept exactly as typed.
   z.strictObject({
     kind: z.literal("request"),
-    title: title.default("Client request"),
+    title: title.optional(),
+    topic: z
+      .enum(["request", "change", "feedback", "bug", "maintenance", "feature"])
+      .default("request"),
     text: z
       .string()
       .max(requestLimit)
@@ -80,6 +85,11 @@ const decision = z.discriminatedUnion("status", [
     answers: z.record(z.string().max(200), z.string().max(5000)),
   }),
   z.strictObject({ status: z.literal("handled") }),
+  // Takes an approval back. The original reply and its time stay.
+  z.strictObject({
+    status: z.literal("revoked"),
+    comment: z.string().trim().max(5000).default(""),
+  }),
 ]);
 const kinds = z.enum([
   "scope",
@@ -97,6 +107,7 @@ const review = {
   approved: byClient,
   rejected: byClient,
   withdrawn: byDeveloper,
+  revoked: { by: "client", from: "approved" } as Move,
 };
 const moves: Record<Kind, Partial<Record<Decision, Move>>> = {
   scope: review,
@@ -109,22 +120,59 @@ const moves: Record<Kind, Partial<Record<Decision, Move>>> = {
   },
   request: { withdrawn: byClient, handled: byDeveloper },
 };
+const titles = {
+  request: "Client request",
+  change: "Modification request",
+  feedback: "Feedback",
+  bug: "Bug report",
+  maintenance: "Maintenance request",
+  feature: "New feature",
+};
 // Unread requests one project can hold.
 const waiting = 20;
 
-// A finding the developer flagged stays open.
-const current = ({ result, flagged }: ProjectState) =>
-  result!.claims.map((c) =>
-    flagged.includes(c.id)
-      ? {
-          ...c,
-          status: "Unclear",
-          reason: "Flagged for client confirmation.",
-          question: "Can you confirm “" + c.value + "”?",
-          localizedQuestion: undefined,
-        }
-      : c,
-  ) as Claim[];
+// The findings as they stand now. A flagged finding stays open, and so does one
+// that its quote does not support, whatever status the browser saved.
+export const current = ({ result, flagged }: ProjectState) =>
+  enforce(
+    result!.source,
+    result!.claims.map((c) =>
+      flagged.includes(c.id)
+        ? {
+            ...c,
+            status: "Unclear",
+            reason: "Flagged for client confirmation.",
+            question: "Can you confirm “" + c.value + "”?",
+            localizedQuestion: undefined,
+          }
+        : c,
+    ) as Claim[],
+    { reviewed: byGemini(result!.mode) },
+  );
+const words = (claims: Claim[]) =>
+  claims.flatMap((c) => c.evidence.map((e) => e.quote)).join("\n");
+// A Scope Replay draft. Findings marked F quote the follow-up, and may build on
+// the findings they replace: "vintage website" needs both messages.
+function revised(
+  state: ProjectState,
+  followup: { source: string; claims: Claim[] },
+) {
+  const reviewed = byGemini(state.result!.mode);
+  const before = new Map(state.result!.claims.map((c) => [c.id, c as Claim]));
+  const isNew = (c: Claim) => c.id.startsWith("F");
+  const added = words(followup.claims.filter(isNew));
+  const ids = new Set(followup.claims.map((c) => c.id));
+  const replaced = words([...before.values()].filter((c) => !ids.has(c.id)));
+  const checkNew = enforcer(followup.source, {
+    reviewed,
+    context: () => replaced,
+  });
+  const checkKept = enforcer(state.result!.source, {
+    reviewed,
+    context: (c) => (before.get(c.id)?.value === c.value ? undefined : added),
+  });
+  return followup.claims.map((c) => (isNew(c) ? checkNew(c) : checkKept(c)));
+}
 // Undefined when a named question is not open in this analysis.
 function questions(state: ProjectState, ids?: string[]) {
   const open = asks(
@@ -147,7 +195,9 @@ function scope(
   followup?: { source: string; claims: z.infer<typeof claim>[] },
 ) {
   const { source, result, edits } = state;
-  const claims = (followup?.claims as Claim[]) ?? current(state);
+  const claims = followup
+    ? revised(state, followup as { source: string; claims: Claim[] })
+    : current(state);
   return {
     request: source,
     // Findings quote this text: the request, then any client answers.
@@ -183,7 +233,9 @@ export function recordRoutes(router: express.Router, store: Store) {
     const parsed = submission.safeParse(req.body);
     if (!parsed.success) return invalid(res, parsed.error);
     const { id } = req.params;
-    const { kind, title, ...content } = parsed.data;
+    const { kind, ...rest } = parsed.data;
+    const { title = "topic" in rest ? titles[rest.topic] : "", ...content } =
+      rest;
     const submit = (content: object) =>
       res
         .status(201)
@@ -257,7 +309,13 @@ export function recordRoutes(router: express.Router, store: Store) {
         error: "A finding does not match its source text.",
         field: "followup.claims",
       });
-    submit({ note, ...scope(state, followup) });
+    submit({
+      note,
+      // Two different counters: saves of the project, and analyses of its text.
+      version,
+      sourceRevision: state.sourceRevision,
+      ...scope(state, followup),
+    });
   });
   router.patch("/:id/records/:number", (req, res) => {
     const parsed = decision.safeParse(req.body);
@@ -305,7 +363,16 @@ export function recordRoutes(router: express.Router, store: Store) {
       number,
       move.from,
       status,
-      status === "handled" ? undefined : JSON.stringify(reply),
+      status === "handled"
+        ? undefined
+        : JSON.stringify(
+            status === "revoked"
+              ? {
+                  ...record.reply,
+                  revoked: { ...reply, at: new Date().toISOString() },
+                }
+              : reply,
+          ),
       workspace,
     );
     if (decided) return res.json(decided);

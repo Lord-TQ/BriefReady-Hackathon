@@ -29,7 +29,7 @@ export const spans = z.array(
   z.strictObject({ quote: z.string(), start: whole, end: whole }),
 );
 export const claim = z.looseObject({
-  id: z.string().max(200),
+  id: z.string().regex(/^[A-Za-z][\w.-]{0,199}$/),
   category: z.enum(categories),
   value: z.string(),
   status: z.enum(["Confirmed", "Unclear", "Missing"]),
@@ -76,6 +76,13 @@ const result = z
     ({ source, claims, questions }) =>
       grounded([...claims, ...questions], () => source),
     { message: "A finding does not match its source text." },
+  )
+  // Approvals and checks refer to findings by id.
+  .refine(
+    ({ claims }) => new Set(claims.map((c) => c.id)).size === claims.length,
+    {
+      message: "Two findings have the same id.",
+    },
   );
 // What a browser needs to reopen a project. Attachments are saved as reviewed
 // text. Original files are never accepted.

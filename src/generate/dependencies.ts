@@ -1,4 +1,6 @@
 import type { Claim } from "../types";
+import { excludes, item, quoted, releases } from "../facts";
+import { decision as known, decisionsAbout, decisionsOf } from "../ontology";
 import type { DependencyBoost } from "./questions";
 import {
   isAccountLinkingClaim,
@@ -33,8 +35,13 @@ export type DecisionImpact = {
 export type TaskBlockers = {
   taskId: string;
   claimId: string;
+  // Open decisions about this task itself.
   directBlockers: string[];
+  // Open decisions that a direct blocker is waiting for.
+  indirectBlockers: string[];
+  // Everything that must be settled before work starts, direct or indirect.
   hardBlockers: string[];
+  // Open details that can be settled while the work goes on.
   softBlockers: string[];
   reason: string;
 };
@@ -44,6 +51,8 @@ export type DependencyGraph = {
   byDecision: Record<string, DecisionImpact>;
   byTask: Record<string, TaskBlockers>;
   cycles: string[][];
+  // Edges that name something this project does not have.
+  invalid: DependencyEdge[];
   boosts: Map<string, DependencyBoost>;
 };
 
@@ -52,24 +61,47 @@ const isWorkClaim = (c: Claim) =>
 
 const paymentTaskRe =
   /\b(?:payments?|checkout|cart|online store|e-?commerce|buy online|sell online)\b/i;
-const loginTaskRe = /\b(?:google login|google sign[- ]?in|oauth)\b/i;
 const designTaskRe =
   /\b(?:logo|brochure|poster|flyer|illustration|brand kit|website|site|landing page|redesign)\b/i;
-const fileFormatTaskRe =
-  /\b(?:logo|brochure|poster|flyer|illustration|brand kit|svg|png|pdf)\b/i;
 const performanceTaskRe =
   /\b(?:slow|dashboard|performance|optimi[sz]e|speed|load(?:ing)?)\b/i;
 
-function addEdge(
-  edges: DependencyEdge[],
-  seen: Set<string>,
-  edge: DependencyEdge,
-) {
-  const key = `${edge.from}::${edge.to}`;
-  if (edge.from === edge.to || seen.has(key)) return;
-  seen.add(key);
-  edges.push(edge);
+// One edge for each pair. When two disagree, the stricter one counts, whichever
+// came first.
+function addEdge(edges: Map<string, DependencyEdge>, edge: DependencyEdge) {
+  const key = JSON.stringify([edge.from, edge.to]);
+  const same = edges.get(key);
+  if (edge.from !== edge.to && (!same || (edge.hard && !same.hard)))
+    edges.set(key, edge);
 }
+
+const positiveTasks = (claims: Claim[], workItems: WorkItemLike[]) =>
+  workItems.length
+    ? workItems
+    : claims
+        .filter((c) => isWorkClaim(c) && c.status !== "Missing")
+        .map((c) => ({
+          id: `W-${c.id}`,
+          claimId: c.id,
+          task: c.value,
+          status: c.status,
+        }));
+
+// The words around a quote, up to the ends of its sentence. A hundred characters
+// each way are enough to see what "fast" describes.
+export function around(points: string[], { evidence }: Claim) {
+  if (!evidence.length) return "";
+  const { start, end } = evidence[0];
+  let from = start;
+  let to = end;
+  const stop = /[.!?;\n]/;
+  while (from > 0 && start - from < 100 && !stop.test(points[from - 1])) from--;
+  while (to < points.length && to - end < 100 && !stop.test(points[to])) to++;
+  return points.slice(from, Math.min(to, from + 400)).join("");
+}
+const vague = /^(?:website|app|page|form|section|feature|system|slow|fast)$/;
+export const nouns = (text: string) =>
+  [...item(text).terms].filter((term) => !vague.test(term));
 
 /**
  * Derive explicit, inspectable decision-to-decision and decision-to-task
@@ -79,224 +111,172 @@ function addEdge(
 export function inferDependencyEdges(
   claims: Claim[],
   workItems: WorkItemLike[] = [],
+  source = "",
 ): DependencyEdge[] {
-  const edges: DependencyEdge[] = [];
-  const seen = new Set<string>();
+  const edges = new Map<string, DependencyEdge>();
+  const points = Array.from(source);
+  const claimOf = new Map(claims.map((c) => [c.id, c]));
+  const tasks = positiveTasks(claims, workItems).map((task) => {
+    const claim = claimOf.get(task.claimId);
+    const named = releases(task.task.slice(0, 500));
+    return {
+      ...task,
+      claim,
+      decisions: decisionsAbout(task.task),
+      nouns: new Set(nouns(task.task.slice(0, 500))),
+      releases: named.length
+        ? named
+        : releases(claim ? quoted(claim).slice(0, 500) : ""),
+    };
+  });
+  type Task = (typeof tasks)[number];
 
-  const tasks: WorkItemLike[] = workItems.length
-    ? workItems
-    : claims
-        .filter((c) => isWorkClaim(c) && c.status !== "Missing")
-        .map((c) => ({
-          id: `W-${c.id}`,
-          claimId: c.id,
-          task: c.value,
-          status: c.status,
-        }));
-
-  const openDecisions = claims.filter((c) => c.status !== "Confirmed");
-  const onlineSalesDecisions = openDecisions.filter(isOnlineSalesClaim);
-  const paymentProviderDecisions = openDecisions.filter(isPaymentProviderClaim);
+  // Every open finding, with the ontology decisions it stands for. Reading the
+  // question as well covers findings that carry no decision id.
+  const open = claims
+    .filter((c) => c.status !== "Confirmed")
+    .map((claim) => {
+      const ids = new Set(decisionsOf(claim));
+      if (isOnlineSalesClaim(claim)) ids.add("site.sales");
+      if (isPaymentProviderClaim(claim)) ids.add("store.provider");
+      if (isAccountLinkingClaim(claim)) ids.add("login.linking");
+      return { claim, ids };
+    });
 
   // Decision-to-decision prerequisites
-  for (const sales of onlineSalesDecisions) {
-    for (const provider of paymentProviderDecisions) {
-      addEdge(edges, seen, {
-        from: sales.id,
-        to: provider.id,
-        kind: "decision-to-decision",
-        why: "Choose online sales vs browse-only before selecting a payment provider.",
-        hard: true,
+  for (const { claim, ids } of open)
+    for (const id of ids)
+      for (const first of known(id)?.after ?? [])
+        for (const earlier of open)
+          if (earlier.ids.has(first))
+            addEdge(edges, {
+              from: earlier.claim.id,
+              to: claim.id,
+              kind: "decision-to-decision",
+              why: `Settle “${known(first)!.value}” before “${known(id)!.value}”.`,
+              hard: true,
+            });
+
+  // Text without full stops can hold hundreds of qualities. Real requests name a
+  // few, so later ones fall back to the kind of work.
+  let read = 0;
+  for (const { claim: decision, ids } of open) {
+    const quality = ["Design", "Performance"].includes(decision.category);
+    const sentence = quality && read++ < 40 ? around(points, decision) : "";
+    const own = releases(
+      [
+        decision.value.slice(0, 500),
+        quoted(decision).slice(0, 500),
+        sentence,
+      ].join("\n"),
+    );
+    // A detail of the second release does not hold up the first.
+    const sameRelease = (task: Task) =>
+      !own.length ||
+      !task.releases.length ||
+      own.some((release) => task.releases.includes(release));
+    const block = (task: Task, why: string, hard: boolean) =>
+      addEdge(edges, {
+        from: decision.id,
+        to: task.id,
+        kind: "decision-to-task",
+        why,
+        hard,
       });
+
+    for (const task of tasks) {
+      // An unclear work claim directly blocks its own derived work items.
+      if (task.claimId === decision.id)
+        block(
+          task,
+          decision.reason ||
+            "This task needs clarification before implementation.",
+          true,
+        );
+      // So does every side of a conflict about that work.
+      else if (
+        (decision.conflict && decision.conflict === task.claim?.conflict) ||
+        (decision.category === "Exclusion" &&
+          /conflict|excluded/i.test(decision.reason) &&
+          sameRelease(task) &&
+          (excludes(decision.value, task.task) ||
+            (paymentTaskRe.test(decision.value) &&
+              paymentTaskRe.test(task.task))))
+      )
+        block(
+          task,
+          "Conflicting exclusion must be resolved before building this task.",
+          true,
+        );
+      if (!sameRelease(task)) continue;
+      for (const id of ids)
+        if (task.decisions.has(id))
+          block(task, known(id)!.reason, !known(id)!.canWait);
+    }
+
+    // The client named a quality, not a decision from the ontology. It belongs
+    // to the work in the same sentence. Otherwise use the kind of work.
+    if (quality) {
+      const design = decision.category === "Design";
+      const kind = design ? designTaskRe : performanceTaskRe;
+      const words = nouns(sentence);
+      const current = tasks.filter(sameRelease);
+      const named = current.filter((t) => words.some((w) => t.nouns.has(w)));
+      for (const task of named.length
+        ? named
+        : current.filter((t) => kind.test(t.task)))
+        block(
+          task,
+          design
+            ? "Visual direction affects this design/site deliverable."
+            : "Measurable target required to accept performance work.",
+          !design && kind.test(task.task),
+        );
     }
   }
 
-  for (const decision of openDecisions) {
-    // Handle file-format deliverables before generic work-claim matching,
-    // because analyse() emits "File formats" as a Missing Deliverable.
-    if (/file formats/i.test(decision.value)) {
-      for (const item of tasks) {
-        if (fileFormatTaskRe.test(item.task)) {
-          addEdge(edges, seen, {
-            from: decision.id,
-            to: item.id,
-            kind: "decision-to-task",
-            why: "Deliverable export depends on the required file formats.",
-            hard: true,
-          });
-        }
-      }
-      continue;
-    }
-
-    // An unclear work claim directly blocks its own derived work items.
-    if (isWorkClaim(decision)) {
-      for (const item of tasks) {
-        if (item.claimId === decision.id) {
-          addEdge(edges, seen, {
-            from: decision.id,
-            to: item.id,
-            kind: "decision-to-task",
-            why:
-              decision.reason ||
-              "This task needs clarification before implementation.",
-            hard: true,
-          });
-        }
-      }
-      continue;
-    }
-
-    if (isOnlineSalesClaim(decision)) {
-      for (const item of tasks) {
-        if (paymentTaskRe.test(item.task)) {
-          addEdge(edges, seen, {
-            from: decision.id,
-            to: item.id,
-            kind: "decision-to-task",
-            why: "Checkout and payment tasks depend on whether visitors buy online.",
-            hard: true,
-          });
-        }
-      }
-      continue;
-    }
-
-    if (isPaymentProviderClaim(decision)) {
-      for (const item of tasks) {
-        if (paymentTaskRe.test(item.task)) {
-          addEdge(edges, seen, {
-            from: decision.id,
-            to: item.id,
-            kind: "decision-to-task",
-            why: "Payment integration depends on the chosen provider.",
-            hard: true,
-          });
-        }
-      }
-      continue;
-    }
-
-    if (isAccountLinkingClaim(decision)) {
-      for (const item of tasks) {
-        if (loginTaskRe.test(item.task)) {
-          addEdge(edges, seen, {
-            from: decision.id,
-            to: item.id,
-            kind: "decision-to-task",
-            why: "Google login must define how existing accounts link.",
-            hard: true,
-          });
-        }
-      }
-      continue;
-    }
-
-    if (
-      decision.category === "Deliverable" ||
-      /file formats/i.test(decision.value)
-    ) {
-      for (const item of tasks) {
-        if (fileFormatTaskRe.test(item.task)) {
-          addEdge(edges, seen, {
-            from: decision.id,
-            to: item.id,
-            kind: "decision-to-task",
-            why: "Deliverable export depends on the required file formats.",
-            hard: true,
-          });
-        }
-      }
-      continue;
-    }
-
-    if (decision.category === "Design") {
-      for (const item of tasks) {
-        if (designTaskRe.test(item.task)) {
-          addEdge(edges, seen, {
-            from: decision.id,
-            to: item.id,
-            kind: "decision-to-task",
-            why: "Visual direction affects this design/site deliverable.",
-            hard: false,
-          });
-        }
-      }
-      continue;
-    }
-
-    if (decision.category === "Performance") {
-      for (const item of tasks) {
-        if (performanceTaskRe.test(item.task)) {
-          addEdge(edges, seen, {
-            from: decision.id,
-            to: item.id,
-            kind: "decision-to-task",
-            why: "Measurable target required to accept performance work.",
-            hard: true,
-          });
-        }
-      }
-      continue;
-    }
-
-    // Explicit conflicts on a category apply softly unless directly on a work item.
-    if (
-      /conflict|excluded/i.test(decision.reason) &&
-      decision.category === "Exclusion"
-    ) {
-      for (const item of tasks) {
-        if (
-          paymentTaskRe.test(decision.value) &&
-          paymentTaskRe.test(item.task)
-        ) {
-          addEdge(edges, seen, {
-            from: decision.id,
-            to: item.id,
-            kind: "decision-to-task",
-            why: "Conflicting exclusion must be resolved before building this task.",
-            hard: true,
-          });
-        }
-      }
-    }
-  }
-
-  return edges;
+  return [...edges.values()];
 }
 
 /**
  * Build a cycle-safe dependency graph from inferred and/or caller-supplied
  * edges, deduplicating edges and counting each transitively blocked task once.
+ * Pass the source so qualities such as "fast" reach the work they describe.
  */
 export function buildDependencyGraph(
   claims: Claim[],
   workItems: WorkItemLike[] = [],
   extraEdges: DependencyEdge[] = [],
+  source = "",
 ): DependencyGraph {
-  const tasks: WorkItemLike[] = workItems.length
-    ? workItems
-    : claims
-        .filter((c) => isWorkClaim(c) && c.status !== "Missing")
-        .map((c) => ({
-          id: `W-${c.id}`,
-          claimId: c.id,
-          task: c.value,
-          status: c.status,
-        }));
-
+  const tasks = positiveTasks(claims, workItems);
   const taskIds = new Set(tasks.map((t) => t.id));
   const claimMap = new Map(claims.map((c) => [c.id, c]));
   const openIds = new Set(
     claims.filter((c) => c.status !== "Confirmed").map((c) => c.id),
   );
 
-  // Deduplicate inferred + caller-supplied edges safely.
-  const edges: DependencyEdge[] = [];
-  const seenEdge = new Set<string>();
-  for (const e of [...inferDependencyEdges(claims, tasks), ...extraEdges]) {
-    addEdge(edges, seenEdge, e);
+  // Deduplicate inferred + caller-supplied edges safely. An edge must start at a
+  // decision and end at a decision or a task that this project has.
+  const valid = new Map<string, DependencyEdge>();
+  const invalid: DependencyEdge[] = [];
+  const unknown = new Map<string, Set<string>>();
+  for (const e of [
+    ...inferDependencyEdges(claims, tasks, source),
+    ...extraEdges,
+  ]) {
+    const isTask = taskIds.has(e.to);
+    if (claimMap.has(e.from) && (isTask || claimMap.has(e.to))) {
+      const kind = isTask ? "decision-to-task" : "decision-to-decision";
+      addEdge(valid, { ...e, kind });
+      continue;
+    }
+    invalid.push(e);
+    // Nobody can settle a decision that is not there, so the task must wait.
+    if (isTask && e.hard)
+      unknown.set(e.to, (unknown.get(e.to) ?? new Set()).add(e.from));
   }
+  const edges = [...valid.values()];
 
   const outgoing = new Map<string, DependencyEdge[]>();
   const incomingTasks = new Map<string, DependencyEdge[]>();
@@ -429,34 +409,36 @@ export function buildDependencyGraph(
     }
   }
 
+  const blockedBy = new Map<string, string[]>();
+  for (const { decisionId, blockedTasks } of Object.values(byDecision))
+    for (const id of blockedTasks)
+      blockedBy.set(id, [...(blockedBy.get(id) ?? []), decisionId]);
+
   // Per-task blocker summary (only unresolved blockers count!).
   const byTask: Record<string, TaskBlockers> = {};
   for (const t of tasks) {
     const direct = (incomingTasks.get(t.id) ?? []).filter((e) =>
       openIds.has(e.from),
     );
+    const decisions = blockedBy.get(t.id) ?? [];
+    const own = [...new Set(direct.map((e) => e.from))].sort();
     const hardBlockers = [
-      ...new Set(direct.filter((e) => e.hard).map((e) => e.from)),
-    ].sort();
-    const softBlockers = [
-      ...new Set(direct.filter((e) => !e.hard).map((e) => e.from)),
-    ].sort();
-    const directBlockers = [
-      ...new Set([...hardBlockers, ...softBlockers]),
+      ...new Set([...decisions, ...(unknown.get(t.id) ?? [])]),
     ].sort();
     byTask[t.id] = {
       taskId: t.id,
       claimId: t.claimId,
-      directBlockers,
+      directBlockers: own,
+      indirectBlockers: decisions.filter((id) => !own.includes(id)).sort(),
       hardBlockers,
-      softBlockers,
+      softBlockers: own.filter((id) => !hardBlockers.includes(id)),
       reason: hardBlockers.length
         ? `Blocked by unresolved decision${hardBlockers.length === 1 ? "" : "s"}: ${hardBlockers.join(", ")}.`
-        : softBlockers.length
-          ? `Has open preference decision${softBlockers.length === 1 ? "" : "s"}: ${softBlockers.join(", ")}.`
+        : own.length
+          ? `Has open preference decision${own.length === 1 ? "" : "s"}: ${own.join(", ")}.`
           : "No unresolved blockers.",
     };
   }
 
-  return { edges, byDecision, byTask, cycles, boosts };
+  return { edges, byDecision, byTask, cycles, invalid, boosts };
 }

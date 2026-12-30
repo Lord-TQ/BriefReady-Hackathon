@@ -1,13 +1,8 @@
 import type { Claim } from "../types";
-import {
-  anchored,
-  approximate,
-  negative,
-  protects,
-  reported,
-  tentative,
-} from "../extract";
-import { nativeNegative, nativeTentative } from "../understand/multilingual";
+import { approximate, protects, reported, tentative } from "../extract";
+import { nativeTentative } from "../understand/multilingual";
+import { isClientSpeaker, speakerPrefix } from "../understand/speakers";
+import { overview, refuses, tidy, unsupported } from "./support";
 
 export type GateStatus =
   "passed" | "needs_clarification" | "failed" | "human_review";
@@ -16,7 +11,17 @@ export type ClaimVerification = {
   claimId: string;
   status: GateStatus;
   reasons: string[];
+  // The finding itself passed. Something else in the request may be missing.
+  coverage?: true;
 };
+export type VerifyOptions = {
+  // A separate Gemini review accepted these findings. It can vouch for a
+  // translation, never for a wrong number, date or name.
+  reviewed?: boolean;
+  // Other agreed words a revised finding builds on.
+  context?: (claim: Claim) => string | undefined;
+};
+export const byGemini = (mode: string) => mode.startsWith("Gemini");
 
 export type VerificationSummary = {
   byClaim: Record<string, ClaimVerification>;
@@ -30,57 +35,95 @@ export type VerificationSummary = {
 const isWorkClaim = (c: Claim) =>
   c.category === "Deliverable" || c.category === "Feature";
 
-const currencyRe =
-  /[₹$€£]|\b(?:INR|USD|EUR|GBP|Rs\.?|rupees|dollars|euros)\b/gi;
-const numberTokenRe = /\d[\d,]*(?:\.\d+)?/g;
-const stripCommas = (s: string) => s.replace(/,/g, "");
-
-function normalizeCurrency(token: string): string {
-  const lower = token.toLowerCase().replace(/\.$/, "");
-  if (lower === "₹" || lower === "rs" || lower === "inr" || lower === "rupees")
-    return "INR";
-  if (lower === "$" || lower === "usd" || lower === "dollars") return "USD";
-  if (lower === "€" || lower === "eur" || lower === "euros") return "EUR";
-  if (lower === "£" || lower === "gbp") return "GBP";
-  return lower.toUpperCase();
-}
-
-function extractCurrencies(text: string): Set<string> {
-  const out = new Set<string>();
-  for (const m of text.matchAll(currencyRe)) {
-    out.add(normalizeCurrency(m[0]));
-  }
-  return out;
-}
-
-/**
- * Identify whether a span comes from an appended "Client answer · ..." block
- * written by `applyAnswers()`, using Unicode code-point offsets.
- */
-function isClientAnswerSpan(
-  sourcePoints: readonly string[],
-  start: number,
-): boolean {
-  const lookbackStart = Math.max(0, start - 650);
-  const before = sourcePoints.slice(lookbackStart, start).join("");
-  const idx = before.lastIndexOf("\n\nClient answer · ");
-  if (idx === -1) return false;
-  const tail = before.slice(idx);
-  return /^[\s\S]*?\n[^\n]*$/u.test(tail) && !tail.includes("\n\n", 2);
-}
-
-function currentDecisionQuotes(source: string, claim: Claim): string {
-  if (claim.status !== "Confirmed" || claim.evidence.length <= 1) {
-    return claim.evidence.map((s) => s.quote).join(" ");
-  }
+type Answer = { question: string; at: number; from: number; to: number };
+// One request, prepared once for all of its findings.
+type Request = {
+  points: readonly string[];
+  // Where the line around each point starts.
+  lines: Uint32Array;
+  answers: Answer[];
+  facts: ReturnType<typeof overview>;
+};
+function prepare(source: string): Request {
   const points = Array.from(source);
-  const answerSpans = claim.evidence.filter((s) =>
-    isClientAnswerSpan(points, s.start),
+  const lines = new Uint32Array(points.length + 1);
+  for (let i = 1; i <= points.length; i++)
+    lines[i] = points[i - 1] === "\n" ? i : lines[i - 1];
+  return { points, lines, answers: answersIn(points), facts: overview(source) };
+}
+const marker = Array.from("\n\nClient answer · ");
+// The answers that `applyAnswers()` added to the source, with their questions.
+function answersIn(points: readonly string[]) {
+  const found: Answer[] = [];
+  for (let at = 0; at < points.length; at++) {
+    if (!marker.every((point, i) => points[at + i] === point)) continue;
+    const start = at + marker.length;
+    let from = start;
+    while (from < points.length && points[from] !== "\n") from++;
+    if (from === points.length) break;
+    const question = points.slice(start, from++).join("");
+    // A blank line ends the answer.
+    let to = from;
+    while (
+      to < points.length &&
+      !(points[to] === "\n" && points[to - 1] === "\n")
+    )
+      to++;
+    found.push({ question, at, from, to });
+  }
+  return found;
+}
+// The words that settle a finding now. The client's latest answer replaces what
+// it answers. A correction comes first in the evidence, after older quotes.
+function currentWords(request: Request, claim: Claim) {
+  const all = { spans: claim.evidence, question: undefined, context: "" };
+  if (claim.status !== "Confirmed") return all;
+  const answers = claim.evidence.map(({ start }) =>
+    request.answers.findLast((a) => a.from <= start && start <= a.to),
   );
-  // If accepted client answers exist, superseded historical quotes must not block
-  // the settled decision; all spans are still validated for exact anchoring above.
-  const active = answerSpans.length > 0 ? answerSpans : claim.evidence;
-  return active.map((s) => s.quote).join(" ");
+  const last = answers.reduce<Answer | undefined>(
+    (a, b) => (b && (!a || b.at > a.at) ? b : a),
+    undefined,
+  );
+  if (!last)
+    return {
+      ...all,
+      spans: all.spans.filter((s) => s.start >= all.spans[0].start),
+    };
+  const current = (_: unknown, i: number) => answers[i]?.at === last.at;
+  const spans = all.spans.filter(current);
+  // "Yes" points back to earlier words. A new date or amount replaces them.
+  const replaces =
+    ["Budget", "Timeline"].includes(claim.category) &&
+    spans.some((s) => /\p{Nd}/u.test(s.quote));
+  return {
+    spans,
+    question: last.question,
+    context: replaces
+      ? ""
+      : all.spans
+          .filter((s) => !spans.includes(s))
+          .map((s) => s.quote)
+          .join("\n"),
+  };
+}
+// The clause around a quote, with a currency sign that the quote cut off.
+function clause(points: readonly string[], start: number, end: number) {
+  const stop = (c?: string) => c === undefined || /[.!?;\n।॥]/.test(c);
+  const from = start - 500,
+    to = end + 500;
+  while (start && start > from && !stop(points[start - 1])) start--;
+  while (end < to && !stop(points[end])) end++;
+  return points.slice(start, end).join("");
+}
+function whole(points: readonly string[], start: number, end: number) {
+  const before = points.slice(Math.max(0, start - 5), start).join("");
+  const after = points.slice(end, end + 9).join("");
+  return (
+    (before.match(/(?:[₹$€£¥]|\b(?:INR|USD|EUR|GBP|Rs\.?))\s?$/i)?.[0] ?? "") +
+    points.slice(start, end).join("") +
+    (after.match(/^\s?(?:rupees|dollars|euros|INR|USD|EUR|GBP)\b/i)?.[0] ?? "")
+  );
 }
 
 /**
@@ -92,7 +135,28 @@ export function verifyClaim(
   source: string,
   claim: Claim,
   warnings: string[] = [],
+  options: VerifyOptions = {},
 ): ClaimVerification {
+  return check(prepare(source), claim, warnings, options);
+}
+function check(
+  request: Request,
+  claim: Claim,
+  warnings: string[],
+  options: VerifyOptions,
+): ClaimVerification {
+  // A finding that was reopened because it failed keeps failing until it is
+  // answered or corrected.
+  if (claim.withheld && claim.status === "Unclear") {
+    const again = check(
+      request,
+      { ...claim, status: "Confirmed", withheld: undefined },
+      [],
+      options,
+    );
+    if (again.status !== "passed") return again;
+  }
+  const { points } = request;
   const reasons: string[] = [];
 
   // 1. Missing decisions must never carry fabricated quotes.
@@ -122,7 +186,12 @@ export function verifyClaim(
     };
   }
 
-  const badSpan = claim.evidence.find((s) => !anchored(source, s));
+  const badSpan = claim.evidence.find(
+    (s) =>
+      s.start < 0 ||
+      !s.quote.trim() ||
+      points.slice(s.start, s.end).join("") !== s.quote,
+  );
   if (badSpan) {
     return {
       claimId: claim.id,
@@ -133,73 +202,56 @@ export function verifyClaim(
     };
   }
 
-  // 3. Polarity safety: excluded work must never be confirmed as a task.
-  // Use active settling quotes so accepted answers supersede old tentative/negative text.
-  const combinedQuotes = currentDecisionQuotes(source, claim);
-  if (isWorkClaim(claim) && claim.status === "Confirmed") {
-    const valueNeg =
-      (negative.test(claim.value) || nativeNegative.test(claim.value)) &&
-      !protects.test(claim.value);
+  const { spans, question, context } = currentWords(request, claim);
+  const combinedQuotes = tidy(spans.map((s) => s.quote).join(" "));
+  const value = tidy(claim.value);
+  const confirmed = claim.status === "Confirmed";
+  const outcome = (status: GateStatus, reason: string) => ({
+    claimId: claim.id,
+    status,
+    reasons: [reason],
+  });
+
+  // 3. Polarity: excluded work must never be confirmed as a task, and no
+  // finding may turn the client's "no" into a "yes".
+  if (confirmed && claim.category !== "Exclusion") {
+    const valueNeg = refuses(value) && !protects.test(value);
     const quoteNeg =
-      (negative.test(combinedQuotes) || nativeNegative.test(combinedQuotes)) &&
+      refuses(combinedQuotes) &&
       !protects.test(combinedQuotes) &&
       !/\b(?:no\s+longer|used\s+to\s+exclude|instead\s+of\s+no)\b/i.test(
         combinedQuotes,
       );
-    if (valueNeg || quoteNeg) {
-      return {
-        claimId: claim.id,
-        status: "failed",
-        reasons: [
-          "Negative or exclusion wording appears in a confirmed deliverable/feature.",
-        ],
-      };
-    }
+    if (isWorkClaim(claim) && (valueNeg || quoteNeg))
+      return outcome(
+        "failed",
+        "Negative or exclusion wording appears in a confirmed deliverable/feature.",
+      );
+    if (quoteNeg && !valueNeg)
+      return claim.category === "Scope"
+        ? outcome("failed", "The quote rules out what this finding confirms.")
+        : outcome(
+            "human_review",
+            "The quote says no to something. The finding does not.",
+          );
   }
 
-  // 4. Budget currency identity and number consistency check.
-  if (claim.category === "Budget" && claim.status === "Confirmed") {
-    const quoteCurrencies = extractCurrencies(combinedQuotes);
-    const valueCurrencies = extractCurrencies(claim.value);
-    if (quoteCurrencies.size > 0 && valueCurrencies.size === 0) {
-      return {
-        claimId: claim.id,
-        status: "human_review",
-        reasons: [
-          "Budget quote includes a currency unit/symbol missing from the extracted value.",
-        ],
-      };
-    }
-    if (
-      quoteCurrencies.size > 0 &&
-      valueCurrencies.size > 0 &&
-      [...valueCurrencies].some((cur) => !quoteCurrencies.has(cur))
-    ) {
-      return {
-        claimId: claim.id,
-        status: "failed",
-        reasons: [
-          `Budget currency (${[...valueCurrencies].join(", ")}) does not match supporting quote (${[...quoteCurrencies].join(", ")}).`,
-        ],
-      };
-    }
-    const quoteNums = new Set(
-      (combinedQuotes.match(numberTokenRe) ?? []).map(stripCommas),
-    );
-    const valueNums = (claim.value.match(numberTokenRe) ?? []).map(stripCommas);
-    if (
-      valueNums.length > 0 &&
-      quoteNums.size > 0 &&
-      valueNums.some((n) => !quoteNums.has(n))
-    ) {
-      return {
-        claimId: claim.id,
-        status: "failed",
-        reasons: [
-          "Budget number does not match the numeric figure in its supporting quote.",
-        ],
-      };
-    }
+  // 4. The facts and the subject must match the client's words.
+  if (confirmed) {
+    // One finding can hold hundreds of equal quotes from a repetitive request.
+    const said = new Set(spans.map((s) => whole(points, s.start, s.end)));
+    const problem = unsupported(claim, {
+      said: [...said].join("\n"),
+      question,
+      context: context + "\n" + (options.context?.(claim) ?? ""),
+      request: request.facts,
+      around: spans
+        .slice(0, 20)
+        .map((s) => clause(points, s.start, s.end))
+        .join("\n"),
+      reviewed: !!options.reviewed,
+    });
+    if (problem) return outcome(problem.status, problem.reason);
   }
 
   // 5. Unresolved conflicts or Unclear status stay open for clarification.
@@ -228,6 +280,24 @@ export function verifyClaim(
     };
   }
 
+  // A designer or colleague cannot approve work for the client.
+  if (claim.category !== "Context") {
+    const speaker = spans
+      .map(({ start }) => {
+        const line = request.lines[start];
+        return points
+          .slice(line, line + 40)
+          .join("")
+          .match(speakerPrefix)?.[1];
+      })
+      .find((name) => name && !isClientSpeaker(name) && !/^you$/i.test(name));
+    if (speaker)
+      return outcome(
+        "needs_clarification",
+        `The quote comes from “${speaker}”. The client has not agreed to it.`,
+      );
+  }
+
   // 7. Surface coverage/omission warnings for reviewer visibility without rejecting valid scope.
   const hasOmissionWarning = warnings.some((w) =>
     /omitted|missed|incomplete coverage|partial/i.test(w),
@@ -238,6 +308,7 @@ export function verifyClaim(
       claimId: claim.id,
       status: "human_review",
       reasons,
+      coverage: true,
     };
   }
 
@@ -245,16 +316,23 @@ export function verifyClaim(
     claimId: claim.id,
     status: "passed",
     reasons: [
-      "Exact source quote verified with consistent polarity and units.",
+      "The quote is exact, and its facts and subject match this finding.",
     ],
   };
 }
 
+// Checks findings of one request one at a time.
+export function verifier(source: string, options: VerifyOptions = {}) {
+  const request = prepare(source);
+  return (claim: Claim) => check(request, claim, [], options);
+}
 export function verifyClaims(
   source: string,
   claims: Claim[],
   warnings: string[] = [],
+  options: VerifyOptions = {},
 ): VerificationSummary {
+  const request = prepare(source);
   const byClaim: Record<string, ClaimVerification> = {};
   let passed = 0;
   let needsClarification = 0;
@@ -262,7 +340,7 @@ export function verifyClaims(
   let humanReview = 0;
 
   for (const claim of claims) {
-    const v = verifyClaim(source, claim, warnings);
+    const v = check(request, claim, warnings, options);
     byClaim[claim.id] = v;
     if (v.status === "passed") passed++;
     else if (v.status === "needs_clarification") needsClarification++;

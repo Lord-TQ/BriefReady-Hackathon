@@ -1,8 +1,9 @@
 import { nativeNegative, nativeTentative } from "./understand/multilingual";
 import { understand } from "./understand/workItems";
-import { selectQuestions } from "./generate/questions";
+import { rank, selectQuestions } from "./generate/questions";
 import { buildDependencyGraph } from "./generate/dependencies";
-import { verifyClaims } from "./verify/qualityGate";
+import { enforce } from "./verify/eligibility";
+import { byGemini, verifyClaims } from "./verify/qualityGate";
 import { evaluateReadiness } from "./generate/readiness";
 import type { Claim, Result } from "./types";
 import { injection, negative, span, tentative, vague } from "./extract";
@@ -226,7 +227,6 @@ function unlocked(result: Result, claims: Claim[], answers: string[]) {
       id: "R" + String(last + i + 1).padStart(2, "0"),
       status: "Missing",
       evidence: [],
-      priority: gap.affects.length * 10,
     }));
 }
 
@@ -273,6 +273,7 @@ export function applyAnswers(
       status: "Confirmed" as Claim["status"],
       reason: "",
       conflict: undefined,
+      withheld: undefined,
       question: "",
       localizedQuestion: undefined,
     };
@@ -322,7 +323,8 @@ export function applyAnswers(
         return [
           {
             ...base,
-            id: i ? target.id + "-" + (i + 1) : target.id,
+            // A dot, because "R03-2" would clash with the second task of R03.
+            id: i ? target.id + "." + (i + 1) : target.id,
             category:
               nativeNegative.test(text) || negative.test(text)
                 ? ("Exclusion" as const)
@@ -346,13 +348,16 @@ export function applyAnswers(
                 ? "Exclusion"
                 : "Feature"
               : target.category,
-          value: ["Timeline", "Budget"].includes(target.category)
-            ? answer
-            : (label ||
-                (target.category === "Design"
-                  ? target.value + ": "
-                  : target.value + " — ")) +
-              (target.category === "Responsibility" ? voice(answer) : answer),
+          // Nothing of a rejected value may survive the answer.
+          value:
+            ["Timeline", "Budget"].includes(target.category) ||
+            target.withheld === "failed"
+              ? answer
+              : (label ||
+                  (target.category === "Design"
+                    ? target.value + ": "
+                    : target.value + " — ")) +
+                (target.category === "Responsibility" ? voice(answer) : answer),
           evidence: [...target.evidence, quote()],
         },
       ];
@@ -362,23 +367,30 @@ export function applyAnswers(
       c === target ? made : drop.includes(c) ? [] : [c],
     );
   }
+  const reviewed = byGemini(result.mode);
+  next = enforce(source, next, { reviewed });
   next = [...next, ...unlocked(result, next, Object.values(answers))];
   const derived = understand(source, next);
-  const depGraph = buildDependencyGraph(next, derived.workItems);
-  const selection = selectQuestions(next, {
-    dependencyBoosts: depGraph.boosts,
-  });
+  const { boosts: dependencyBoosts, ...dependencies } = buildDependencyGraph(
+    next,
+    derived.workItems,
+    [],
+    source,
+  );
+  // Findings from the earlier result stay as they were.
+  next = next.map((c) => ({ ...c }));
+  rank(next, dependencyBoosts);
+  const selection = selectQuestions(next);
   const nextById = new Map(next.map((c) => [c.id, c]));
-  const questions = selection.questions.map((q) => {
-    const target = nextById.get(q.id)!;
-    return { ...target, priority: q.priority, priorityReason: q.priorityReason };
+  const questions = selection.questions.map((q) => nextById.get(q.id)!);
+  const verification = verifyClaims(source, next, result.warnings, {
+    reviewed,
   });
-  const verification = verifyClaims(source, next, result.warnings);
   const readiness = evaluateReadiness(
     next,
     derived.workItems,
     verification,
-    depGraph,
+    dependencies,
     { currentRevision: result.sourceRevision ?? 1 },
   );
   return {
@@ -390,12 +402,7 @@ export function applyAnswers(
     questions,
     suppressedQuestions: selection.suppressed,
     deferredQuestions: selection.deferred,
-    dependencies: {
-      edges: depGraph.edges,
-      byDecision: depGraph.byDecision,
-      byTask: depGraph.byTask,
-      cycles: depGraph.cycles,
-    },
+    dependencies,
     verification,
     readiness,
   };

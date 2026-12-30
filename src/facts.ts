@@ -19,7 +19,7 @@ const monthFirst = new RegExp(
   "gi",
 );
 // Read every named-month or ISO date. Numeric day/month order is ambiguous.
-function days(s: string): Day[] {
+export function days(s: string): Day[] {
   const month = (m: string) => months.indexOf(m.toLowerCase().slice(0, 3));
   const found: Day[] = [];
   let rest = decimalDigits(s).replace(
@@ -53,7 +53,7 @@ export function calendar(s: string) {
     return d.getTime();
 }
 
-const scale: Record<string, number> = {
+export const scale: Record<string, number> = {
   k: 1e3,
   thousand: 1e3,
   lakh: 1e5,
@@ -82,7 +82,7 @@ export function money(s: string) {
   }));
 }
 // "₹500 per month" and "₹500 deposit" are not the same promise as "₹500".
-const terms = (s: string) =>
+export const terms = (s: string) =>
   [
     ...s
       .toLowerCase()
@@ -93,6 +93,36 @@ const terms = (s: string) =>
     .map((m) => m[0])
     .sort()
     .join();
+
+// Which releases a text names: "1", "2", "3" or "later".
+const releaseNames: Record<string, string> = {
+  one: "1",
+  first: "1",
+  initial: "1",
+  mvp: "1",
+  two: "2",
+  second: "2",
+  three: "3",
+  third: "3",
+  next: "later",
+  later: "later",
+  future: "later",
+};
+export function releases(s: string) {
+  const found = [
+    ...decimalDigits(s)
+      .toLowerCase()
+      .matchAll(
+        /\b(first|second|third|initial|next|later|future) (?:release|phase|version|stage)\b|\b(?:phase|version|release|stage|v)[\s-]*(\d+|one|two|three)\b|\b(mvp)\b/g,
+      ),
+  ].map((m) => m[1] ?? m[2] ?? m[3]);
+  const native = [
+    ...s.matchAll(
+      /(पहल|पहिल|दूसर|दुसर|तीसर|तिसर)\S*\s+(?:रिली|टप्प|चरण|फेज|phase|release)/giu,
+    ),
+  ].map((m) => (/^प/.test(m[1]) ? "1" : /^द/.test(m[1]) ? "2" : "3"));
+  return [...new Set([...found.map((n) => releaseNames[n] ?? n), ...native])];
+}
 
 const plain = (s: string) =>
   s

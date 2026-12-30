@@ -1,4 +1,6 @@
 import type { Claim } from "../types";
+import { releases } from "../facts";
+import { decision, decisionsOf } from "../ontology";
 
 export const NOT_SURE_YET = "Not sure yet";
 
@@ -48,7 +50,7 @@ export function detectMilestone(c: Claim): string {
   const text = `${c.value} ${questionText(c)}`.toLowerCase();
   return (
     text.match(
-      /\b(?:prototype|(?:first|initial) draft|beta|phase \d+|milestone \d+|start date)\b/,
+      /\b(?:prototype|(?:first|initial) draft|beta|phase (?:\d+|one|two|three)|milestone \d+|start date)\b/,
     )?.[0] ?? "delivery"
   );
 }
@@ -115,11 +117,49 @@ const isBuyOnlineConfirmed = (
     return !!ans && !isUnsureAnswer(ans) && buyOnlinePattern.test(ans);
   });
 
+const paymentWork =
+  /\b(?:payments?|checkout|online store|e-?commerce|buy online|sell online|online sales|purchase online)\b/i;
+const googleWork = /\b(?:google login|google sign[- ]?in|oauth)\b/i;
+// "No checkout in phase one" says nothing about phase two. A question is only
+// pointless when every release it is about has been ruled out.
+function ruledOut(
+  claims: Claim[],
+  exclusions: Claim[],
+  kind: RegExp,
+  question?: Claim,
+) {
+  const covers = (named: string[]) =>
+    exclusions.find((e) => {
+      const out = releases(e.value);
+      return (
+        !out.length || (named.length > 0 && named.every((r) => out.includes(r)))
+      );
+    });
+  const own = question
+    ? releases(question.value + "\n" + questionText(question))
+    : [];
+  if (own.length) return covers(own);
+  const wanted = claims.filter(
+    (c) =>
+      ["Deliverable", "Feature"].includes(c.category) &&
+      c.status === "Confirmed" &&
+      kind.test(c.value),
+  );
+  return wanted.every((c) => covers(releases(c.value)))
+    ? exclusions[0]
+    : undefined;
+}
 export function isBrowseOnlyOrPaymentsExcluded(
   claims: Claim[],
   answers?: Record<string, string>,
+  question?: Claim,
 ): { excluded: boolean; by?: string } {
-  const excl = claims.find(isPaymentExclusion);
+  const excl = ruledOut(
+    claims,
+    claims.filter(isPaymentExclusion),
+    paymentWork,
+    question,
+  );
   if (excl) return { excluded: true, by: excl.id };
 
   for (const c of claims) {
@@ -157,12 +197,49 @@ function buildPriorityReason(c: Claim, boost?: DependencyBoost): string {
   return parts.join(". ") + ".";
 }
 
-function dedupeKey(c: Claim): string {
-  if (c.category === "Timeline") return `Timeline:${detectMilestone(c)}`;
-  if (["Design", "Budget", "Performance"].includes(c.category)) {
-    return c.category;
-  }
+// Words that every question of its kind uses.
+const common =
+  /^(?:what|which|who|how|much|many|is|are|was|has|have|been|be|the|a|an|your|our|my|you|we|i|it|this|that|do|does|should|would|could|can|must|will|for|of|in|on|to|by|and|or|any|there|please|confirm(?:ed)?|clarify|describe|budget|range|approved|total|overall|exact|final|maximum|limit|amount|price|cost|spend|use|used|set|need|want|like|references?|criteria|style|experience|measurable|performance|target|meet)$/;
+const specifics = (c: Claim) => {
+  const text = questionText(c).toLowerCase();
+  // A question that quotes the client is about those words.
+  const about = text.match(/“([^”]+)”/)?.[1] ?? text;
+  return (about.match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !common.test(w));
+};
+const purpose = (c: Claim) => {
+  const when = releases(c.value + "\n" + questionText(c)).join();
+  if (c.conflict) return "conflict:" + c.conflict;
+  if (c.decision) return `decision:${c.decision}@${when}`;
+  if (c.category === "Timeline")
+    return `Timeline:${detectMilestone(c)}@${when}`;
+  if (["Design", "Budget", "Performance"].includes(c.category))
+    return `${c.category}@${when}`;
   return norm(questionText(c) || c.value);
+};
+// Two questions in one category are the same question only when neither adds
+// something of its own. The design budget is not the development budget.
+function repeats(a: Claim, b: Claim) {
+  if (purpose(a) !== purpose(b)) return false;
+  if (a.conflict || !["Design", "Budget", "Performance"].includes(a.category))
+    return true;
+  const [x, y] = [specifics(a), specifics(b)];
+  return x.every((w) => y.includes(w)) || y.every((w) => x.includes(w));
+}
+
+export const basePriority = (c: Claim) =>
+  (c.affects?.length ?? 2) * 10 +
+  (c.status === "Unclear" ? 6 : 0) +
+  (/conflict|excluded/i.test(c.reason) ? 50 : 0) +
+  (/asap|urgent/i.test(c.value) ? 10 : 0);
+// Store one priority on every open finding, so each screen and export sorts
+// them alike. The base stays apart, so ranking again never adds a boost twice.
+export function rank(claims: Claim[], boosts: Map<string, DependencyBoost>) {
+  for (const c of claims) {
+    if (c.status === "Confirmed") continue;
+    c.basePriority ??= basePriority(c);
+    c.priority = c.basePriority + (boosts.get(c.id)?.score ?? 0);
+    c.priorityReason = buildPriorityReason(c, boosts.get(c.id));
+  }
 }
 
 /**
@@ -184,14 +261,13 @@ export function selectQuestions(
   const suppressed: SuppressedQuestion[] = [];
   const deferred: DeferredQuestion[] = [];
 
-  const paymentExcluded = isBrowseOnlyOrPaymentsExcluded(claims, answers);
   const buyConfirmed = isBuyOnlineConfirmed(claims, answers);
-  const googleExcluded = claims.find(isGoogleLoginExclusion);
+  const googleExclusions = claims.filter(isGoogleLoginExclusion);
   const openOnlineSales = claims.find(
     (c) =>
       c.status !== "Confirmed" &&
       isOnlineSalesClaim(c) &&
-      !paymentExcluded.excluded &&
+      !isBrowseOnlyOrPaymentsExcluded(claims, answers).excluded &&
       !buyConfirmed,
   );
 
@@ -202,27 +278,40 @@ export function selectQuestions(
     const q = questionText(claim);
 
     if (isPaymentProviderClaim(claim)) {
-      if (paymentExcluded.excluded) {
+      const { excluded, by } = isBrowseOnlyOrPaymentsExcluded(
+        claims,
+        answers,
+        claim,
+      );
+      if (excluded) {
         suppressed.push({
           id: claim.id,
           question: q,
-          by: paymentExcluded.by,
+          by,
           reason: "Online payments are excluded or set to browse only.",
         });
         continue;
       }
-      if (openOnlineSales) {
-        deferred.push({
-          id: claim.id,
-          question: q,
-          waitingFor: openOnlineSales.id,
-          reason: "Decide whether visitors buy online or only browse first.",
-        });
-        continue;
-      }
+    }
+    const waits =
+      isPaymentProviderClaim(claim) ||
+      decisionsOf(claim).some((id) =>
+        decision(id)?.after?.includes("site.sales"),
+      );
+    if (waits && openOnlineSales) {
+      deferred.push({
+        id: claim.id,
+        question: q,
+        waitingFor: openOnlineSales.id,
+        reason: "Decide whether visitors buy online or only browse first.",
+      });
+      continue;
     }
 
-    if (isAccountLinkingClaim(claim) && googleExcluded) {
+    const googleExcluded =
+      isAccountLinkingClaim(claim) &&
+      ruledOut(claims, googleExclusions, googleWork, claim);
+    if (googleExcluded) {
       suppressed.push({
         id: claim.id,
         question: q,
@@ -233,32 +322,24 @@ export function selectQuestions(
     }
 
     const boost = boosts?.get(claim.id);
-    const basePriority =
-      claim.basePriority ??
-      claim.priority ??
-      (claim.affects?.length ?? 2) * 10 +
-        (claim.status === "Unclear" ? 6 : 0) +
-        (/conflict|excluded/i.test(claim.reason) ? 50 : 0) +
-        (/asap|urgent/i.test(claim.value) ? 10 : 0);
-    const priority = basePriority + (boost?.score ?? 0);
+    // Without boosts, use the priority that rank() stored.
+    const priority = boosts
+      ? (claim.basePriority ?? claim.priority ?? basePriority(claim)) +
+        (boost?.score ?? 0)
+      : (claim.priority ?? basePriority(claim));
 
     eligible.push({
       ...claim,
       priority,
-      priorityReason: buildPriorityReason(claim, boost),
+      priorityReason:
+        (!boosts && claim.priorityReason) || buildPriorityReason(claim, boost),
     });
   }
 
-  const seen = new Set<string>();
-  const questions = eligible
-    .sort((a, b) => (b.priority ?? 26) - (a.priority ?? 26))
-    .filter((c) => {
-      const key = dedupeKey(c);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, limit);
+  const questions: typeof eligible = [];
+  for (const c of eligible.sort((a, b) => b.priority! - a.priority!))
+    if (questions.length < limit && !questions.some((q) => repeats(q, c)))
+      questions.push(c);
 
   return { questions, suppressed, deferred };
 }
