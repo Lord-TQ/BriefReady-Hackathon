@@ -3,6 +3,7 @@ import { understand } from "./understand/workItems";
 import type { Claim, Result } from "./types";
 import { injection, negative, span, tentative, vague } from "./extract";
 import { calendar, money } from "./facts";
+import { gaps } from "./ontology";
 import { prioritise } from "./pipeline";
 
 export type Ask = {
@@ -198,6 +199,34 @@ function doubt(c: Claim, answer: string): [string, string?] | undefined {
     return ["“" + answer + "” still needs a more precise definition."];
 }
 
+// An answer can add work with decisions of its own: "Buy online" needs a
+// payment provider. Leave out the wording of earlier questions, which would
+// make their decisions look covered.
+function unlocked(result: Result, claims: Claim[], answers: string[]) {
+  const last = Math.max(0, ...claims.map((c) => parseInt(c.id.slice(1)) || 0));
+  const before = result.request ?? result.source;
+  const text = [
+    before,
+    ...claims
+      .filter((c) => c.decision)
+      .flatMap((c) => c.evidence)
+      .map((e) => e.quote),
+    ...answers,
+  ].join("\n");
+  const known = new Set(
+    gaps({ text: before, claims: result.claims }).map((gap) => gap.decision),
+  );
+  return gaps({ text, claims })
+    .filter((gap) => !known.has(gap.decision))
+    .map((gap, i): Claim => ({
+      ...gap,
+      id: "R" + String(last + i + 1).padStart(2, "0"),
+      status: "Missing",
+      evidence: [],
+      priority: gap.affects.length * 10,
+    }));
+}
+
 // Client answers join the evidence below the untouched request, so existing
 // offsets stay valid and every answer can be traced to its own words.
 export function applyAnswers(
@@ -311,6 +340,7 @@ export function applyAnswers(
       c === target ? made : drop.includes(c) ? [] : [c],
     );
   }
+  next = [...next, ...unlocked(result, next, Object.values(answers))];
   return {
     ...result,
     request: result.request ?? result.source,

@@ -12,6 +12,7 @@ import {
   tentative,
 } from "./extract";
 import { excludes, item } from "./facts";
+import { gaps, website } from "./ontology";
 export const tbc = "To be confirmed.";
 export const conflicting =
   "Conflicting values. No explicit replacement was identified.";
@@ -315,10 +316,7 @@ export function analyse(
             .map((c) => c.value),
         ].join("\n")
       : source;
-  const web =
-    /\b(site|website|web app|landing page|webpage|store|e-?commerce)\b/i.test(
-      routing,
-    );
+  const web = website.test(routing);
   const bug =
     /\b(bug|fix|repair|crash|error|fails?|broken|not working|instead of)\b/i.test(
       routing,
@@ -378,123 +376,14 @@ export function analyse(
       "What would you like delivered or changed?",
       ["Estimate", "Work plan", "Acceptance", "Timeline"],
     );
-  if (bug) {
-    if (!/steps|when |click|after |open |tap |press /i.test(source))
-      missing(
-        "Scope",
-        "Reproduction steps",
-        "The issue needs to be reproducible.",
-        "What steps trigger the issue?",
-        ["Diagnosis", "Estimate", "Testing"],
-      );
-    if (
-      !/expected|instead of|should (?:show|open|display|redirect|load)|supposed/i.test(
-        source,
-      )
-    )
-      missing(
-        "Acceptance",
-        "Expected behaviour",
-        "A fix needs a clear success condition.",
-        "What should happen instead?",
-        ["Diagnosis", "Fix", "Testing"],
-      );
-    if (!/safari|chrome|firefox|ios|android|edge\b|windows|macos/i.test(source))
-      missing(
-        "Constraint",
-        "Affected environment",
-        "The cause may depend on the environment.",
-        "Which browser or device is affected?",
-        ["Diagnosis", "Testing"],
-      );
-  }
-  if (web && !bug && !adding && (!existing || create)) {
-    if (
-      !claims.some(
-        (c) =>
-          c.category === "Exclusion" &&
-          /payment|checkout|sales|purchase/i.test(c.value),
-      ) &&
-      /brand|shop|clothing|product|fashion|catalog|bakery|retail|\bsell(?:s|ing)?\b/i.test(
-        routing,
-      ) &&
-      !/checkout|purchase|buy online|payments?|online store|e-?commerce|sell online|showcase only|browse only/i.test(
-        routing,
-      )
-    )
-      missing(
-        "Scope",
-        "Online sales",
-        "Selling online changes both effort and the checkout workflow.",
-        "Should visitors be able to buy online or only browse?",
-        ["Catalogue", "Checkout", "Estimate", "Timeline"],
-      );
-    // "Build a modern website" never says what the site is for.
-    if (
-      claims.filter(
-        (c) =>
-          ["Deliverable", "Feature", "Scope"].includes(c.category) &&
-          c.evidence.length,
-      ).length < 2
-    )
-      missing(
-        "Scope",
-        "Site features",
-        "The required functions decide most of the build effort.",
-        "What should visitors be able to do on the site?",
-        ["Features", "Design", "Testing", "Estimate"],
-      );
-    if (!/pages?\b|one[- ]page|single[- ]page|home,|about us/i.test(routing))
-      missing(
-        "Scope",
-        "Page list",
-        "Page count affects layout and effort.",
-        "Which pages should the website include?",
-        ["Design", "Content", "Estimate"],
-      );
-    if (!/content|photos|copy|assets|text|branding/i.test(routing))
-      missing(
-        "Responsibility",
-        "Content owner",
-        "Missing content can delay launch.",
-        "Who will provide the website copy and brand assets?",
-        ["Content", "Launch"],
-      );
-  }
-  if (
-    tasks(claims).some((c) =>
-      /payments?|checkout|online store|e-?commerce/i.test(c.value),
-    ) &&
-    !/stripe|razorpay|paypal|paytm|phonepe|cashfree|payu\b|ccavenue|adyen|braintree|\bsquare\b|provider/i.test(
-      routing,
-    )
-  )
-    missing(
-      "Constraint",
-      "Payment provider",
-      "Provider choice changes integration work.",
-      "Which payment provider should we integrate?",
-      ["Integration", "Testing", "Cost"],
-    );
-  if (
-    tasks(claims).some((c) => /google login|google sign/i.test(c.value)) &&
-    !/link (?:the )?accounts|account linking/i.test(routing)
-  )
-    missing(
-      "Scope",
-      "Account linking",
-      "Existing users may need account continuity.",
-      "How should Google sign-in work for existing accounts?",
-      ["Login", "Data", "Testing"],
-    );
-  if (design && !/png|svg|jpg|pdf|eps|format/i.test(routing))
-    missing(
-      "Deliverable",
-      "File formats",
-      "Handoff depends on the intended use.",
-      "Which file formats do you need?",
-      ["Handoff", "Design"],
-    );
+  claims.push(
+    ...gaps({ text: routing, claims }).map((gap) => ({
+      ...gap,
+      id: "",
+      status: "Missing" as const,
+      evidence: [],
+    })),
+  );
   if (!has("Timeline"))
     missing(
       "Timeline",

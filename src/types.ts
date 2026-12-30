@@ -29,6 +29,9 @@ export type Claim = {
   // Shared by every side of one open conflict, such as "budget" or
   // "scope:checkout". Unlike the reason, it does not depend on wording.
   conflict?: string;
+  // The decision from src/ontology.ts that a missing detail, or the answer to
+  // it, stands for.
+  decision?: string;
   question?: string;
   localizedQuestion?: string;
   affects?: string[];

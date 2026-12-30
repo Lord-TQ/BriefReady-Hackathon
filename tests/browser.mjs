@@ -83,6 +83,10 @@ try {
   await tap(/Next/);
   assert.match(await field("Scope of work"), /Contact form\nBook online/);
   await tap("Not sure yet");
+  // Booking online raises its own decision.
+  await next.getByText(/rules for availability/).waitFor();
+  await next.getByLabel("Your answer").fill("Cancel up to a day before");
+  await next.getByLabel("Your answer").press("Enter");
   await next.getByLabel("Your answer").fill("Like our menu, navy and cream");
   await next.getByLabel("Your answer").press("Enter");
   await next.getByText(/exact delivery date/).waitFor();
