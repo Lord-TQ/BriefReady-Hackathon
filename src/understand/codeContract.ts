@@ -130,12 +130,63 @@ export const codebaseSchema = z
       }),
       interpretations: z.array(interpretation).max(12),
     }),
+    changes: z
+      .array(
+        z.strictObject({
+          action: z.enum(["Add", "Modify", "Remove", "Preserve"]),
+          feature: str.min(1).max(80),
+          source: z.strictObject({
+            quote: str.min(1),
+            start: count,
+            end: count,
+          }),
+          requirementIds: z.array(str.max(200)).max(16),
+          files: z.array(path).max(16),
+          evidence: refs.max(16),
+          grade: z.enum(["source-match", "indirect", "unknown", "no-match"]),
+          reason: str,
+          reviewRequired: z.literal(true),
+          snapshot: hash,
+        }),
+      )
+      .max(32)
+      .optional(),
+    imports: z
+      .array(
+        z.strictObject({
+          from: path,
+          to: path,
+          line: count.positive(),
+          evidence: str,
+        }),
+      )
+      .max(2000)
+      .optional(),
     warnings: z.array(str),
   })
   .refine((ctx) => {
     const files = new Set(ctx.inventory.map((x) => x.file));
     const byId = new Map(ctx.observed.map((x) => [x.id, x]));
     return (
+      (ctx.changes ?? []).every(
+        (c) =>
+          c.snapshot === ctx.repository.snapshot &&
+          Array.from(ctx.request)
+            .slice(c.source.start, c.source.end)
+            .join("") === c.source.quote &&
+          c.source.end <= Array.from(ctx.request).length &&
+          c.files.every((f) =>
+            c.evidence.some((id) => byId.get(id)?.file === f),
+          ) &&
+          c.evidence.every((id) => c.files.includes(byId.get(id)?.file ?? "")),
+      ) &&
+      (ctx.imports ?? []).every(
+        (i) =>
+          files.has(i.to) &&
+          byId.get(i.evidence)?.file === i.from &&
+          byId.get(i.evidence)?.line === i.line &&
+          byId.get(i.evidence)?.kind === "module",
+      ) &&
       ctx.api.every((id) => byId.get(id)?.kind === "api") &&
       ctx.technology.every((id) => byId.get(id)?.kind === "stack") &&
       ctx.constraints.every((id) => byId.get(id)?.kind === "constraint") &&

@@ -41,6 +41,19 @@ export function validateFile(mime: string, bytes: Buffer) {
   }
   return signatures[mime].test(magic);
 }
+// RIFF metadata can precede the PCM samples.
+function wavDuration(data: Buffer) {
+  let rate = 0;
+  for (let i = 12; i + 8 <= data.length;) {
+    const name = data.toString("ascii", i, i + 4),
+      size = data.readUInt32LE(i + 4);
+    if (i + 8 + size > data.length) return;
+    if (name === "fmt " && size >= 16 && data.readUInt16LE(i + 8) === 1)
+      rate = data.readUInt32LE(i + 16);
+    if (name === "data" && rate) return size / rate;
+    i += 8 + size + (size % 2);
+  }
+}
 export async function transcribe(
   mime: string,
   data: Buffer,
@@ -122,7 +135,11 @@ export async function transcribe(
     );
   if (timed) {
     let last = -1;
-    const max = video ? (mp4Duration(data) ?? videoLimitSeconds) : Infinity;
+    const max = video
+      ? (mp4Duration(data) ?? videoLimitSeconds)
+      : mime === "audio/wav"
+        ? (wavDuration(data) ?? Infinity)
+        : Infinity;
     const distinct = new Set(
       segments.flatMap(({ speaker, channel }) =>
         channel !== "frame-text" && typeof speaker === "number"
