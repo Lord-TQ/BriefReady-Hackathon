@@ -1,3 +1,4 @@
+import { Account } from "./Account";
 import type { SessionProps } from "./RoleViews";
 import { useEffect, useState, type ComponentType } from "react";
 import { LayoutDashboard, FolderOpen, FileText, Settings2 } from "lucide-react";
@@ -96,12 +97,16 @@ export function Projects({
                 Views & stages
               </option>
               {Object.keys(destinations).map((x) => (
-                <option key={x}>{x}</option>
+                <option key={x} value={x}>
+                  {x}
+                  {x === "Client" || x === "Developer" ? " · Preview" : ""}
+                </option>
               ))}
             </select>
             <button
               className="settings-link"
               aria-label="Project settings"
+              title="Project, account and privacy settings"
               onClick={() => go("Settings")}
             >
               <Settings2 />
@@ -243,6 +248,7 @@ export function Projects({
                   Open requirements
                 </Button>
               </Card>
+              {page === "Settings" && <Account />}
             </>
           )}
           {creating && (
