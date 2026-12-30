@@ -89,7 +89,7 @@ const positiveTasks = (claims: Claim[], workItems: WorkItemLike[]) =>
 
 // The words around a quote, up to the ends of its sentence. A hundred characters
 // each way are enough to see what "fast" describes.
-function around(points: string[], { evidence }: Claim) {
+export function around(points: string[], { evidence }: Claim) {
   if (!evidence.length) return "";
   const { start, end } = evidence[0];
   let from = start;
@@ -100,7 +100,7 @@ function around(points: string[], { evidence }: Claim) {
   return points.slice(from, Math.min(to, from + 400)).join("");
 }
 const vague = /^(?:website|app|page|form|section|feature|system|slow|fast)$/;
-const nouns = (text: string) =>
+export const nouns = (text: string) =>
   [...item(text).terms].filter((term) => !vague.test(term));
 
 /**

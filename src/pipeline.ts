@@ -1,6 +1,10 @@
 import { understand } from "./understand/workItems";
-import { selectQuestions, type DependencyBoost } from "./generate/questions";
-import { buildDependencyGraph } from "./generate/dependencies";
+import {
+  rank,
+  selectQuestions,
+  type DependencyBoost,
+} from "./generate/questions";
+import { around, buildDependencyGraph, nouns } from "./generate/dependencies";
 import { actionable, eligible, enforce } from "./verify/eligibility";
 import { byGemini, verifyClaims } from "./verify/qualityGate";
 import { evaluateReadiness } from "./generate/readiness";
@@ -16,7 +20,7 @@ import {
   negative,
   tentative,
 } from "./extract";
-import { excludes, item } from "./facts";
+import { excludes, item, releases } from "./facts";
 import { gaps, website } from "./ontology";
 export const tbc = "To be confirmed.";
 export const conflicting =
@@ -34,7 +38,7 @@ function milestone(c: Claim) {
   if (c.category !== "Timeline") return "";
   return (
     text.match(
-      /\b(?:prototype|(?:first|initial) draft|beta|phase \d+|milestone \d+|start date)\b/,
+      /\b(?:prototype|(?:first|initial) draft|beta|phase (?:\d+|one|two|three)|milestone \d+|start date)\b/,
     )?.[0] || "delivery"
   );
 }
@@ -264,9 +268,16 @@ function reconcile(claims: Claim[], source: string) {
   for (const c of out.filter(work)) {
     for (const e of out.filter((x) => x.category === "Exclusion")) {
       const payments = /payment|stripe|checkout|paypal|razorpay/i;
+      // "Not in phase one" and "in phase two" are one plan, not a conflict.
+      const [ruled, planned] = [releases(e.value), releases(c.value)];
+      const apart =
+        ruled.length > 0 &&
+        planned.length > 0 &&
+        !planned.some((r) => ruled.includes(r));
       const same =
-        excludes(e.value, c.value) ||
-        (payments.test(c.value) && payments.test(e.value));
+        !apart &&
+        (excludes(e.value, c.value) ||
+          (payments.test(c.value) && payments.test(e.value)));
       if (
         same &&
         /actually|correction|instead|sorry|scratch that/i.test(
@@ -289,6 +300,39 @@ function reconcile(claims: Claim[], source: string) {
     }
   }
   return out;
+}
+// "Modern gallery" and "clean admin page" need separate answers, and an answer
+// settles every finding with the same question. So name what each one is about.
+function distinguish(source: string, claims: Claim[]) {
+  const points = Array.from(source);
+  const open = claims
+    .filter(
+      (c) =>
+        c.status === "Unclear" &&
+        !c.conflict &&
+        ["Design", "Performance", "Timeline"].includes(c.category),
+    )
+    .slice(0, 40)
+    .map((c) => {
+      const dated = c.category === "Timeline";
+      const about = dated ? c.value : around(points, c).trim();
+      const words = dated
+        ? [milestone(c), ...releases(c.value)]
+        : nouns(about).filter((w) => !norm(c.value).includes(w));
+      return { c, about, words, question: c.question ?? "" };
+    });
+  for (const { c, about, words, question } of open)
+    if (
+      question.endsWith("?") &&
+      about.length <= 120 &&
+      open.some(
+        (o) =>
+          o.question === question &&
+          !words.every((w) => o.words.includes(w)) &&
+          !o.words.every((w) => words.includes(w)),
+      )
+    )
+      c.question = question.slice(0, -1) + " for “" + about + "”?";
 }
 export function analyse(
   source: string,
@@ -434,13 +478,8 @@ export function analyse(
           : c.category === "Design"
             ? ["Design", "Approval"]
             : ["Scope", "Review"];
-    c.priority =
-      c.affects.length * 10 +
-      (c.status === "Unclear" ? 6 : 0) +
-      (/conflict|excluded/i.test(c.reason) ? 50 : 0) +
-      (/asap|urgent/i.test(c.value) ? 10 : 0);
-    c.basePriority = c.priority;
   }
+  distinguish(source, claims);
   const inputQuality = assessInput(source);
   if (
     !claims.some(work) &&
@@ -469,15 +508,11 @@ export function analyse(
     [],
     source,
   );
-  const selection = selectQuestions(claims, { dependencyBoosts });
+  rank(claims, dependencyBoosts);
+  const selection = selectQuestions(claims);
   const claimById = new Map(claims.map((c) => [c.id, c]));
   // Preserve shared Claim references expected by gemini.ts when attaching localizedQuestion.
-  const questions = selection.questions.map((q) => {
-    const target = claimById.get(q.id)!;
-    target.priority = q.priority;
-    target.priorityReason = q.priorityReason;
-    return target;
-  });
+  const questions = selection.questions.map((q) => claimById.get(q.id)!);
   const verification = verifyClaims(source, claims, uniqueWarnings, {
     reviewed,
   });

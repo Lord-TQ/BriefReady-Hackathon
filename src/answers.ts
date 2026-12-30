@@ -1,6 +1,6 @@
 import { nativeNegative, nativeTentative } from "./understand/multilingual";
 import { understand } from "./understand/workItems";
-import { selectQuestions } from "./generate/questions";
+import { rank, selectQuestions } from "./generate/questions";
 import { buildDependencyGraph } from "./generate/dependencies";
 import { enforce } from "./verify/eligibility";
 import { byGemini, verifyClaims } from "./verify/qualityGate";
@@ -227,7 +227,6 @@ function unlocked(result: Result, claims: Claim[], answers: string[]) {
       id: "R" + String(last + i + 1).padStart(2, "0"),
       status: "Missing",
       evidence: [],
-      priority: gap.affects.length * 10,
     }));
 }
 
@@ -378,16 +377,12 @@ export function applyAnswers(
     [],
     source,
   );
-  const selection = selectQuestions(next, { dependencyBoosts });
+  // Findings from the earlier result stay as they were.
+  next = next.map((c) => ({ ...c }));
+  rank(next, dependencyBoosts);
+  const selection = selectQuestions(next);
   const nextById = new Map(next.map((c) => [c.id, c]));
-  const questions = selection.questions.map((q) => {
-    const target = nextById.get(q.id)!;
-    return {
-      ...target,
-      priority: q.priority,
-      priorityReason: q.priorityReason,
-    };
-  });
+  const questions = selection.questions.map((q) => nextById.get(q.id)!);
   const verification = verifyClaims(source, next, result.warnings, {
     reviewed,
   });
