@@ -1,0 +1,154 @@
+[
+  [
+    "storefront",
+    "Speed up the dashboard",
+    {
+      "client/Home.tsx": "import React from 'react'; export function Home(){return null}",
+      "client/Dashboard.tsx": "export const Dashboard=()=> <section/>"
+    },
+    [
+      "React"
+    ],
+    [
+      "dashboard:declaration-only"
+    ],
+    [
+      "client/Dashboard.tsx"
+    ]
+  ],
+  [
+    "portal",
+    "Mujhe existing website mein Google login add karna hai.",
+    {
+      "package.json": "{\"dependencies\":{\"next\":\"15\",\"react\":\"19\"}}",
+      "app/account/page.tsx": "export function LoginPage(){return null}",
+      "lib/access.ts": "auth.signInWithPassword(form)"
+    },
+    [
+      "React",
+      "Next.js"
+    ],
+    [
+      "authentication:implementation-evidence",
+      "passwordLogin:implementation-evidence"
+    ],
+    [
+      "lib/access.ts",
+      "app/account/page.tsx"
+    ]
+  ],
+  [
+    "catalog",
+    "Add product search",
+    {
+      "routes/catalog.ts": "import express from 'express'\nrouter.get('/search',run)",
+      "lib/queries.ts": "export function searchCatalog(q) {return db.find(q)}"
+    },
+    [
+      "Express"
+    ],
+    [
+      "search:declaration-only"
+    ],
+    [
+      "routes/catalog.ts",
+      "lib/queries.ts"
+    ]
+  ],
+  [
+    "clinic",
+    "Fix booking",
+    {
+      "api.py": "from fastapi import FastAPI\nimport sqlite3\n@app.post('/bookings')\ndef reserve(): pass",
+      "models.py": "class Visit(Base): pass"
+    },
+    [
+      "Python",
+      "FastAPI",
+      "SQLite"
+    ],
+    [
+      "booking:declaration-only"
+    ],
+    [
+      "api.py"
+    ]
+  ],
+  [
+    "shop",
+    "मला पेमेंट पाहिजे",
+    {
+      "ui/Cart.tsx": "export function Cart() {return null}",
+      "pay.ts": "import Stripe from 'stripe';\n// TODO wire receipt\nstripe.checkout.sessions.create(order)"
+    },
+    [
+      "Stripe"
+    ],
+    [
+      "cart:declaration-only",
+      "payment:partial",
+      "integration:partial"
+    ],
+    [
+      "pay.ts"
+    ]
+  ],
+  [
+    "stub",
+    "Add notifications",
+    {
+      "NotificationService.ts": "// TODO\nclass NotificationService {}",
+      "main.ts": "const x = 'stripe.checkout.sessions.create(order)'",
+      "test/checkout.ts": "stripe.paymentIntents.create(x)"
+    },
+    [],
+    [
+      "notification:declaration-only"
+    ],
+    [
+      "NotificationService.ts"
+    ]
+  ],
+  [
+    "workspace",
+    "Fix user profile",
+    {
+      "packages/db/schema.prisma": "provider = \"postgresql\"\nmodel Member {",
+      "apps/web/package.json": "{\"dependencies\":{\"vue\":\"3\"}}",
+      "apps/web/Profile.vue": "<template/>",
+      "apps/api/index.ts": "import fastify from 'fastify'\nfastify.get('/profile',getUser)"
+    },
+    [
+      "PostgreSQL",
+      "Vue",
+      "Fastify"
+    ],
+    [
+      "profile:declaration-only"
+    ],
+    [
+      "apps/web/Profile.vue",
+      "apps/api/index.ts"
+    ]
+  ],
+  [
+    "billing",
+    "Enable online payments",
+    {
+      "src/BillingService.ts": "import Stripe from 'stripe'\nstripe.paymentIntents.create(body)",
+      "src/routes.ts": "app.post('/invoices',handle)",
+      "src/unrelated.ts": "export const ok=true"
+    },
+    [
+      "Stripe"
+    ],
+    [
+      "payment:implementation-evidence",
+      "integration:implementation-evidence"
+    ],
+    [
+      "src/BillingService.ts",
+      "src/routes.ts"
+    ]
+  ]
+]

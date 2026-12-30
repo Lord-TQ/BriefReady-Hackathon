@@ -1,0 +1,76 @@
+{
+  "cases": 8,
+  "metrics": {
+    "technology": {
+      "correct": 12,
+      "returned": 12,
+      "expected": 12
+    },
+    "featureGrade": {
+      "correct": 12,
+      "returned": 13,
+      "expected": 12
+    },
+    "retrieval": {
+      "correct": 12,
+      "returned": 12,
+      "expected": 12
+    }
+  },
+  "misses": [
+    "shop extra featureGrade authentication:partial"
+  ],
+  "anchors": {
+    "exact": 70,
+    "total": 70
+  },
+  "coverage": {
+    "read": 20,
+    "eligible": 20
+  },
+  "ms": [
+    22.6,
+    1060.4,
+    2.19,
+    1.92,
+    6.26,
+    1.26,
+    2.14,
+    1.53
+  ],
+  "largeScan": {
+    "ms": 64,
+    "read": 500,
+    "eligible": 600,
+    "limited": 100,
+    "reused": 499
+  },
+  "security": {
+    "traversal": true,
+    "corrupt": true,
+    "url": true,
+    "oversized": true,
+    "privacy": true,
+    "unsupported": true
+  },
+  "reviews": [
+    {
+      "id": "portal",
+      "status": "unsupported",
+      "metrics": {
+        "attempts": 1,
+        "retries": 0,
+        "failedAttempts": 0,
+        "responsesWithUsage": 1,
+        "promptTokens": 104,
+        "outputTokens": 103,
+        "totalTokens": 207
+      },
+      "interpretations": []
+    }
+  ],
+  "unsupportedLinks": {
+    "unsupported": 0,
+    "links": 0
+  }
+}

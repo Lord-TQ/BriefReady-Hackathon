@@ -92,3 +92,9 @@ Focused tests pass 18. TypeScript passed.
 src/understand/architecture.ts, src/understand/features.ts, src/understand/technology.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 19. TypeScript passed.
+
+## 13. Measure eight separate synthetic cases, six safety checks and a bounded 600-file scan
+
+docs/codebase-first-run.json, tests/codebase-holdout.json, tests/codebase.bench.ts
+
+Focused tests pass 19. TypeScript passed.
