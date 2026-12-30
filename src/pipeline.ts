@@ -1,5 +1,6 @@
 import { understand } from "./understand/workItems";
 import { assessInput, requestLimit } from "./understand/inputQuality";
+import { meetingEvents } from "./understand/meeting";
 import { clashes, directions } from "./style";
 import type { Claim, Result, Category } from "./types";
 import {
@@ -544,6 +545,7 @@ export function analyse(
   return {
     source,
     inputQuality,
+    meetingEvents: meetingEvents(source),
     claims,
     labels,
     ...understand(source, claims),
