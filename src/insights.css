@@ -1,0 +1,32 @@
+.insights > .reg-tools {
+  padding: 0 0 20px;
+}
+.insights > .role-layout {
+  align-items: start;
+}
+.scan small {
+  display: block;
+  word-break: break-word;
+  line-height: 1.6;
+}
+.scan code {
+  display: block;
+  padding: 8px;
+  background: #f6f4ee;
+  border-radius: 8px;
+}
+.insights .scan-consent {
+  display: flex;
+  align-items: start;
+  line-height: 1.6;
+}
+.insights .scan-consent input {
+  width: 18px;
+  flex-shrink: 0;
+}
+.insights article {
+  overflow-wrap: anywhere;
+}
+.insights .surface {
+  max-width: 100%;
+}

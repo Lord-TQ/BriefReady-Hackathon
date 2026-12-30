@@ -60,3 +60,5 @@ Production builds passed at both phase checkpoints. All 176 automated tests pass
 From the checkout run npm test and npm run build, then npm start. In a second terminal run npm run test:browser, node tests/product.mjs and node tests/workspaces.mjs. Set TEST_URL to the running origin if using another port. This review used http://127.0.0.1:4174. The next approval gate is Phase 5.
 ## Phase 5 checklist
 Connect PRE discovery, MID review and POST maintenance to the current project. Reuse existing decisions and Scope Replay. Preserve the parent request across cycles. Keep stage browsing independent of approved state transitions. Current server offers config, analyse and transcribe only.
+## Phase 6 checklist
+Render codebase context, readiness, graph, impact, revised scope, timeline and exports. Use the existing scanner on synthetic ZIP snapshots for the example. No network scan or AI calls from the example. Use only provided replay calculations and explicitly labelled synthetic project records for absent APIs.

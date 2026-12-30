@@ -14,6 +14,7 @@ import {
   type ReviewProps,
 } from "./Register";
 import "./roles.css";
+import { Insights } from "./Insights";
 import { Lifecycle } from "./Lifecycle";
 export type SessionProps = {
   projectName: string;
@@ -50,6 +51,7 @@ export function RoleViews(props: Props) {
   const [type, setType] = useState("Feedback");
   const [messages, setMessages] = useState<Record<string, string>>({});
   const message = messages[type] ?? "";
+  if (role === "Insights") return <Insights {...props} />;
   if (["PRE", "MID", "POST"].includes(role))
     return (
       <Lifecycle

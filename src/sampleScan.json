@@ -1,0 +1,593 @@
+{
+  "current": {
+    "version": 2,
+    "repository": {
+      "id": "Juniper-demo",
+      "snapshot": "8227d0185f59ea2f8cdd9459f977c2fc054300ca2be7fb08070143ba9f69f256",
+      "kind": "zip"
+    },
+    "inventory": [
+      {
+        "file": "api.ts",
+        "hash": "ea00ee21565c468aeefff6e6a379810cde5c56cdb8fe1cd0f9c73dc6c83e952f"
+      },
+      {
+        "file": "models/schema.prisma",
+        "hash": "5fda5658c6847da8e442bbb8f54215ab24218e87482807efa8865485e8d5f76e"
+      },
+      {
+        "file": "package.json",
+        "hash": "184943692001c9c4e83aee65306311ec852f5cd90a0d69e5be71779c4bcc6704"
+      },
+      {
+        "file": "src/AuthService.ts",
+        "hash": "b2a12ced326ac64f9639e96a1ad1b01a86ab08091468c56bb748f1f10f3fb91e"
+      },
+      {
+        "file": "src/Gallery.tsx",
+        "hash": "4ea7421bad98a787b5d9f7aed0d6b5a547dfe61bf32fb60def1c153f264d82d5"
+      }
+    ],
+    "testDirs": [],
+    "coverage": {
+      "entries": 7,
+      "eligible": 5,
+      "bytes": 260,
+      "excluded": 0,
+      "unsupported": 0,
+      "unsafe": 0,
+      "limited": 0,
+      "unreadable": 0,
+      "tests": 0,
+      "reused": 0,
+      "batches": 1,
+      "partial": 0,
+      "rejected": 0,
+      "limits": {
+        "files": 500,
+        "entries": 6000,
+        "bytes": 8388608,
+        "perFile": 131072
+      }
+    },
+    "inspectedFiles": 5,
+    "bounded": false,
+    "observed": [
+      {
+        "id": "E1",
+        "file": "api.ts",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "module",
+        "method": "path",
+        "value": "api.ts",
+        "excerpt": "api.ts"
+      },
+      {
+        "id": "E2",
+        "file": "api.ts",
+        "line": 3,
+        "endLine": 3,
+        "origin": "observed",
+        "strength": "strong",
+        "explanation": "Syntax node in source",
+        "kind": "api",
+        "method": "ast",
+        "value": "GET /gallery",
+        "excerpt": "/gallery"
+      },
+      {
+        "id": "E3",
+        "file": "api.ts",
+        "line": 2,
+        "endLine": 2,
+        "origin": "observed",
+        "strength": "strong",
+        "explanation": "Syntax node in source",
+        "kind": "api",
+        "method": "ast",
+        "value": "POST /login",
+        "excerpt": "/login"
+      },
+      {
+        "id": "E4",
+        "file": "api.ts",
+        "line": 1,
+        "endLine": 1,
+        "origin": "observed",
+        "strength": "medium",
+        "explanation": "Static source pattern",
+        "kind": "stack",
+        "method": "source",
+        "value": "Express",
+        "excerpt": "express"
+      },
+      {
+        "id": "E5",
+        "file": "models/schema.prisma",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "model",
+        "method": "path",
+        "value": "models",
+        "excerpt": "models"
+      },
+      {
+        "id": "E6",
+        "file": "models/schema.prisma",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "module",
+        "method": "path",
+        "value": "schema.prisma",
+        "excerpt": "schema.prisma"
+      },
+      {
+        "id": "E7",
+        "file": "models/schema.prisma",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "schema",
+        "method": "path",
+        "value": "schema.prisma",
+        "excerpt": "schema.prisma"
+      },
+      {
+        "id": "E8",
+        "file": "models/schema.prisma",
+        "line": 1,
+        "endLine": 1,
+        "origin": "observed",
+        "strength": "medium",
+        "explanation": "Static source pattern",
+        "kind": "model",
+        "method": "source",
+        "value": "Member",
+        "excerpt": "Member"
+      },
+      {
+        "id": "E9",
+        "file": "package.json",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "module",
+        "method": "path",
+        "value": "package.json",
+        "excerpt": "package.json"
+      },
+      {
+        "id": "E10",
+        "file": "package.json",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "package",
+        "method": "path",
+        "value": "package.json",
+        "excerpt": "package.json"
+      },
+      {
+        "id": "E11",
+        "file": "package.json",
+        "line": 1,
+        "endLine": 1,
+        "origin": "observed",
+        "strength": "strong",
+        "explanation": "Declared in manifest",
+        "kind": "stack",
+        "method": "manifest",
+        "value": "React",
+        "excerpt": "\"react\""
+      },
+      {
+        "id": "E12",
+        "file": "package.json",
+        "line": 1,
+        "endLine": 1,
+        "origin": "observed",
+        "strength": "strong",
+        "explanation": "Declared in manifest",
+        "kind": "stack",
+        "method": "manifest",
+        "value": "Express",
+        "excerpt": "\"express\""
+      },
+      {
+        "id": "E13",
+        "file": "src/AuthService.ts",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "module",
+        "method": "path",
+        "value": "src",
+        "excerpt": "src"
+      },
+      {
+        "id": "E14",
+        "file": "src/AuthService.ts",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "module",
+        "method": "path",
+        "value": "AuthService.ts",
+        "excerpt": "AuthService.ts"
+      },
+      {
+        "id": "E15",
+        "file": "src/AuthService.ts",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "service",
+        "method": "path",
+        "value": "AuthService.ts",
+        "excerpt": "AuthService.ts"
+      },
+      {
+        "id": "E16",
+        "file": "src/AuthService.ts",
+        "line": 1,
+        "endLine": 1,
+        "origin": "observed",
+        "strength": "strong",
+        "explanation": "Syntax node in source",
+        "kind": "function",
+        "method": "ast",
+        "value": "login",
+        "excerpt": "login"
+      },
+      {
+        "id": "E17",
+        "file": "src/AuthService.ts",
+        "line": 1,
+        "endLine": 1,
+        "origin": "observed",
+        "strength": "strong",
+        "explanation": "Syntax node in source",
+        "kind": "authentication-reference",
+        "method": "ast",
+        "value": "auth.signInWithPassword",
+        "excerpt": "auth.signInWithPassword"
+      },
+      {
+        "id": "E18",
+        "file": "src/Gallery.tsx",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "module",
+        "method": "path",
+        "value": "src",
+        "excerpt": "src"
+      },
+      {
+        "id": "E19",
+        "file": "src/Gallery.tsx",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "module",
+        "method": "path",
+        "value": "Gallery.tsx",
+        "excerpt": "Gallery.tsx"
+      },
+      {
+        "id": "E20",
+        "file": "src/Gallery.tsx",
+        "line": 1,
+        "endLine": 1,
+        "origin": "observed",
+        "strength": "strong",
+        "explanation": "Syntax node in source",
+        "kind": "component",
+        "method": "ast",
+        "value": "Gallery",
+        "excerpt": "Gallery"
+      }
+    ],
+    "technology": [
+      "E4",
+      "E11",
+      "E12"
+    ],
+    "api": [
+      "E2",
+      "E3"
+    ],
+    "database": [
+      "E5",
+      "E7",
+      "E8"
+    ],
+    "constraints": [],
+    "architecture": [
+      "E1",
+      "E6",
+      "E9",
+      "E10",
+      "E13",
+      "E14",
+      "E15",
+      "E16",
+      "E17",
+      "E18",
+      "E19",
+      "E20"
+    ],
+    "features": [
+      {
+        "topic": "authentication",
+        "status": "implementation-evidence",
+        "evidence": [
+          "E17",
+          "E3",
+          "E13",
+          "E14",
+          "E15",
+          "E16"
+        ]
+      },
+      {
+        "topic": "registration",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "dashboard",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "search",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "payment",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "cart",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "booking",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "notification",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "upload",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "report",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "admin",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "profile",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "integration",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "googleLogin",
+        "status": "no-evidence",
+        "evidence": []
+      },
+      {
+        "topic": "passwordLogin",
+        "status": "implementation-evidence",
+        "evidence": [
+          "E17"
+        ]
+      }
+    ],
+    "request": "Add Google login and online payments",
+    "scope": "Feature",
+    "intents": [
+      "Feature addition"
+    ],
+    "mappings": [
+      {
+        "topic": "authentication",
+        "matches": [
+          {
+            "file": "src/AuthService.ts",
+            "score": 90,
+            "reason": "Matching authentication-reference for authentication",
+            "symbols": [
+              "login",
+              "auth.signInWithPassword"
+            ],
+            "evidence": [
+              "E17",
+              "E16",
+              "E13",
+              "E14",
+              "E15"
+            ]
+          },
+          {
+            "file": "api.ts",
+            "score": 75,
+            "reason": "Matching api for authentication",
+            "symbols": [
+              "POST /login"
+            ],
+            "evidence": [
+              "E3"
+            ]
+          }
+        ]
+      },
+      {
+        "topic": "payment",
+        "matches": []
+      },
+      {
+        "topic": "googleLogin",
+        "matches": []
+      }
+    ],
+    "candidates": [
+      {
+        "file": "src/AuthService.ts",
+        "score": 90,
+        "reason": "Matching authentication-reference for authentication",
+        "symbols": [
+          "login",
+          "auth.signInWithPassword"
+        ],
+        "evidence": [
+          "E17",
+          "E16",
+          "E13",
+          "E14",
+          "E15"
+        ]
+      },
+      {
+        "file": "api.ts",
+        "score": 75,
+        "reason": "Matching api for authentication",
+        "symbols": [
+          "POST /login"
+        ],
+        "evidence": [
+          "E3"
+        ]
+      }
+    ],
+    "review": {
+      "status": "local",
+      "metrics": {
+        "attempts": 0,
+        "retries": 0,
+        "failedAttempts": 0,
+        "responsesWithUsage": 0,
+        "promptTokens": 0,
+        "outputTokens": 0,
+        "totalTokens": 0
+      },
+      "interpretations": []
+    },
+    "warnings": [
+      "Static evidence only. Runtime functionality and deployed configuration are unverified.",
+      "Only selected production file types are inspected. Tests and private paths are excluded."
+    ]
+  },
+  "delta": {
+    "from": "1abe43733d11c3fd6ae6977a759274bf069d7b3414588c842b9d9ddba8d6c382",
+    "to": "8227d0185f59ea2f8cdd9459f977c2fc054300ca2be7fb08070143ba9f69f256",
+    "provisional": false,
+    "onlyBefore": [],
+    "onlyAfter": [
+      "src/Gallery.tsx"
+    ],
+    "modified": [
+      "api.ts"
+    ],
+    "observedBeforeOnly": [],
+    "observedAfterOnly": [
+      {
+        "id": "E2",
+        "file": "api.ts",
+        "line": 3,
+        "endLine": 3,
+        "origin": "observed",
+        "strength": "strong",
+        "explanation": "Syntax node in source",
+        "kind": "api",
+        "method": "ast",
+        "value": "GET /gallery",
+        "excerpt": "/gallery"
+      },
+      {
+        "id": "E18",
+        "file": "src/Gallery.tsx",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "module",
+        "method": "path",
+        "value": "src",
+        "excerpt": "src"
+      },
+      {
+        "id": "E19",
+        "file": "src/Gallery.tsx",
+        "line": 0,
+        "endLine": 0,
+        "origin": "observed",
+        "strength": "weak",
+        "explanation": "Repository path only",
+        "kind": "module",
+        "method": "path",
+        "value": "Gallery.tsx",
+        "excerpt": "Gallery.tsx"
+      },
+      {
+        "id": "E20",
+        "file": "src/Gallery.tsx",
+        "line": 1,
+        "endLine": 1,
+        "origin": "observed",
+        "strength": "strong",
+        "explanation": "Syntax node in source",
+        "kind": "component",
+        "method": "ast",
+        "value": "Gallery",
+        "excerpt": "Gallery"
+      }
+    ]
+  }
+}

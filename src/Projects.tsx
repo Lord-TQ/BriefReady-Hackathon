@@ -17,6 +17,7 @@ import {
 } from "./ui";
 import "./product.css";
 const destinations: Record<string, string> = {
+  Insights: "Project insights",
   Client: "Client review and approvals require the shared project service.",
   Developer: "Developer handoff requires the task and readiness records.",
   PRE: "Start discovery by reviewing the client request and its sources.",
