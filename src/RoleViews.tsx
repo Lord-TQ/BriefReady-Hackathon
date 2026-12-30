@@ -14,13 +14,15 @@ import {
   type ReviewProps,
 } from "./Register";
 import "./roles.css";
+import { Lifecycle } from "./Lifecycle";
 export type SessionProps = {
   projectName: string;
   role: string;
   isSample: boolean;
   workspace: () => void;
+  navigate: (page: string) => void;
 };
-type Props = Omit<ReviewProps, "result"> & {
+export type Props = Omit<ReviewProps, "result"> & {
   result?: ReviewProps["result"];
 } & SessionProps & {
     current: boolean;
@@ -45,6 +47,14 @@ export function RoleViews(props: Props) {
   const [type, setType] = useState("Feedback");
   const [messages, setMessages] = useState<Record<string, string>>({});
   const message = messages[type] ?? "";
+  if (["PRE", "MID", "POST"].includes(role))
+    return (
+      <Lifecycle
+        {...props}
+        messages={messages}
+        write={(key, text) => setMessages((m) => ({ ...m, [key]: text }))}
+      />
+    );
   if (role !== "Client" && role !== "Developer") return null;
   return (
     <main className="wrap role-view">

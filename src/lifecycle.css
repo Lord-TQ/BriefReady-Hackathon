@@ -1,0 +1,25 @@
+.cycle {
+  overflow-wrap: anywhere;
+}
+.cycle .surface {
+  min-width: 0;
+}
+.cycle .brief-preview {
+  margin-top: 18px;
+}
+.cycle .product-button {
+  white-space: normal;
+  text-align: left;
+}
+.cycle .reg-tools {
+  padding: 12px 0;
+  gap: 10px;
+}
+.cycle textarea {
+  width: 100%;
+  resize: vertical;
+  line-height: 1.6;
+}
+.cycle article {
+  line-height: 1.55;
+}

@@ -64,8 +64,7 @@ export function Projects({
     go("Requirements");
   }
   const [visited, visit] = useState([0]);
-  const inWorkspace =
-    page === "Requirements" || page === "Client" || page === "Developer";
+  const inWorkspace = page === "Requirements" || page in destinations;
   const dashboard = page === "Dashboard" || page === "Projects";
   return (
     <>
@@ -115,6 +114,7 @@ export function Projects({
             <div key={i} hidden={!inWorkspace || active !== i}>
               <Workspace
                 role={page}
+                navigate={go}
                 projectName={p.name}
                 isSample={!!p.demo}
                 workspace={() => go("Requirements")}
