@@ -82,7 +82,7 @@ export function architecture(file: string, text: string) {
       );
     else if (
       /^[\w$.]{1,90}$/.test(name) &&
-      /payment|stripe|razorpay|checkout|cart|book|notif|upload|search|filter|report|analytics|profile|register|dashboard|signIn|signUp|oauth|login|sendGrid|twilio|webhook|admin/i.test(
+      /cashOnDelivery|payment|stripe|razorpay|checkout|cart|book|notif|upload|search|filter|report|analytics|profile|register|dashboard|signIn|signUp|oauth|login|sendGrid|twilio|webhook|admin/i.test(
         name,
       )
     )
@@ -124,6 +124,24 @@ export function architecture(file: string, text: string) {
           )
         )
           symbol(node.id.name, line, "ast");
+        if (
+          node.type === "ExportNamedDeclaration" &&
+          node.declaration?.type === "FunctionDeclaration" &&
+          node.declaration.id &&
+          /^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD)$/.test(
+            node.declaration.id.name,
+          ) &&
+          /^route\.[jt]s$/.test(base)
+        ) {
+          const verb = node.declaration.id;
+          add(
+            "api",
+            verb.name + " handler · " + base,
+            verb.loc!.start.line,
+            "ast",
+            verb.name,
+          );
+        }
         if (node.type === "CallExpression") {
           const name = text.slice(node.callee.start!, node.callee.end!),
             first = node.arguments[0];
@@ -185,6 +203,24 @@ export function architecture(file: string, text: string) {
       !/\.(?:py|php|java|dart|vue|svelte|prisma|sql)$/.test(file)
     )
       continue;
+    const flask =
+      /^\s*@(?:app|bp|blueprint)\.route\(\s*['"](\/[\w/:{}.-]{0,120})['"](.*)\)/.exec(
+        line,
+      );
+    if (flask && file.endsWith(".py")) {
+      const methods = /methods\s*=\s*\[([^\]]+)\]/.exec(flask[2]);
+      for (const verb of methods
+        ? [
+            ...methods[1].matchAll(
+              /['"](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)['"]/gi,
+            ),
+          ].map((m) => m[1].toUpperCase())
+        : /methods\s*=/.test(flask[2])
+          ? []
+          : ["GET"]) {
+        add("api", verb + " " + flask[1], i + 1, "source", flask[1]);
+      }
+    }
     const api =
       /^\s*(?:@(?:app|router)\.|Route::|@)(get|post|put|delete|patch)(?:Mapping)?\(\s*['"](\/[\w/:{}.-]{0,120})['"]/i.exec(
         line,

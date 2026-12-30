@@ -26,7 +26,7 @@ export const digest = (s: string | Buffer) =>
 export const sensitive =
   /(?:secret|credential|api[-_]?key|private[-_]?key|access[-_]?token|bearer|gh[pousr]_|github_pat_|AIza|AKIA|sk[_-](?:test|live)|AQ\.|[A-Za-z0-9_-]{36,}|BEGIN [A-Z ]*PRIVATE KEY|ignore[-_ ]?(?:previous|all)[-_ ]?instructions)/i;
 const excluded =
-  /^(?:[.]|node_modules$|vendor$|dist$|build$|coverage$|target$|test-results$|fixtures?$|docs?$|scripts$|examples?$|venv$|__pycache__$|private$)|secret|credential|private[-_]?key|token|password|(?:^|[._-])env(?:[._-]|$)/i;
+  /^(?:[.]|node_modules$|out$|cache$|__pypackages__$|bower_components$|vendor$|dist$|build$|coverage$|target$|test-results$|fixtures?$|docs?$|scripts$|examples?$|venv$|__pycache__$|private$)|secret|credential|private[-_]?key|token|password|(?:^|[._-])env(?:[._-]|$)/i;
 const supported =
   /\.(?:[cm]?[jt]sx?|vue|svelte|py|java|php|dart|sql|prisma)$|^(?:package(?:-lock)?\.json|composer\.(?:json|lock)|requirements\.txt|pyproject\.toml|poetry\.lock|pom\.xml|build\.gradle|pubspec\.(?:yaml|lock)|yarn\.lock|pnpm-lock\.yaml|Dockerfile|(?:docker-)?compose\.ya?ml|vercel\.json|netlify\.toml)$/i;
 export function safePath(path: string) {
@@ -45,13 +45,22 @@ export function safePath(path: string) {
 }
 export function githubName(url: string) {
   const m =
-    /^https:\/\/github\.com\/([a-zA-Z0-9-]{1,39})\/([a-zA-Z0-9._-]{1,100})\/?$/.exec(
-      url,
+    /^https:\/\/github\.com\/([a-zA-Z0-9-]{1,39})\/([a-zA-Z0-9._-]{1,100})\/?$/i.exec(
+      url.trim(),
     );
-  if (!m || !/^[\w-]/.test(m[2]))
+  if (
+    !m ||
+    /^-|-$|--/.test(m[1]) ||
+    !/^[\w-]/.test(m[2]) ||
+    !safePath(m[2].replace(/\.git$/i, ""))
+  )
     throw Error("Expected https://github.com/owner/repository");
-  return m[1] + "/" + m[2].replace(/\.git$/i, "");
+  const name = m[1] + "/" + m[2].replace(/\.git$/i, "");
+  if (name.length > 100 || sensitive.test(name))
+    throw Error("Invalid repository identifier");
+  return name;
 }
+class DownloadError extends Error {}
 async function download(name: string, token?: string) {
   const options = {
     redirect: "manual",
@@ -65,6 +74,14 @@ async function download(name: string, token?: string) {
         headers: token ? { Authorization: "Bearer " + token } : {},
       },
     );
+    if (res.status === 404)
+      throw new DownloadError(
+        "Cannot read GitHub archive. Repository missing, empty or private.",
+      );
+    if (res.status === 403 || res.status === 429)
+      throw new DownloadError(
+        "Cannot read GitHub archive. Access denied or rate limited. Try a ZIP.",
+      );
     const url = new URL(res.headers.get("location") || "");
     if (
       res.status !== 302 ||
@@ -75,15 +92,34 @@ async function download(name: string, token?: string) {
     )
       throw Error();
     const data = await fetch(url, options);
+    if (data.status === 404)
+      throw new DownloadError(
+        "Cannot read GitHub archive. Repository is empty or unavailable.",
+      );
     if (!data.ok || !data.body) throw Error();
+    if (Number(data.headers.get("content-length")) > archiveLimit) {
+      await data.body.cancel();
+      throw new DownloadError("ZIP exceeds 16 MiB.");
+    }
     const chunks: Buffer[] = [];
     let n = 0;
     for await (const block of data.body) {
-      if ((n += block.length) > archiveLimit) throw Error();
+      if ((n += block.length) > archiveLimit)
+        throw new DownloadError("ZIP exceeds 16 MiB.");
       chunks.push(Buffer.from(block));
     }
+    if (!n)
+      throw new DownloadError("Cannot read GitHub archive. Empty download.");
     return Buffer.concat(chunks);
-  } catch {
+  } catch (e) {
+    if (
+      options.signal.aborted ||
+      (e instanceof Error && e.name === "TimeoutError")
+    )
+      throw new DownloadError(
+        "Cannot read GitHub archive. Download timed out. Retry or upload a ZIP.",
+      );
+    if (e instanceof DownloadError) throw e;
     throw Error(
       "Cannot read GitHub archive. Check permissions, network and 16 MiB limit.",
     );
@@ -253,12 +289,12 @@ export async function ingest(
       try {
         const names = new Set<string>();
         let expanded = 0;
+        let prefix: string | undefined;
         for await (const entry of zip.eachEntry()) {
           const raw = entry.fileName.replace(/\/$/, ""),
             kind = (entry.externalFileAttributes >>> 16) & 0xf000;
           if (
-            !safePath(raw) ||
-            names.has(raw.toLowerCase()) ||
+            names.has(raw.normalize("NFC").toLowerCase()) ||
             entry.isEncrypted() ||
             (kind && kind !== 0x8000 && kind !== 0x4000) ||
             ![0, 8].includes(entry.compressionMethod) ||
@@ -266,7 +302,25 @@ export async function ingest(
             (expanded += entry.uncompressedSize) > 64 * 1024 ** 2
           )
             throw Error();
-          names.add(raw.toLowerCase());
+          names.add(raw.normalize("NFC").toLowerCase());
+          if (github) {
+            const root = raw.split("/")[0];
+            prefix ??= root;
+            if (root !== prefix || !safePath(root)) throw Error();
+          }
+          // Never open these entries. All structural, duplicate and size checks still apply.
+          if (!safePath(raw)) {
+            if (
+              !supported.test(raw.split("/").at(-1)!) &&
+              /(?:^|\/)(?:tests?|fixtures?)\//i.test(raw) &&
+              safePath(raw.replace(/[%\p{So}]/gu, "_")) &&
+              !/%[a-f0-9]{2}/i.test(raw)
+            ) {
+              coverage.excluded++;
+              continue;
+            }
+            throw Error();
+          }
           if (github && !raw.includes("/") && !entry.fileName.endsWith("/"))
             throw Error();
           if (entry.fileName.endsWith("/")) continue;
