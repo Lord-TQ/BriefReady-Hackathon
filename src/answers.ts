@@ -1,3 +1,4 @@
+import { nativeNegative, nativeTentative } from "./understand/multilingual";
 import { understand } from "./understand/workItems";
 import type { Claim, Result } from "./types";
 import { injection, negative, span, tentative, vague } from "./extract";
@@ -8,6 +9,7 @@ export type Ask = {
   id: string;
   category: string;
   question: string;
+  canonical?: string;
   affects: string[];
 };
 export type Answers = Record<string, string>;
@@ -17,14 +19,23 @@ export const asks = (claims: Claim[]): Ask[] =>
   claims.map((c) => ({
     id: c.id,
     category: c.category,
-    question: c.question ?? "",
+    question: c.localizedQuestion ?? c.question ?? "",
+    ...(c.localizedQuestion ? { canonical: c.question } : {}),
     affects: c.affects ?? [],
   }));
 
 // The link holds only the questions. A URL fragment is never sent to a server.
 export function pack(list: Ask[]) {
   const bytes = new TextEncoder().encode(
-    JSON.stringify(list.map((a) => [a.id, a.category, a.question, a.affects])),
+    JSON.stringify(
+      list.map((a) => [
+        a.id,
+        a.category,
+        a.question,
+        a.affects,
+        ...(a.canonical ? [a.canonical] : []),
+      ]),
+    ),
   );
   return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""))
     .replace(/\+/g, "-")
@@ -50,11 +61,13 @@ export function unpack(code: string): Ask[] | undefined {
           r[2] &&
           Array.isArray(r[3]) &&
           r[3].length < 9 &&
-          r[3].every(text),
+          r[3].every(text) &&
+          (r.length === 4 || (r.length === 5 && text(r[4]))),
       )
     )
       return;
-    return data.map(([id, category, question, affects]) => ({
+    return data.map(([id, category, question, affects, canonical]) => ({
+      ...(canonical ? { canonical } : {}),
       id,
       category,
       question,
@@ -71,7 +84,7 @@ const closed = (q: string) =>
   !/^could you clarify/i.test(q);
 // Quick replies. `many` lets several be combined.
 export function choices(a: Ask): { options: string[]; many?: boolean } {
-  const q = a.question;
+  const q = a.canonical ?? a.question;
   if (/able to do on the site/i.test(q))
     return {
       options: ["Read about us", "Contact form", "Buy online", "Book online"],
@@ -137,14 +150,19 @@ const voice = (s: string) =>
     .replace(/^(?:i|we)(?:['’]ll| will| can)\b/i, "Client will")
     .replace(/^you(?:['’]ll| will| can)?\b/i, "Freelancer will");
 const yes =
-  /^(?:yes|yep|yeah|sure|correct|confirmed|please do)(?:,? please)?[.!\s]*$/i;
-const no = /^(?:no|nope|not needed|no thanks?)[.!\s]*$/i;
+  /^(?:हाँ|हां|हो|haan|ha|হ্যাঁ|હા|ஆம்|అవును|yes|yep|yeah|sure|correct|confirmed|please do)(?:,? please)?[.!\s]*$/i;
+const no =
+  /^(?:नहीं|नाही|नको|nahi|nahin|না|ના|இல்லை|లేదు|no|nope|not needed|no thanks?)[.!\s]*$/i;
 
 // Why an answer cannot be confirmed yet, with the question that would settle it.
 function doubt(c: Claim, answer: string): [string, string?] | undefined {
   if (injection.test(answer))
     return ["The answer contains instruction-like text."];
   if (
+    nativeTentative.test(answer) ||
+    /पता नहीं|माहित नाही|तय नहीं|খবর নেই|জানি না|ખબર નથી|தெரியாது|తెలియదు|not sure|pata nahi/i.test(
+      answer,
+    ) ||
     tentative.test(answer) ||
     /\b(?:not sure|don['’]?t know|no idea|you (?:decide|choose)|whatever|anything)\b/i.test(
       answer,
@@ -160,6 +178,18 @@ function doubt(c: Claim, answer: string): [string, string?] | undefined {
     return [
       "The answer has no exact amount and currency.",
       "What amount and currency are approved?",
+    ];
+  if (
+    c.value === "Online sales" &&
+    !/^(?:buy online|browse only|only browse|sell online|online sales|online shopping)$/i.test(
+      answer,
+    ) &&
+    !/only browse|browse only|buy online|purchase online|sell online|सिर्फ देख|फक्त पाह|sirf dekh/i.test(
+      answer,
+    )
+  )
+    return [
+      "Please select a sales option or clarify the intended purchase flow.",
     ];
   if ((yes.test(answer) || no.test(answer)) && !closed(c.question ?? ""))
     return ["The answer does not settle the question."];
@@ -192,6 +222,7 @@ export function applyAnswers(
       status: "Confirmed" as Claim["status"],
       reason: "",
       question: "",
+      localizedQuestion: undefined,
     };
     const label = target.status === "Missing" ? target.value + ": " : "";
     const siblings = next.filter(
@@ -205,11 +236,15 @@ export function applyAnswers(
           status: "Unclear",
           value: target.status === "Missing" ? label + answer : target.value,
           reason: problem[0],
+          localizedQuestion: problem[1] ? undefined : target.localizedQuestion,
           question: problem[1] ?? target.question,
           evidence: [...target.evidence, quote()],
         },
       ];
-    else if (closed(ask.question) && (yes.test(answer) || no.test(answer))) {
+    else if (
+      closed(target.question ?? ask.question) &&
+      (yes.test(answer) || no.test(answer))
+    ) {
       const wanted = siblings.find((c) => c.category !== "Exclusion") ?? target;
       const refused = siblings.find((c) => c.category === "Exclusion");
       const keep = yes.test(answer) ? wanted : (refused ?? wanted);
@@ -236,11 +271,12 @@ export function applyAnswers(
           {
             ...base,
             id: i ? target.id + "-" + (i + 1) : target.id,
-            category: negative.test(text)
-              ? ("Exclusion" as const)
-              : target.value === "Site features"
-                ? ("Feature" as const)
-                : ("Deliverable" as const),
+            category:
+              nativeNegative.test(text) || negative.test(text)
+                ? ("Exclusion" as const)
+                : target.value === "Site features"
+                  ? ("Feature" as const)
+                  : ("Deliverable" as const),
             value: text,
             evidence: [quote(text, m.index! + m[0].indexOf(text))],
           },
@@ -252,7 +288,9 @@ export function applyAnswers(
           ...base,
           category:
             target.value === "Online sales"
-              ? /\bonly browse|browse only|no\b|not\b/i.test(answer)
+              ? nativeNegative.test(answer) ||
+                /सिर्फ देख|फक्त पाह|sirf dekh/i.test(answer) ||
+                /\bonly browse|browse only|no\b|not\b/i.test(answer)
                 ? "Exclusion"
                 : "Feature"
               : target.category,

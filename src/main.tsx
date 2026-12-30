@@ -332,7 +332,7 @@ function App() {
   const checklist = list
     .map((c) => "- [" + (checked.includes(c.id) ? "x" : " ") + "] " + c.value)
     .join("\n");
-  const qs = questions.map((c, i) => i + 1 + ". " + c.question).join("\n");
+  const qs = questions.map((c, i) => i + 1 + ". " + (c.localizedQuestion ?? c.question)).join("\n");
   const outputs = [brief, checklist, qs];
   function download() {
     const a = document.createElement("a");
@@ -776,7 +776,7 @@ function App() {
                               </small>
                             )}
                             {focus.question && focus.status !== "Confirmed" && (
-                              <p>{focus.question}</p>
+                              <p>{focus.localizedQuestion ?? focus.question}</p>
                             )}
                             {(focus.status === "Confirmed" ||
                               flagged.includes(focus.id)) && (
@@ -983,7 +983,7 @@ function App() {
                         {questions.map((c, i) => (
                           <div key={c.id} className="question">
                             <strong>
-                              {i + 1}. {c.question}
+                              {i + 1}. {c.localizedQuestion ?? c.question}
                             </strong>
                             <button className="ref" onClick={() => inspect(c)}>
                               {c.id}

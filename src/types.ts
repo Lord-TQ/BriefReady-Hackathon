@@ -24,6 +24,7 @@ export type Claim = {
   evidence: Span[];
   reason: string;
   question?: string;
+  localizedQuestion?: string;
   affects?: string[];
   priority?: number;
 };
@@ -36,6 +37,7 @@ export type Candidate = {
   question: string;
 };
 export type Result = {
+  language?: string;
   // The request, followed by any client answers.
   source: string;
   // The untouched request, set once answers have been added.
