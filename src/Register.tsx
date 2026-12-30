@@ -109,6 +109,7 @@ export function Register(props: ReviewProps) {
   const [panel, show] = useState("");
   const panels: Record<string, React.ReactNode> = {
     "All findings": <Findings {...props} />,
+    Exclusions: <Exclusions {...props} />,
     "Work items": <Work {...props} />,
   };
   return (
@@ -179,6 +180,32 @@ export function Work({ result, claims, inspect }: ReviewProps) {
           ))}
         </details>
       )}
+    </>
+  );
+}
+export function Exclusions({
+  claims,
+  inspect,
+}: Pick<ReviewProps, "claims" | "inspect">) {
+  const out = claims.filter(
+    (c) => c.category === "Exclusion" && c.status !== "Missing",
+  );
+  return (
+    <>
+      <h2>Excluded scope</h2>
+      {!out.length && <Empty>No explicit exclusions found.</Empty>}
+      {out.map((c) => (
+        <article className="reg-row" key={c.id}>
+          <div>
+            <strong>{c.value}</strong>
+            {c.evidence.map((e, i) => (
+              <q key={i}>{e.quote}</q>
+            ))}
+          </div>
+          <Badge>{c.status}</Badge>
+          <Button onClick={() => inspect(c)}>Source {c.id}</Button>
+        </article>
+      ))}
     </>
   );
 }
