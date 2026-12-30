@@ -39,6 +39,9 @@ export type Claim = {
   // The decision from src/ontology.ts that a missing detail, or the answer to
   // it, stands for.
   decision?: string;
+  // Set when a finding that looked confirmed did not pass verification. Its
+  // status is then Unclear, so nothing can present it as agreed.
+  withheld?: Exclude<import("./verify/qualityGate").GateStatus, "passed">;
   question?: string;
   localizedQuestion?: string;
   affects?: string[];

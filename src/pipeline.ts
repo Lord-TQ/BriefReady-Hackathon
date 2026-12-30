@@ -1,6 +1,7 @@
 import { understand } from "./understand/workItems";
 import { selectQuestions, type DependencyBoost } from "./generate/questions";
 import { buildDependencyGraph } from "./generate/dependencies";
+import { actionable, eligible, enforce } from "./verify/eligibility";
 import { byGemini, verifyClaims } from "./verify/qualityGate";
 import { evaluateReadiness } from "./generate/readiness";
 import { assessInput, requestLimit } from "./understand/inputQuality";
@@ -22,8 +23,7 @@ export const conflicting =
   "Conflicting values. No explicit replacement was identified.";
 const work = (c: Claim) =>
   c.category === "Deliverable" || c.category === "Feature";
-export const tasks = (claims: Claim[]) =>
-  claims.filter((c) => work(c) && c.status === "Confirmed");
+export const tasks = (claims: Claim[]) => claims.filter(actionable);
 const norm = (s: string) =>
   s
     .trim()
@@ -295,7 +295,8 @@ export function analyse(
     throw Error("Enter between 1 and 24,000 characters.");
   extracted ??= localExtract(source);
   const warnings = [...extracted.warnings];
-  const claims = reconcile(
+  const reviewed = byGemini(mode);
+  const found = reconcile(
     qualityClaims(source, extracted.claims).filter((c) => {
       const ok =
         c.evidence.length > 0 && c.evidence.every((s) => anchored(source, s));
@@ -305,6 +306,9 @@ export function analyse(
     }),
     source,
   );
+  for (const [i, c] of found.entries())
+    c.id = "R" + String(i + 1).padStart(2, "0");
+  const claims = enforce(source, found, { reviewed });
   const has = (cat: Category) => claims.some((c) => c.category === cat);
   // Use normalized English claims as additional routing hints for multilingual
   // requests. Evidence offsets always refer to the unmodified client source.
@@ -468,7 +472,7 @@ export function analyse(
     return target;
   });
   const verification = verifyClaims(source, claims, uniqueWarnings, {
-    reviewed: byGemini(mode),
+    reviewed,
   });
   const readiness = evaluateReadiness(
     claims,
@@ -532,7 +536,7 @@ export function sections(claims: Claim[]) {
   return Object.entries(sections)
     .map(([title, cats]) => {
       const list = claims.filter((c) => cats.includes(c.category));
-      const confirmed = list.filter((c) => c.status === "Confirmed");
+      const confirmed = list.filter(eligible);
       return {
         title,
         body:
@@ -558,12 +562,12 @@ export function unresolved(claims: Claim[]) {
   return [
     ...new Set(
       claims
-        .filter((c) => c.status !== "Confirmed")
+        .filter((c) => !eligible(c))
         .map(
           (c) =>
             (c.status === "Missing" ? c.value : c.category + " · " + c.value) +
             " — " +
-            tbc,
+            (c.withheld ? "Not verified. " + c.reason : tbc),
         ),
     ),
   ];

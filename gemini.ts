@@ -610,10 +610,11 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
   );
   // Translate the actual questions in the existing review pass. Only reuse
   // translations whose English question survives final verification unchanged.
-  const draft = analyse(source, {
-    claims: structuredClone(claims),
-    warnings: [],
-  });
+  const draft = analyse(
+    source,
+    { claims: structuredClone(claims), warnings: [] },
+    "Gemini + evidence checks",
+  );
   const questions = [
     ...new Set(
       draft.claims

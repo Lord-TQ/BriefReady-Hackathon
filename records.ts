@@ -15,6 +15,8 @@ import { asks, type Ask } from "./src/answers";
 import { sections, unresolved } from "./src/pipeline";
 import type { Claim } from "./src/types";
 import { requestLimit } from "./src/understand/inputQuality";
+import { enforce, enforcer } from "./src/verify/eligibility";
+import { byGemini } from "./src/verify/qualityGate";
 
 const title = z.string().trim().min(1).max(300);
 const note = z.string().trim().max(5000).default("");
@@ -112,19 +114,48 @@ const moves: Record<Kind, Partial<Record<Decision, Move>>> = {
 // Unread requests one project can hold.
 const waiting = 20;
 
-// A finding the developer flagged stays open.
-const current = ({ result, flagged }: ProjectState) =>
-  result!.claims.map((c) =>
-    flagged.includes(c.id)
-      ? {
-          ...c,
-          status: "Unclear",
-          reason: "Flagged for client confirmation.",
-          question: "Can you confirm “" + c.value + "”?",
-          localizedQuestion: undefined,
-        }
-      : c,
-  ) as Claim[];
+// The findings as they stand now. A flagged finding stays open, and so does one
+// that its quote does not support, whatever status the browser saved.
+export const current = ({ result, flagged }: ProjectState) =>
+  enforce(
+    result!.source,
+    result!.claims.map((c) =>
+      flagged.includes(c.id)
+        ? {
+            ...c,
+            status: "Unclear",
+            reason: "Flagged for client confirmation.",
+            question: "Can you confirm “" + c.value + "”?",
+            localizedQuestion: undefined,
+          }
+        : c,
+    ) as Claim[],
+    { reviewed: byGemini(result!.mode) },
+  );
+const words = (claims: Claim[]) =>
+  claims.flatMap((c) => c.evidence.map((e) => e.quote)).join("\n");
+// A Scope Replay draft. Findings marked F quote the follow-up, and may build on
+// the findings they replace: "vintage website" needs both messages.
+function revised(
+  state: ProjectState,
+  followup: { source: string; claims: Claim[] },
+) {
+  const reviewed = byGemini(state.result!.mode);
+  const before = new Map(state.result!.claims.map((c) => [c.id, c as Claim]));
+  const isNew = (c: Claim) => c.id.startsWith("F");
+  const added = words(followup.claims.filter(isNew));
+  const ids = new Set(followup.claims.map((c) => c.id));
+  const replaced = words([...before.values()].filter((c) => !ids.has(c.id)));
+  const checkNew = enforcer(followup.source, {
+    reviewed,
+    context: () => replaced,
+  });
+  const checkKept = enforcer(state.result!.source, {
+    reviewed,
+    context: (c) => (before.get(c.id)?.value === c.value ? undefined : added),
+  });
+  return followup.claims.map((c) => (isNew(c) ? checkNew(c) : checkKept(c)));
+}
 // Undefined when a named question is not open in this analysis.
 function questions(state: ProjectState, ids?: string[]) {
   const open = asks(
@@ -147,7 +178,9 @@ function scope(
   followup?: { source: string; claims: z.infer<typeof claim>[] },
 ) {
   const { source, result, edits } = state;
-  const claims = (followup?.claims as Claim[]) ?? current(state);
+  const claims = followup
+    ? revised(state, followup as { source: string; claims: Claim[] })
+    : current(state);
   return {
     request: source,
     // Findings quote this text: the request, then any client answers.

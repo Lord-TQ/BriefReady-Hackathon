@@ -49,9 +49,6 @@ export const tidy = (text: string) =>
   decimalDigits(text)
     .replace(/\s+/g, " ")
     .replace(/[\d.,]{40,}/g, (run) => run.slice(0, 40) + " ");
-// Search a long request piece by piece, so the time grows with its length.
-const anywhere = (source: string, found: (piece: string) => boolean) =>
-  (source.match(/[\s\S]{1,1000}(?=\s|$)|[\s\S]{1,1000}/g) ?? []).some(found);
 const longest = 6000;
 const amount = String.raw`(\d[\d,]*(?:\.\d+)?)(?:\s*(k|thousand|lakh|crore|million)s?(?!\p{L}))?`;
 const read = (digits: string, by = "") =>
@@ -214,14 +211,49 @@ export type Support = {
   // The client's current words: the quotes, and the question they answer.
   said: string;
   question?: string;
+  // Other agreed words a revised finding builds on.
+  context?: string;
   // The whole request, to tell a misplaced quote from an invented fact.
-  source: string;
+  request: ReturnType<typeof overview>;
   // The clause the quote sits in.
   around: string;
   // A separate Gemini review compared this meaning with the original. It
   // counts only for text in another language, which these rules cannot read.
   reviewed: boolean;
 };
+// What the whole request mentions. Read once, in small pieces, so the time
+// grows with its length and not with the number of findings.
+export function overview(source: string) {
+  let known:
+    | {
+        numbers: Set<number>;
+        currencies: Set<string>;
+        releases: boolean;
+        buys: boolean;
+        text: string;
+      }
+    | undefined;
+  return () => {
+    if (known) return known;
+    known = {
+      numbers: new Set(),
+      currencies: new Set(),
+      releases: false,
+      buys: false,
+      text: source.toLowerCase(),
+    };
+    for (const piece of source.match(
+      /[\s\S]{1,1000}(?=\s|$)|[\s\S]{1,1000}/g,
+    ) ?? []) {
+      for (const n of supported(piece)) known.numbers.add(n);
+      for (const code of currencies(piece)) known.currencies.add(code);
+      known.releases ||= releases(piece).length > 0;
+      known.buys ||= buys(piece);
+    }
+    return known;
+  };
+}
+
 type Case = Required<Support> & {
   claim: Claim;
   value: string;
@@ -263,14 +295,13 @@ function wrongDate({ value, evidence, foreign, reviewed }: Case) {
       return review("The quote gives a day but not this month.");
   }
 }
-function wrongNumber({ claim, value, evidence, said, source, foreign }: Case) {
+function wrongNumber({ claim, value, evidence, said, request, foreign }: Case) {
   const known = supported(evidence);
   for (const n of claimed(value)) {
     if (known.has(n)) continue;
     if (foreign && !/\p{Nd}/u.test(said))
       return review("The quote may write this number in words. Check it.");
-    return claim.category !== "Budget" &&
-      anywhere(source, (piece) => supported(piece).has(n))
+    return claim.category !== "Budget" && request().numbers.has(n)
       ? review("The number " + n + " comes from another part of the request.")
       : failed("The number " + n + " does not appear in the quote.");
   }
@@ -283,7 +314,7 @@ function wrongNumber({ claim, value, evidence, said, source, foreign }: Case) {
       return failed(`The quote does not say ${n} ${unit}.`);
 }
 // A currency nobody named changes the price.
-function wrongCurrency({ value, evidence, source }: Case) {
+function wrongCurrency({ value, evidence, request }: Case) {
   const paid = currencies(evidence);
   for (const code of currencies(value)) {
     if (paid.has(code)) continue;
@@ -291,7 +322,7 @@ function wrongCurrency({ value, evidence, source }: Case) {
       return failed(
         `The currency (${code}) does not match the quote (${[...paid].join(", ")}).`,
       );
-    return anywhere(source, (piece) => currencies(piece).has(code))
+    return request().currencies.has(code)
       ? review("The currency comes from another part of the request.")
       : failed(
           `The client did not name a currency, so ${code} is an assumption.`,
@@ -299,10 +330,17 @@ function wrongCurrency({ value, evidence, source }: Case) {
   }
 }
 // Names and purchases the client never mentioned.
-function invented({ claim, value, evidence, source, foreign, reviewed }: Case) {
+function invented({
+  claim,
+  value,
+  evidence,
+  request,
+  foreign,
+  reviewed,
+}: Case) {
   if (!["Exclusion", "Context", "Responsibility"].includes(claim.category))
     if (store.test(value) && !buys(evidence) && !(foreign && reviewed))
-      return foreign || anywhere(source, buys)
+      return foreign || request().buys
         ? review("The quote does not mention buying or paying.")
         : failed("The client did not ask for online sales or payments.");
   const heard = evidence.toLowerCase();
@@ -310,7 +348,7 @@ function invented({ claim, value, evidence, source, foreign, reviewed }: Case) {
     if (heard.includes(spelled(name)) || (foreign && reviewed)) continue;
     if (foreign)
       return review(name + " needs checking against the original language.");
-    return source.toLowerCase().includes(spelled(name))
+    return request().text.includes(spelled(name))
       ? review(name + " comes from another part of the request.")
       : failed("The client did not mention " + name + ".");
   }
@@ -351,7 +389,15 @@ function wrongSubject(found: Case) {
 const stage = /\b(?:prototype|draft|beta|mvp|start date|kick-?off)\b/gi;
 const stages = (text: string) =>
   (text.match(stage) ?? []).map((word) => word.toLowerCase());
-function lost({ claim, value, said, around, question, source }: Case) {
+function lost({
+  claim,
+  value,
+  said,
+  around,
+  question,
+  context,
+  request,
+}: Case) {
   const { category } = claim;
   if (category === "Budget") {
     if (currencies(said).size && !currencies(value).size)
@@ -378,12 +424,11 @@ function lost({ claim, value, said, around, question, source }: Case) {
   }
   // Work moved to another release is different work.
   const planned = releases(value);
-  const stated = releases(question + "\n" + said);
-  const context = [...stated, ...releases(around)];
-  if (planned.some((r) => !context.includes(r)))
-    return context.length
+  const stated = releases([question, said, context, around].join("\n"));
+  if (planned.some((r) => !stated.includes(r)))
+    return stated.length
       ? failed("The quote is about a different release.")
-      : releases(source).length
+      : request().releases
         ? review("The release comes from another part of the request.")
         : failed("The client did not name this release.");
   if (!planned.length && releases(said).length)
@@ -395,7 +440,7 @@ function lost({ claim, value, said, around, question, source }: Case) {
 }
 export function unsupported(
   claim: Claim,
-  { question = "", source, reviewed, ...words }: Support,
+  { question = "", context = "", request, reviewed, ...words }: Support,
 ): Problem | undefined {
   const said = tidy(words.said);
   const found: Case = {
@@ -403,9 +448,10 @@ export function unsupported(
     value: tidy(claim.value).trim(),
     said,
     question,
-    source,
+    context,
+    request,
     around: tidy(words.around),
-    evidence: tidy(question + "\n" + words.said),
+    evidence: tidy([question, words.said, context].join("\n")),
     foreign: otherLanguage(said),
     reviewed,
   };

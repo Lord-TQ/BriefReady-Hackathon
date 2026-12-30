@@ -2,6 +2,7 @@ import { nativeNegative, nativeTentative } from "./understand/multilingual";
 import { understand } from "./understand/workItems";
 import { selectQuestions } from "./generate/questions";
 import { buildDependencyGraph } from "./generate/dependencies";
+import { enforce } from "./verify/eligibility";
 import { byGemini, verifyClaims } from "./verify/qualityGate";
 import { evaluateReadiness } from "./generate/readiness";
 import type { Claim, Result } from "./types";
@@ -273,6 +274,7 @@ export function applyAnswers(
       status: "Confirmed" as Claim["status"],
       reason: "",
       conflict: undefined,
+      withheld: undefined,
       question: "",
       localizedQuestion: undefined,
     };
@@ -346,13 +348,16 @@ export function applyAnswers(
                 ? "Exclusion"
                 : "Feature"
               : target.category,
-          value: ["Timeline", "Budget"].includes(target.category)
-            ? answer
-            : (label ||
-                (target.category === "Design"
-                  ? target.value + ": "
-                  : target.value + " — ")) +
-              (target.category === "Responsibility" ? voice(answer) : answer),
+          // Nothing of a rejected value may survive the answer.
+          value:
+            ["Timeline", "Budget"].includes(target.category) ||
+            target.withheld === "failed"
+              ? answer
+              : (label ||
+                  (target.category === "Design"
+                    ? target.value + ": "
+                    : target.value + " — ")) +
+                (target.category === "Responsibility" ? voice(answer) : answer),
           evidence: [...target.evidence, quote()],
         },
       ];
@@ -362,6 +367,8 @@ export function applyAnswers(
       c === target ? made : drop.includes(c) ? [] : [c],
     );
   }
+  const reviewed = byGemini(result.mode);
+  next = enforce(source, next, { reviewed });
   next = [...next, ...unlocked(result, next, Object.values(answers))];
   const derived = understand(source, next);
   const depGraph = buildDependencyGraph(next, derived.workItems);
@@ -378,7 +385,7 @@ export function applyAnswers(
     };
   });
   const verification = verifyClaims(source, next, result.warnings, {
-    reviewed: byGemini(result.mode),
+    reviewed,
   });
   const readiness = evaluateReadiness(
     next,

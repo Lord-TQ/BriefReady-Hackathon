@@ -76,6 +76,13 @@ const result = z
     ({ source, claims, questions }) =>
       grounded([...claims, ...questions], () => source),
     { message: "A finding does not match its source text." },
+  )
+  // Approvals and checks refer to findings by id.
+  .refine(
+    ({ claims }) => new Set(claims.map((c) => c.id)).size === claims.length,
+    {
+      message: "Two findings have the same id.",
+    },
   );
 // What a browser needs to reopen a project. Attachments are saved as reviewed
 // text. Original files are never accepted.
