@@ -466,3 +466,15 @@ export function unsupported(
   }
   return lost(found);
 }
+
+// Whether a task still says what its requirement says, and nothing more.
+export const restates = (task: string, claim: Claim) =>
+  !unsupported(
+    { ...claim, value: task },
+    {
+      said: claim.value,
+      around: claim.value,
+      request: overview(claim.value),
+      reviewed: false,
+    },
+  );

@@ -1,6 +1,8 @@
 import type { Claim } from "../types";
 import type { DependencyGraph, WorkItemLike } from "./dependencies";
+import { eligible, isWork as isWorkClaim } from "../verify/eligibility";
 import type { GateStatus, VerificationSummary } from "../verify/qualityGate";
+import { restates } from "../verify/support";
 
 /**
  * Matches the status labels already rendered by Shreya's Insights UI.
@@ -13,16 +15,29 @@ export type ReadinessState =
   | "Verification failed";
 
 /**
- * Minimal adapter for Madhur's future explicit approval contract.
- * Missing or stale approval data ALWAYS fails closed to "Awaiting approval".
+ * One client decision about one task or requirement. The server derives these
+ * from its own records (`readiness.ts` in the root). Never accept them from a
+ * browser. Missing, unreadable or stale data ALWAYS fails closed to
+ * "Awaiting approval".
  */
 export type ApprovalRecord = {
+  // A task id, or the id of the requirement behind it.
   targetId: string;
+  // What was approved, from `identity()`. Each analysis numbers its findings
+  // again, so an id alone cannot show which requirement the client saw.
+  identity?: string;
+  // Compared with `options.project` when that is given.
+  project?: string;
+  // The source revision this decision is known to cover.
   revision: number;
   approvedBy: string;
   approvedAt: string;
   status: "approved" | "rejected" | "revoked";
 };
+
+// The requirement in the client's own words, whatever its number is now.
+export const identity = ({ category, value, evidence }: Claim) =>
+  JSON.stringify([category, value, evidence.map((e) => e.quote)]);
 
 export type TaskReadiness = {
   id: string;
@@ -37,49 +52,99 @@ export type TaskReadiness = {
 };
 
 export type EvaluateReadinessOptions = {
+  // Without it, no approval can be shown to be current.
   currentRevision?: number;
   approvals?: ApprovalRecord[];
+  project?: string;
+  // For tests. Approvals from the future are not believed.
+  now?: number;
 };
 
-const isWorkClaim = (c: Claim) =>
-  c.category === "Deliverable" || c.category === "Feature";
+const iso =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const readable = (a: ApprovalRecord, now: number) =>
+  ["approved", "rejected", "revoked"].includes(a.status) &&
+  Number.isInteger(a.revision) &&
+  !!a.approvedBy?.trim() &&
+  iso.test(a.approvedAt) &&
+  // Allow for clocks that differ a little.
+  Date.parse(a.approvedAt) <= now + 5 * 60_000;
 
-function latestRecord(
-  records: readonly ApprovalRecord[],
-): ApprovalRecord | undefined {
-  if (!records.length) return undefined;
-  return records.reduce((latest, curr) => {
-    const latestTs = Date.parse(latest.approvedAt);
-    const currTs = Date.parse(curr.approvedAt);
-    if (
-      !Number.isNaN(latestTs) &&
-      !Number.isNaN(currTs) &&
-      currTs !== latestTs
-    ) {
-      return currTs > latestTs ? curr : latest;
-    }
-    return curr;
-  });
-}
-
-function findApproval(
+/**
+ * Decide whether the client's records allow a task to start.
+ *
+ * Precedence between approvals of a task and of its requirement:
+ * 1. A record that cannot be read blocks the task at either level.
+ * 2. The newest decision counts at each level. At the same moment, a refusal
+ *    beats an approval.
+ * 3. A rejection or revocation at either level blocks the task. Approving the
+ *    task does not undo a revoked requirement. Approve the requirement again.
+ * 4. Otherwise one current approval, at either level, is enough.
+ */
+function decide(
   task: WorkItemLike,
-  approvals: ApprovalRecord[] | undefined,
-): ApprovalRecord | undefined {
-  if (!approvals?.length) return undefined;
-  const exact = approvals.filter((a) => a.targetId === task.id);
-  if (exact.length > 0) return latestRecord(exact);
-  const byClaim = approvals.filter((a) => a.targetId === task.claimId);
-  return latestRecord(byClaim);
+  claim: Claim,
+  {
+    approvals = [],
+    currentRevision,
+    project,
+    now = Date.now(),
+  }: EvaluateReadinessOptions,
+): { approval?: ApprovalRecord; reason: string } {
+  const own = identity(claim);
+  const named = approvals.filter(
+    (a) =>
+      (a.targetId === task.id || a.targetId === claim.id) &&
+      (project === undefined || a.project === project),
+  );
+  // An older requirement may have used this id.
+  const about = named.filter(
+    (a) => a.identity === undefined || a.identity === own,
+  );
+  if (!about.length)
+    return {
+      reason: named.length
+        ? "The client approved an earlier version of this requirement."
+        : "Confirmed and verified, but no explicit client approval record exists for this revision.",
+    };
+  if (about.some((a) => !readable(a, now)))
+    return { reason: "An approval record is incomplete or has a wrong date." };
+  const latest = [task.id, claim.id].flatMap((id) => {
+    const level = about.filter((a) => a.targetId === id);
+    const at = Math.max(...level.map((a) => Date.parse(a.approvedAt)));
+    const last = level.filter((a) => Date.parse(a.approvedAt) === at);
+    return last.find((a) => a.status !== "approved") ?? last.slice(-1);
+  });
+  const refused = latest.find((a) => a.status !== "approved");
+  if (refused)
+    return {
+      approval: refused,
+      reason: `Approval status is "${refused.status}" and must be re-approved.`,
+    };
+  const approval =
+    latest.find((a) => a.revision === currentRevision && a.identity) ??
+    latest[0];
+  if (approval.revision !== currentRevision)
+    return {
+      approval,
+      reason: `Approval covers revision ${approval.revision}, but current revision is ${currentRevision ?? "unknown"}.`,
+    };
+  if (!approval.identity)
+    return {
+      approval,
+      reason: "The approval does not say which wording it covers.",
+    };
+  return { approval, reason: "" };
 }
 
 /**
  * Evaluate each task's development readiness independently.
  * A task is "Ready for development" ONLY when:
- * 1. Its source claim is a positive Confirmed Deliverable/Feature
+ * 1. Its requirement is a positive Confirmed Deliverable/Feature, and the task
+ *    itself is confirmed and says the same thing
  * 2. Quality gate status is "passed"
- * 3. Zero unresolved hard dependencies block it
- * 4. An explicit ApprovalRecord exists for the current revision
+ * 3. The dependency graph knows the task and no hard dependency is unresolved
+ * 4. An explicit ApprovalRecord covers this wording at the current revision
  *
  * A blocked task (e.g., checkout) never blocks unrelated approved work (e.g., contact form).
  */
@@ -87,11 +152,9 @@ export function evaluateReadiness(
   claims: Claim[],
   workItems: WorkItemLike[],
   verification: VerificationSummary,
-  dependencies: DependencyGraph,
+  dependencies: Pick<DependencyGraph, "byTask">,
   options: EvaluateReadinessOptions = {},
 ): TaskReadiness[] {
-  const claimMap = new Map(claims.map((c) => [c.id, c]));
-  const currentRevision = options.currentRevision ?? 1;
   const tasks: WorkItemLike[] = workItems.length
     ? workItems
     : claims
@@ -104,138 +167,75 @@ export function evaluateReadiness(
         }));
 
   return tasks.map((task): TaskReadiness => {
-    const claim = claimMap.get(task.claimId);
-    const ver = verification.byClaim[task.claimId] ?? {
-      claimId: task.claimId,
-      status: "failed" as GateStatus,
-      reasons: ["Missing verification outcome."],
-    };
-    const blockers = dependencies.byTask[task.id]?.hardBlockers ?? [];
-
-    if (!claim || !isWorkClaim(claim)) {
-      return {
-        id: task.id,
-        claimId: task.claimId,
-        kind: "Task",
-        title: task.task,
-        state: "Verification failed",
-        reason:
-          "Item is not backed by a positive Deliverable or Feature claim.",
-        hardBlockers: blockers,
-        verificationStatus: "failed",
-      };
-    }
-
-    if (ver.status === "failed") {
-      return {
-        id: task.id,
-        claimId: task.claimId,
-        kind: "Task",
-        title: task.task,
-        state: "Verification failed",
-        reason: ver.reasons.join(" "),
-        hardBlockers: blockers,
-        verificationStatus: ver.status,
-      };
-    }
-
-    if (claim.status !== "Confirmed" || ver.status === "needs_clarification") {
-      return {
-        id: task.id,
-        claimId: task.claimId,
-        kind: "Task",
-        title: task.task,
-        state: "Awaiting clarification",
-        reason:
-          ver.reasons.join(" ") ||
-          claim.reason ||
-          "Claim needs client clarification before approval.",
-        hardBlockers: blockers,
-        verificationStatus: ver.status,
-      };
-    }
-
-    if (blockers.length > 0) {
-      return {
-        id: task.id,
-        claimId: task.claimId,
-        kind: "Task",
-        title: task.task,
-        state: "Blocked by dependency",
-        reason: `Waiting on unresolved decision${blockers.length === 1 ? "" : "s"}: ${blockers.join(", ")}.`,
-        hardBlockers: blockers,
-        verificationStatus: ver.status,
-      };
-    }
-
-    if (ver.status === "human_review") {
-      return {
-        id: task.id,
-        claimId: task.claimId,
-        kind: "Task",
-        title: task.task,
-        state: "Awaiting clarification",
-        reason:
-          ver.reasons.join(" ") ||
-          "Reviewer check required before development approval.",
-        hardBlockers: blockers,
-        verificationStatus: ver.status,
-      };
-    }
-
-    const approval = findApproval(task, options.approvals);
-    if (!approval) {
-      return {
-        id: task.id,
-        claimId: task.claimId,
-        kind: "Task",
-        title: task.task,
-        state: "Awaiting approval",
-        reason:
-          "Confirmed and verified, but no explicit client approval record exists for this revision.",
-        hardBlockers: blockers,
-        verificationStatus: ver.status,
-      };
-    }
-
-    if (approval.status !== "approved") {
-      return {
-        id: task.id,
-        claimId: task.claimId,
-        kind: "Task",
-        title: task.task,
-        state: "Awaiting approval",
-        reason: `Approval status is "${approval.status}" and must be re-approved.`,
-        hardBlockers: blockers,
-        verificationStatus: ver.status,
-        approvedRevision: approval.revision,
-      };
-    }
-
-    if (approval.revision !== currentRevision) {
-      return {
-        id: task.id,
-        claimId: task.claimId,
-        kind: "Task",
-        title: task.task,
-        state: "Awaiting approval",
-        reason: `Approval covers revision ${approval.revision}, but current revision is ${currentRevision}.`,
-        hardBlockers: blockers,
-        verificationStatus: ver.status,
-        approvedRevision: approval.revision,
-      };
-    }
-
-    return {
+    // Two findings with one id could borrow each other's result.
+    const [claim, ...others] = claims.filter((c) => c.id === task.claimId);
+    const ver = verification.byClaim[task.claimId];
+    const known = dependencies.byTask[task.id];
+    const blockers = known?.hardBlockers ?? [];
+    const result = (
+      state: ReadinessState,
+      reason: string,
+      more: Partial<TaskReadiness> = {},
+    ): TaskReadiness => ({
       id: task.id,
       claimId: task.claimId,
       kind: "Task",
       title: task.task,
-      state: "Ready for development",
-      reason: `Verified and approved by ${approval.approvedBy} at revision ${approval.revision}.`,
-      hardBlockers: [],
-      verificationStatus: ver.status,
-      approvedRevision: approval.revision,
-    };
+      state,
+      reason,
+      hardBlockers: blockers,
+      verificationStatus: ver?.status ?? "failed",
+      ...more,
+    });
+    const rejected = (reason: string) =>
+      result("Verification failed", reason, { verificationStatus: "failed" });
+
+    if (!claim || others.length || !isWorkClaim(claim))
+      return rejected(
+        "Item is not backed by a positive Deliverable or Feature claim.",
+      );
+    if (!ver) return rejected("Missing verification outcome.");
+    if (ver.status === "failed") return rejected(ver.reasons.join(" "));
+    if (!eligible(claim) || ver.status === "needs_clarification")
+      return result(
+        "Awaiting clarification",
+        ver.reasons.join(" ") ||
+          claim.reason ||
+          "Claim needs client clarification before approval.",
+      );
+    if (task.status !== "Confirmed")
+      return result(
+        "Awaiting clarification",
+        "This task still needs client clarification.",
+      );
+    if (!restates(task.task, claim))
+      return rejected("The task does not match its requirement.");
+    if (!known)
+      return result(
+        "Blocked by dependency",
+        "Dependency information for this task is missing.",
+      );
+    if (blockers.length)
+      return result(
+        "Blocked by dependency",
+        `Waiting on unresolved decision${blockers.length === 1 ? "" : "s"}: ${blockers.join(", ")}.`,
+      );
+    if (ver.status !== "passed")
+      return result(
+        "Awaiting clarification",
+        ver.reasons.join(" ") ||
+          "Reviewer check required before development approval.",
+      );
+
+    const { approval, reason } = decide(task, claim, options);
+    if (!approval || reason)
+      return result("Awaiting approval", reason, {
+        approvedRevision: approval?.revision,
+      });
+    return result(
+      "Ready for development",
+      `Verified and approved by ${approval.approvedBy} at revision ${approval.revision}.`,
+      { approvedRevision: approval.revision },
+    );
   });
 }
