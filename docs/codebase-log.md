@@ -62,3 +62,9 @@ Focused tests pass 11. TypeScript passed.
 src/understand/codebase.ts, tests/codebase-v2.test.ts
 
 Focused tests pass 12. TypeScript passed.
+
+## 9. Bound evidence volume and reuse parsed content in small serial batches
+
+src/understand/codebase.ts, tests/codebase-v2.test.ts
+
+Focused tests pass 13. TypeScript passed.

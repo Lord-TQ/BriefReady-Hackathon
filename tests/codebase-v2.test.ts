@@ -255,3 +255,29 @@ test("stable snapshot, exact line anchors, rejected forged evidence and inventor
     ),
   );
 });
+import { ParseCache } from "../src/understand/codebase";
+test("large monorepo batches, duplicate content, cache invalidation and explicit limits", async () => {
+  const data = Object.fromEntries(
+    Array.from({ length: 130 }, (_, i) => [
+      "apps/app" + i + "/index.ts",
+      "app.get('/list',fn)",
+    ]),
+  );
+  const cache = new ParseCache();
+  const a = await inspectRepository(await archive(data), "", { cache });
+  assert.equal(a.coverage.reused, 129);
+  assert.equal(a.coverage.batches, 5);
+  assert.equal(a.api.length, 130);
+  data["apps/app0/index.ts"] = "app.get('/new',fn)";
+  const b = await inspectRepository(await archive(data), "", {
+    cache,
+    limits: { files: 50 },
+  });
+  assert.equal(b.coverage.limited, 80);
+  assert.equal(b.coverage.reused, 49);
+  assert.ok(b.observed.some((x) => x.value === "GET /new"));
+  assert.ok(b.bounded);
+  await assert.rejects(
+    inspectRepository(await archive(data), "", { limits: { files: Infinity } }),
+  );
+});

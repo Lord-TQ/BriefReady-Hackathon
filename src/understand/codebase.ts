@@ -10,9 +10,32 @@ import { mapMultilingual } from "./relevance";
 import { reviewCode, type ReviewOptions } from "./codeReview";
 import type { Claim } from "../types";
 import type { Signal } from "./technology";
+type Parsed = ReturnType<typeof architecture>;
+export class ParseCache {
+  #rows = new Map<string, Parsed>();
+  parse(file: string, text: string, hash: string) {
+    const name = file.split("/").at(-1)!;
+    const key = name + ":" + hash;
+    let row = this.#rows.get(key);
+    const cached = !!row;
+    if (!row) {
+      row = architecture(name, text);
+      if (this.#rows.size >= 500)
+        this.#rows.delete(this.#rows.keys().next().value!);
+      this.#rows.set(key, row);
+    }
+    const dirs = file.includes("/")
+      ? architecture(file, "").facts.filter(
+          (f) => f.method === "path" && f.value !== name,
+        )
+      : [];
+    return { ...row, cached, facts: [...dirs, ...row.facts] };
+  }
+}
 export type ScanOptions = ReviewOptions & {
   limits?: Partial<Limits>;
   claims?: Claim[];
+  cache?: ParseCache;
 };
 
 export function anchored(file: string, lines: string[], fact: Signal) {
@@ -65,17 +88,33 @@ export async function inspectRepository(
   const snapshot = digest(JSON.stringify({ inventory, testDirs }));
   let rejected = 0,
     partial = 0;
-  for (const { file } of inventory) {
-    const text = files.get(file)!,
-      lines = text.split("\n");
-    const result = architecture(file, text);
-    if (result.partial) partial++;
-    for (const f of result.facts) {
-      if (!anchored(file, lines, f)) {
-        rejected++;
-        continue;
+  const cache = options.cache ?? new ParseCache();
+  let reused = 0,
+    batches = 0;
+  for (let i = 0; i < inventory.length; i += 32) {
+    batches++;
+    await new Promise<void>((done) => setImmediate(done));
+    for (const { file, hash } of inventory.slice(i, i + 32)) {
+      const text = files.get(file)!,
+        lines = text.split("\n");
+      const result = cache.parse(file, text, hash);
+      if (result.cached) reused++;
+      if (result.partial) partial++;
+      const seen = new Set<string>();
+      for (const f of result.facts) {
+        if (observed.length >= 10000) {
+          partial++;
+          break;
+        }
+        const key = JSON.stringify(f);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (!anchored(file, lines, f)) {
+          rejected++;
+          continue;
+        }
+        observed.push(locate(f, file, "E" + (observed.length + 1)));
       }
-      observed.push(locate(f, file, "E" + (observed.length + 1)));
     }
   }
   const bounded = !!(
@@ -106,7 +145,7 @@ export async function inspectRepository(
     repository: { id, snapshot, kind: input.kind },
     inventory,
     testDirs,
-    coverage: { ...coverage, partial, rejected, limits },
+    coverage: { ...coverage, reused, batches, partial, rejected, limits },
     inspectedFiles: files.size,
     bounded,
     observed,
