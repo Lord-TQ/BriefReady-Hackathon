@@ -34,8 +34,17 @@ if (proxies) {
     next();
   });
 }
+app.use((_, res, next) => {
+  // Other sites cannot show this one in a frame, or learn its addresses.
+  res.set({
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+  });
+  next();
+});
 app.use("/api", (_, res, next) => {
-  res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+  res.set("Cache-Control", "no-store");
   next();
 });
 app.get("/api/config", (_, res) =>

@@ -235,6 +235,8 @@ test("behind an HTTPS proxy the cookie is secure and plain HTTP is refused", asy
   assert.equal(safe.status, 200);
   assert.match(safe.headers.get("set-cookie")!, /; HttpOnly; Secure;/);
   assert.ok(safe.headers.get("strict-transport-security"));
+  assert.equal(safe.headers.get("x-frame-options"), "DENY");
+  assert.equal(safe.headers.get("x-content-type-options"), "nosniff");
   const plain = await visit("http", "203.0.113.1");
   assert.equal(plain.status, 403);
   assert.equal(plain.headers.get("set-cookie"), null);

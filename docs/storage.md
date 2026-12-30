@@ -225,6 +225,9 @@ Every side of an open conflict carries the same `conflict` value, such as `budge
 
 - Without accounts, the server knows that a client link was used, not who used it. An owner could open one in another browser and approve their own work. Approval is a working record, not a signature.
 - Clearing cookies loses access. Projects do not follow a user to another device. The cookie lasts one year from the last request, and saved projects do not expire.
+- Encryption protects the database file, not the running server. Anyone who can read both the file and its key can read the projects. This is not end-to-end encryption.
+- On Windows, the key file has the permissions of its folder. Keep the app out of shared folders, or set `DATABASE_KEY`.
+- There is no limit on how many projects one visitor can save, only on requests a minute. Add accounts or a storage quota before opening the server to the public.
 - On Windows, a scan of a local folder with Node 22.13 or 24.0 reads no files. ZIP and GitHub scans are not affected.
 
 ## Tests
