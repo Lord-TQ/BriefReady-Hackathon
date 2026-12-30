@@ -29,6 +29,7 @@ export function architecture(file: string, text: string) {
   const js = /\.[cm]?[jt]sx?$/.test(file);
   const imports = new Map<number, string>();
   function recordImport(line: number, dep: string) {
+    if (/^\.{1,2}\/[\w./-]{1,100}$/.test(dep)) add("module", dep, line, "ast");
     imports.set(line, (imports.get(line) ?? "") + "require('" + dep + "');");
   }
   const pattern: [RegExp, Signal["kind"]][] = [
@@ -99,6 +100,17 @@ export function architecture(file: string, text: string) {
           ...(/\.(?:[jt]sx|js)$/.test(file) ? ["jsx" as const] : []),
         ],
       });
+      const aliases = new Map<string, string>();
+      for (const item of root.program.body)
+        if (item.type === "ImportDeclaration" && item.importKind !== "type")
+          for (const spec of item.specifiers)
+            if (
+              spec.type === "ImportSpecifier" &&
+              spec.imported.type === "Identifier" &&
+              spec.importKind !== "type" &&
+              named.test(spec.imported.name)
+            )
+              aliases.set(spec.local.name, spec.imported.name);
       const pending: Node[] = [root.program];
       while (pending.length && facts.length < 250) {
         const node = pending.pop()!,
@@ -142,6 +154,23 @@ export function architecture(file: string, text: string) {
             verb.name,
           );
         }
+        if (
+          node.type === "ObjectProperty" &&
+          /\.config\.[cm]?[jt]s$/i.test(base) &&
+          node.key.type === "Identifier" &&
+          /^(?:payments?|checkout|dashboard|search|login|notifications?|registration|booking|authentication)$/i.test(
+            node.key.name,
+          ) &&
+          node.value.type === "BooleanLiteral"
+        ) {
+          add(
+            "configuration",
+            node.key.name + " = " + node.value.value,
+            node.key.loc!.start.line,
+            "configuration",
+            node.key.name,
+          );
+        }
         if (node.type === "CallExpression") {
           const name = text.slice(node.callee.start!, node.callee.end!),
             first = node.arguments[0];
@@ -151,7 +180,25 @@ export function architecture(file: string, text: string) {
             /^(?:app|router|server|fastify)\.(get|post|put|patch|delete|options|head)$/i.exec(
               name,
             );
-          if (m && first?.type === "StringLiteral" && route.test(first.value))
+          if (
+            m &&
+            first?.type === "TemplateLiteral" &&
+            first.expressions.every((e) => e.type === "Identifier")
+          ) {
+            const raw = text.slice(first.start! + 1, first.end! - 1);
+            if (/^\/[\w/.$:{}-]{1,110}$/.test(raw))
+              add(
+                "api",
+                m[1].toUpperCase() + " " + raw.replace(/\$\{(\w+)\}/g, ":$1"),
+                first.loc!.start.line,
+                "ast",
+                raw,
+              );
+          } else if (
+            m &&
+            first?.type === "StringLiteral" &&
+            route.test(first.value)
+          )
             add(
               "api",
               m[1].toUpperCase() + " " + first.value,
@@ -165,6 +212,14 @@ export function architecture(file: string, text: string) {
             named.test(first.value)
           )
             add("model", first.value, first.loc!.start.line, "ast");
+          else if (
+            aliases.has(name) &&
+            aliases.get(name) !== name &&
+            /login|payment|checkout|register|signIn|dashboard|notify|cart|search/i.test(
+              aliases.get(name)!,
+            )
+          )
+            add("call", aliases.get(name)! + " via " + name, line, "ast", name);
           else call(name, line, "ast");
         }
         for (const v of Object.values(node)) {

@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { codebaseSchema } from "./codeContract";
 import type { Result } from "../types";
 import { architecture } from "./architecture";
@@ -9,7 +10,7 @@ import {
   type RepositoryInput,
 } from "./repository";
 import { features } from "./features";
-import { changeHints } from "./changeHints";
+import { changePlan } from "./changeHints";
 import { mapMultilingual } from "./relevance";
 import { reviewCode, type ReviewOptions } from "./codeReview";
 import type { Claim } from "../types";
@@ -139,7 +140,37 @@ export async function inspectRepository(
     rejected
   );
   const mapping = mapMultilingual(request, observed, options.claims);
-  const hints = changeHints(request, mapping, observed, bounded || !files.size);
+  const { changes, hints } = changePlan(
+    request,
+    mapping,
+    observed,
+    bounded || !files.size,
+    snapshot,
+    options.claims,
+  );
+  const imports = observed
+    .flatMap((f) => {
+      if (f.kind !== "module" || f.method !== "ast" || !f.value.startsWith("."))
+        return [];
+      const base = posix.join(posix.dirname(f.file), f.value);
+      const to = [
+        "",
+        ".ts",
+        ".tsx",
+        ".js",
+        ".jsx",
+        "/index.ts",
+        "/index.tsx",
+        "/index.js",
+        "/index.jsx",
+      ]
+        .map((ext) => base + ext)
+        .find((v) => files.has(v));
+      return to && to !== f.file
+        ? [{ from: f.file, to, line: f.line, evidence: f.id }]
+        : [];
+    })
+    .slice(0, 2000);
   const review = await reviewCode(mapping, observed, options);
   const warnings = [
     ...hints,
@@ -160,6 +191,8 @@ export async function inspectRepository(
     version: 2 as const,
     repository: { id, snapshot, kind: input.kind },
     inventory,
+    changes,
+    imports,
     testDirs,
     coverage: { ...coverage, reused, batches, partial, rejected, limits },
     inspectedFiles: files.size,
