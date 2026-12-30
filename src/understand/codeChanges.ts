@@ -19,6 +19,7 @@ export function compareSnapshots(
       ...c.database,
       ...c.technology,
       ...c.constraints,
+      ...c.observed.filter((f) => f.kind === "call").map((f) => f.id),
     ]);
     return new Map(
       c.observed
@@ -38,6 +39,23 @@ export function compareSnapshots(
     from: a.repository.snapshot,
     to: b.repository.snapshot,
     provisional,
+    changedEvidenceGrades: b.features.flatMap((f) => {
+      const old = a.features.find((x) => x.topic === f.topic);
+      return old && old.status !== f.status
+        ? [
+            {
+              topic: f.topic,
+              before: old.status,
+              after: f.status,
+              previousEvidence: old.evidence,
+              currentEvidence: f.evidence,
+            },
+          ]
+        : [];
+    }),
+    affectedCandidates: [
+      ...new Set([...a.candidates, ...b.candidates].map((x) => x.file)),
+    ].filter((file) => before.get(file) !== after.get(file)),
     onlyBefore: [...before.keys()].filter((k) => !after.has(k)),
     onlyAfter: [...after.keys()].filter((k) => !before.has(k)),
     modified: [...before.keys()].filter(

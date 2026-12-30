@@ -1,13 +1,20 @@
 import { topics, vocabulary, type Evidence, type Topic } from "./features";
 import { describeWork } from "./classification";
 
+const cod = /cash[-_\s]*on[-_\s]*delivery|\bcod\b/i;
+function relevant(topic: Topic, text: string) {
+  return (
+    vocabulary[topic].test(text) || (topic === "payment" && cod.test(text))
+  );
+}
 export function mapRequest(
   request: string,
   evidence: Evidence[],
   hints: Topic[] = [],
 ) {
+  const wantsCod = cod.test(request);
   const requested = topics.filter(
-    (t) => vocabulary[t].test(request) || hints.includes(t),
+    (t) => relevant(t, request) || hints.includes(t),
   );
   if (
     requested.includes("googleLogin") &&
@@ -48,10 +55,12 @@ export function mapRequest(
       const direct =
         topic === "lexical"
           ? terms.some((x) => symbol.includes(x))
-          : vocabulary[topic].test(f.value);
+          : vocabulary[topic].test(f.value) ||
+            (topic === "payment" && wantsCod && cod.test(f.value));
       const path =
         topic !== "lexical" &&
-        vocabulary[topic].test(f.file.replace(/[/._-]/g, " "));
+        (vocabulary[topic].test(f.file.replace(/[/._-]/g, " ")) ||
+          (topic === "payment" && wantsCod && cod.test(f.file)));
       if (!direct && !path) continue;
       const score =
         !direct || f.method === "path"
