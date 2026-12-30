@@ -1,4 +1,4 @@
-# Proposed review ownership for Project ARC.
+# Review ownership for Project ARC.
 # GitHub requires owners to have write access before these rules are effective.
 # These are future review assignments, not claims of historical authorship.
 
@@ -36,9 +36,71 @@
 /src/main.tsx @shreya-at
 /src/AnswerForm.tsx @shreya-at
 /src/ReplayPanel.tsx @shreya-at
-/src/import.tsx @Lord-TQ @shreya-at
 /src/*.css @shreya-at
-/tests/browser.mjs @shreya-at @Lord-TQ @madhurnalawade @AbdullaSyed-0
-/tests/fitness.mjs @Lord-TQ @AbdullaSyed-0
 /.github/ @Lord-TQ
 /CONTRIBUTING.md @Lord-TQ @madhurnalawade @AbdullaSyed-0 @shreya-at
+
+# Defaults for new files and exceptions. GitHub uses the last matching rule.
+/src/understand/ @Lord-TQ
+/src/understand/codeContract.ts @Lord-TQ @madhurnalawade @shreya-at
+/src/understand/workItems.ts @Lord-TQ @AbdullaSyed-0
+/scripts/ @Lord-TQ
+/docs/codebase* @Lord-TQ
+/docs/adaption-pilot.md @Lord-TQ
+/tests/bench/ @Lord-TQ
+/tests/*.bench.ts @Lord-TQ
+/tests/codebase* @Lord-TQ
+/tests/understand* @Lord-TQ
+/tests/multilingual.test.ts @Lord-TQ
+/tests/extraction-diagnostics.test.ts @Lord-TQ
+/tests/input-quality.test.ts @Lord-TQ
+/tests/large-input.test.ts @Lord-TQ
+/tests/meeting.test.ts @Lord-TQ
+/tests/video.test.ts @Lord-TQ
+/tests/benchmark.test.ts @Lord-TQ
+
+/projects.ts @madhurnalawade
+/projectState.ts @madhurnalawade
+/records.ts @madhurnalawade
+/store.ts @madhurnalawade
+/vault.ts @madhurnalawade
+/rotateKey.ts @madhurnalawade
+/scans.ts @madhurnalawade
+/scanWorker.ts @madhurnalawade @Lord-TQ
+/readiness.ts @madhurnalawade @AbdullaSyed-0
+/src/ontology.ts @madhurnalawade
+/docs/storage.md @madhurnalawade
+/tests/access.test.ts @madhurnalawade
+/tests/hosting.test.ts @madhurnalawade
+/tests/devServer.test.ts @madhurnalawade
+/tests/projects.test.ts @madhurnalawade
+/tests/service.ts @madhurnalawade
+/tests/submissions.test.ts @madhurnalawade
+/tests/stages.test.ts @madhurnalawade
+/tests/conflicts.test.ts @madhurnalawade
+/tests/ontology.test.ts @madhurnalawade
+/tests/release.test.ts @madhurnalawade
+/tests/readiness.test.ts @madhurnalawade @AbdullaSyed-0
+
+/src/generate/ @AbdullaSyed-0
+/src/verify/ @AbdullaSyed-0
+/tests/generate.* @AbdullaSyed-0
+/tests/verify.* @AbdullaSyed-0
+/tests/eligibility.test.ts @AbdullaSyed-0
+
+/src/*.tsx @shreya-at
+/src/import.tsx @shreya-at @Lord-TQ
+/src/api.ts @shreya-at @madhurnalawade
+/src/projectApi.ts @shreya-at @madhurnalawade
+/src/useScanner.ts @shreya-at
+/src/useStanding.ts @shreya-at
+/src/juniper.ts @shreya-at
+/src/sampleScan.json @shreya-at @Lord-TQ
+/docs/frontend.md @shreya-at
+/docs/redesign.md @shreya-at
+/docs/scan-ui.md @shreya-at
+/tests/frontend-api.test.ts @shreya-at @madhurnalawade
+/tests/*.mjs @shreya-at
+/tests/fitness.mjs @shreya-at @Lord-TQ @AbdullaSyed-0
+/tests/browser.mjs @shreya-at @Lord-TQ @madhurnalawade @AbdullaSyed-0
+/README.md @Lord-TQ @madhurnalawade @AbdullaSyed-0 @shreya-at

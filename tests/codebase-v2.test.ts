@@ -441,3 +441,28 @@ test("a declaration cannot be substituted into the API inventory", async () => {
   );
   assert.equal(codebaseSchema.safeParse({ ...a, api: ["E1"] }).success, false);
 });
+
+test("Gemini receives the route declaration relation and cannot turn it into a call", async () => {
+  const facts = signals("api.ts", "app.post('/checkout', handler)");
+  const local = mapRequest("Please add checkout", facts);
+  const id = facts.find(
+    (f) => f.kind === "api" && f.excerpt === "/checkout",
+  )!.id;
+  for (const relation of ["related-declaration", "related-call"]) {
+    let sent = "";
+    const review = await reviewCode(local, facts, {
+      consent: true,
+      provider: async (_, input) => {
+        sent = JSON.stringify(input);
+        return {
+          links: [{ id, quote: "/checkout", topic: "payment", relation }],
+        };
+      },
+    });
+    assert.match(sent, /"relation":"related-declaration"/);
+    assert.equal(
+      review.status,
+      relation === "related-call" ? "unsupported" : "reviewed",
+    );
+  }
+});

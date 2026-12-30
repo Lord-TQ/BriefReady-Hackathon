@@ -243,28 +243,49 @@ export async function ingest(
         }
         if (!e.isFile()) continue;
         try {
-          const st = await lstat(path);
+          const st = await lstat(path, { bigint: true });
           if (
             !st.isFile() ||
-            st.nlink !== 1 ||
+            st.nlink !== 1n ||
             (await realpath(path)) !== path
           ) {
             coverage.unsafe++;
             continue;
           }
-          await accept(file, st.size, async () => {
+          await accept(file, Number(st.size), async () => {
             const h = await open(path, "r");
             try {
-              const actual = await h.stat();
+              const actual = await h.stat({ bigint: true });
+              // On Windows Node 22.13 lstat can omit the volume ID. Resolve it
+              // through a second handle, checking the full NTFS file index.
+              let device = st.dev;
+              if (process.platform === "win32" && device === 0n) {
+                const check = await open(path, "r");
+                try {
+                  const other = await check.stat({ bigint: true });
+                  if (
+                    !other.isFile() ||
+                    other.nlink !== 1n ||
+                    other.ino !== st.ino ||
+                    other.size !== st.size ||
+                    !other.dev
+                  )
+                    throw Error();
+                  device = other.dev;
+                } finally {
+                  await check.close();
+                }
+              }
               if (
-                actual.dev !== st.dev ||
+                actual.dev !== device ||
+                actual.nlink !== 1n ||
                 actual.ino !== st.ino ||
                 actual.size !== st.size ||
                 !actual.isFile() ||
                 (await realpath(path)) !== path
               )
                 throw Error();
-              const b = Buffer.alloc(st.size);
+              const b = Buffer.alloc(Number(st.size));
               return b.subarray(0, (await h.read(b, 0, b.length, 0)).bytesRead);
             } finally {
               await h.close();

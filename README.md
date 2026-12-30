@@ -6,7 +6,26 @@ Turn a client message into an editable project brief, a confirmed deliverables c
 
 Use Node.js 22.13+ or 24+ and npm. From the repository root run `npm ci`, then `npm run dev`. Open [the workspace](http://127.0.0.1:4173). For a production build use `npm run build` followed by `npm start`. Stop the development server first.
 
-Pasted text, Word (DOCX), TXT, Markdown and text-layer PDFs work without an API key. Audio and images need Gemini. To enable Gemini, copy `.env.example` to `.env`, enter your own server-side Gemini key, then restart. Do not use a VITE-prefixed variable. The model can be changed via GEMINI_MODEL if the replacement supports structured multimodal responses. Each teammate should use their own credentials.
+Pasted text, Word (DOCX), TXT, Markdown and text-layer PDFs work without an API key. Audio, images, MP4 clips and scanned pages need Gemini. To enable Gemini, copy `.env.example` to `.env`, enter your own server-side key in `GEMINI_API_KEY`, then restart. Do not use a VITE-prefixed variable. The model can be changed via GEMINI_MODEL if the replacement supports structured multimodal responses. Each teammate should use their own credentials.
+
+## Projects and storage
+
+BriefReady implements Understand, Analyse, Generate and Verify (UAGV) with React, TypeScript, Vite, Express, Zod and Node's built-in SQLite. The Windows scanner was exercised on 22.13.0, 24.24.0 and 26.3.1.
+
+The server initializes the database automatically on first start. It stores saved drafts, reviewed source text, structured results, review records and scan history. Unsaved edits and original media attachments do not survive refresh. Back up the database and its key separately.
+
+- `data.local/briefready.db` is the default SQLite database. Set `DATABASE_PATH` to a persistent .db path for hosting.
+- `keys.local/database.key` is generated separately for local use. A hosted server should use `DATABASE_KEY`, 32 random bytes encoded in base64. Keep secrets out of Git and the browser bundle. Losing the key makes existing projects unreadable.
+
+AES-256-GCM protects project content at rest. The server decrypts it for authorized browsers. This is server-side encryption. IDs, timestamps, roles, counts and statuses remain visible in the database. Read [storage and key rotation](docs/storage.md) before moving an installation.
+
+A private browser cookie grants access. Owners manage participants, single-use seven-day invitations and deletion. Developers can edit, scan and send frozen review records. Clients submit requests, answer up to five questions per set and decide on shared snapshots. They cannot see working drafts, readiness or repository scans. A decision identifies the participating browser role, without verifying a person's identity. Preserve your browser data. On a stale save keep a copy of local changes before reloading. Invitation recipients need a reachable server. For hosting use HTTPS, a persistent volume and the proxy configuration in the storage guide.
+
+## Codebase intelligence
+
+In a real project select **Scan existing codebase**. Upload an authorized ZIP (up to 16 MiB) or provide a public GitHub repository URL. Scanning saves a project snapshot. Review the coverage, source lines, feature evidence and candidate files. Compare compatible snapshots from the same repository. An absent file in a partial scan may simply be uninspected. Static evidence cannot establish deployed behavior. Private tokens do not belong in the web form.
+
+For a local folder use `node --import tsx scripts/inspect-source.ts . "Add login"`. The [scanner guide](docs/codebase.md) covers ZIP and GitHub CLI usage. Scans stay deterministic by default. With separate consent Gemini can review limited allowlisted excerpts. The scanner supplies the evidence relation and rejects changed relations. Run `node --import tsx tests/codebase.bench.ts` for synthetic coverage and evidence checks.
 
 ## Start the pitch with Scope Replay
 
@@ -35,7 +54,7 @@ For a client who is elsewhere, open **Questions** and expand **Client answering 
 
 Exact answers become confirmed findings that quote the client. Vague, conditional or undecided answers stay open. The next most important questions then move up. The original request is never changed.
 
-The link carries the questions in its URL fragment, without the request or brief. Anyone with the link can read them. Nothing is stored or sent by the page. While the app runs on loopback, the link opens only on the same computer, so send **Copy questions** instead.
+The link carries the questions in its URL fragment, without the request or brief. Anyone with the link can read them. This standalone link has no shared project record. Use a project invitation for recorded answers. While the app runs on loopback, the link opens only on the same computer, so send **Copy questions** instead.
 
 ## Two-minute demo
 
@@ -57,7 +76,7 @@ Select **Attach audio, image, video or document** under the request, or under a 
 | Document | DOCX, TXT, MD, text-layer PDF up to 30 pages | Your browser |
 | Scanned PDF | PDF | Gemini |
 
-Nothing goes to Gemini until you select **Send to Gemini for transcription**, which names the files. Check the text against each source before adding it. A file that cannot be read must be retried or removed, so it is never skipped silently. In the analysis, each finding names its file and the timestamp, page or image position. Click a timestamp during review to play that part. Positions are approximate. Editing the request afterwards removes these references. The follow-up in Scope Replay does not show them.
+Attachment contents go to Gemini only when you select **Send to Gemini for transcription**, which names the files. Check the text against each source before adding it. A file that cannot be read must be retried or removed, so it is never skipped silently. In the analysis, each finding names its file and the timestamp, page or image position. Click a timestamp during review to play that part. Positions are approximate. Editing the request afterwards removes these references. The follow-up in Scope Replay does not show them.
 
 Attachments that disagree, such as two budgets, stay unclear and raise a question. So do estimates such as “around 2500 rupees” and examples such as “a website like Amazon”, which name no agreed features.
 
@@ -70,17 +89,17 @@ Attachments that disagree, such as two budgets, stay unclear and raise a questio
 | Generate | Reconcile conflicts, select domain and intent questions, rank decisions by the number of affected areas with extra weight for conflicts and urgency, then compile confirmed scope. | [Pipeline](src/pipeline.ts), [types](src/types.ts) |
 | Verify and edit | Check exact quotes, inspect sources, flag findings, edit derived text, copy and export. Unresolved fields remain “To be confirmed.” | [Workspace](src/main.tsx) |
 
-The app uses React, TypeScript, Vite, Express and Zod. It does not need a database, task queue or a separate Python service. Analysis is synchronous per request. All UI state is in memory. Copy work before refreshing.
+Analysis runs per request. The project service persists explicit saves and review activity in SQLite.
 
 Gemini analysis returns an `extractionDiagnostics` array for integration. It contains the stage, candidate and submitted quote when available, issue code, exact code-point locations, correction outcome, and whether the recorded candidate was withheld or needs human interpretation. A successful correction passed the deterministic check and still goes through semantic review. An ambiguous quote can list up to eight possible locations. The API returns the same diagnostic shape with HTTP 502 when structured output is invalid. The workspace continues to show summary warnings.
 
 ## Data handling and limitations
 
 - Local rule analysis stays in the browser. For AI mode, the source and intermediate claims go through the server to Google Gemini. A cloud file transcription is a separate action. Review provider terms and obtain consent before sending client material or recording anyone. Use synthetic examples for demos.
-- The application does not persist client history or save uploads to disk. The server uses in-memory rate limits of ten analysis requests and ten transcriptions per minute per IP. Each AI analysis normally uses two calls, with at most one extra repair call. A call that times out, meets an overloaded provider or returns an unreadable answer is retried once, so a real outage can take twice as long to report. Quota errors are not retried. Provider quotas and charges can apply.
+- Uploaded media is processed separately from the saved reviewed text. The server uses in-memory rate limits of ten analysis requests and ten transcriptions per minute per IP. Each AI analysis normally uses two calls, with at most one extra repair call. A call that times out, meets an overloaded provider or returns an unreadable answer is retried once, so a real outage can take twice as long to report. Quota errors are not retried. Provider quotas and charges can apply.
 - The default server binds to loopback. Never expose the development server publicly. For shared hosting use the production build behind authentication, HTTPS and appropriate request and spending limits. There is no built-in account system.
 - Rules are heuristic and mainly English. Relative dates, complex negotiations, speaker changes and unusual project types can be missed. Gemini can misread context, even with a second pass using the same provider. Review source passages before sending a quote. A valid substring does not guarantee correct interpretation.
-- File evidence refers to user-reviewed text. Image positions are approximate vertical locations, not bounding boxes. Only words are read from images, so a photo or mockup without text returns nothing. Word files lose images and layout. Older DOC files are not supported. No diarisation, persistent projects or direct messaging integrations. Browser recording requires microphone permission and a supported secure context. Recording stops after 60 seconds.
+- File evidence refers to user-reviewed text. Image positions are approximate vertical locations, not bounding boxes. Only words are read from images, so a photo or mockup without text returns nothing. Word files lose images and layout. Older DOC files are not supported. Speaker labels are not identity verification. There is no direct messaging integration. Browser recording requires microphone permission and a supported secure context. Recording stops after three minutes.
 - Source edits invalidate prior results. Reanalysis replaces the previous draft after a warning if edits or checked tasks exist. Copy first. Edited fields remain distinct from verified work. Markdown exports contain user-supplied text. Use a viewer with raw HTML disabled.
 
 ## Validation
@@ -106,6 +125,8 @@ Codex and Claude Code assisted with research, design, implementation and testing
 
 Next priorities are held-out evaluation with freelance developers, stronger cross-message revision tracking and better multilingual and document-region evidence.
 
-## Frontend workspace
-Use Dashboard to open a session project or try the labelled demo. Refreshing clears drafts. See the [frontend audit and phase reports](docs/frontend.md) for integration status and browser test instructions.
-Use **Views & stages** to open PRE, MID, POST or Insights. Open Juniper Studio from Projects for the demo milestone. **More exports** is on the brief. With the server running, use `node tests/lifecycle.mjs` for the lifecycle and Insights browser checks. See [frontend reports](docs/frontend.md) for integration limits.
+## Juniper Studio walkthrough
+
+Open the labelled Juniper Studio demo from Projects. In the redesigned interface, **Start walkthrough** opens the same example. In PRE, analyse the clothing site request, answer a question and review the brief. In MID, inspect the homepage and compare a payment change in Scope Replay. In POST, try the Safari bug report and open a linked support cycle. These records are fictional. Real readiness comes from the saved project service after verification, approval and dependency checks.
+
+The [frontend phase reports](docs/frontend.md) describe earlier releases. The collaboration redesign in [PR #14](https://github.com/Lord-TQ/BriefReady-Hackathon/pull/14) adds Save project, Share, Inbox, approval-aware Insights and website annotations. Some sites prevent embedding. Use the separate preview link and describe the requested change in that case. With that frontend and a running local server, run `node tests/collaboration.mjs` and `node tests/walkthrough.mjs` for the independent-browser workflow and Juniper checks.
