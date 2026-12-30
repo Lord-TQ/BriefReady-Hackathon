@@ -9,6 +9,7 @@ import {
   type RepositoryInput,
 } from "./repository";
 import { features } from "./features";
+import { changeHints } from "./changeHints";
 import { mapMultilingual } from "./relevance";
 import { reviewCode, type ReviewOptions } from "./codeReview";
 import type { Claim } from "../types";
@@ -138,8 +139,10 @@ export async function inspectRepository(
     rejected
   );
   const mapping = mapMultilingual(request, observed, options.claims);
+  const hints = changeHints(request, mapping, observed, bounded || !files.size);
   const review = await reviewCode(mapping, observed, options);
   const warnings = [
+    ...hints,
     "Static evidence only. Runtime functionality and deployed configuration are unverified.",
     "Only selected production file types are inspected. Tests and private paths are excluded.",
   ];

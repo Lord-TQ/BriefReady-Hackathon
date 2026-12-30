@@ -1,4 +1,9 @@
 const packages: Record<string, string> = {
+  "@prisma/client": "Prisma",
+  prisma: "Prisma",
+  sqlalchemy: "SQLAlchemy",
+  "drizzle-orm": "Drizzle",
+  redis: "Redis",
   react: "React",
   "react-native": "React Native",
   next: "Next.js",
@@ -99,8 +104,15 @@ export function stack(file: string, lines: string[]) {
         ? "PHP"
         : "";
   if (runtime) add(runtime, base, 1, "path");
-  if (/^(?:Dockerfile|(?:docker-)?compose\.ya?ml)$/.test(base))
-    add("Docker", base, 1, "path");
+  if (/^(?:Dockerfile|(?:docker-)?compose\.ya?ml)$/.test(base)) {
+    const ix = lines.findIndex((l) =>
+      base === "Dockerfile"
+        ? /^\s*FROM\s+/i.test(l)
+        : /^\s*services\s*:/.test(l),
+    );
+    if (ix >= 0)
+      add("Docker", lines[ix].trim().split(/\s+/)[0], ix + 1, "configuration");
+  }
   if (
     /^(?:vercel\.json|netlify\.toml|Dockerfile|.*\.config\.[cm]?[jt]s|.*compose\.ya?ml)$/.test(
       base,
@@ -162,6 +174,7 @@ export function stack(file: string, lines: string[]) {
     for (let ref of refs) {
       ref = ref.replace(/^node_modules\//, "").replace(/:$/, "");
       const key = ref.toLowerCase();
+      if (key === "node:sqlite") add("SQLite", ref, i + 1, method);
       let dep = key.split(/[/:]/)[0];
       if (key.startsWith("@"))
         dep = key

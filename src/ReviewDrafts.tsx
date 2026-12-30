@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Button, Empty } from "./ui";
 import type { Claim } from "./types";
 type Proposal = { choice: string; comment: string };
-export function useReviewDrafts() {
-  const [notes, setNotes] = useState<Record<string, Proposal>>({});
+export function useReviewDrafts(initial: Record<string, Proposal> = {}) {
+  const [notes, setNotes] = useState<Record<string, Proposal>>(initial);
   function change(key: string, proposal: Proposal) {
     setNotes((previous) => ({ ...previous, [key]: proposal }));
   }

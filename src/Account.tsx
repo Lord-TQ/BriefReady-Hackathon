@@ -62,8 +62,9 @@ export function Account() {
       <Card>
         <h2>Privacy and data</h2>
         <p>
-          Projects, sources and approval drafts stay in this tab until refresh.
-          There is no cloud save, private account or shared access control.
+          Scanning saves the current draft, reviewed source text and scan
+          evidence on the server. Reopen through Projects in the same browser.
+          Clearing cookies can lose access. Other changes are session only.
         </p>
         <h3>Optional processing</h3>
         <p>
@@ -73,8 +74,8 @@ export function Account() {
           permission from everyone before recording.
         </p>
         <p>
-          Repository controls are previews. They do not connect to GitHub or
-          upload a ZIP.
+          Only submit public repositories or ZIP archives you may share with
+          this server. Scanning uses local rules without sending code to Gemini.
         </p>
         <h3>Keep or clear your work</h3>
         <p>

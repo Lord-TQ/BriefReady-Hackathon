@@ -104,3 +104,40 @@
 .milestones li:last-child {
   padding-bottom: 0;
 }
+
+.scan-input fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 14px 0;
+}
+.scan-input label {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+}
+.scan-input input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #83988d;
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+}
+.scan-input button {
+  margin: 4px 4px 4px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.scan-input,
+.scan {
+  overflow-wrap: anywhere;
+}
+.scan code {
+  white-space: pre-wrap;
+}
+.scan-input [role="alert"] {
+  color: #9b392c;
+}

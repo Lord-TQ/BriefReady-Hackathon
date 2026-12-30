@@ -53,19 +53,137 @@ export function Insights(props: Props) {
     </main>
   );
 }
-function Codebase({ result }: Props) {
-  const [problem, setProblem] = useState("");
-  const context = result?.codebaseContext;
-  const live = context?.request === result?.source ? context : undefined;
+function Codebase({
+  result,
+  request,
+  scanner: q,
+  projectName,
+  isSample,
+  saved,
+}: Props) {
+  const live = q.scan;
+  const stale = live && live.request !== (result?.source ?? request);
   const [example, setExample] = useState(false);
   const scan = example ? (sample.current as CodebaseContext) : live;
   return (
     <div className="role-layout">
+      <div className="role-stack scan-input">
+        <Card>
+          <h2>Connect a repository</h2>
+          {isSample ? (
+            <Empty>Open a non-demo project to scan your source.</Empty>
+          ) : (
+            <>
+              <p>
+                <Badge>
+                  {saved
+                    ? "Server project · " + saved.id.slice(0, 8)
+                    : "New server project"}
+                </Badge>{" "}
+                {projectName}
+              </p>
+              <p>
+                Start scan saves the current request, reviewed text, analysis
+                and draft notes on this server, then saves scan evidence. Only
+                share authorized code. Remove secrets first. Gemini code review
+                is off.
+              </p>
+              <fieldset disabled={!!q.busy}>
+                <label>
+                  Public GitHub repository
+                  <input
+                    type="url"
+                    value={q.url}
+                    onChange={(e) => q.setUrl(e.target.value)}
+                    placeholder="https://github.com/owner/repo"
+                  />
+                </label>
+                <small>
+                  Private GitHub access is unavailable. Use an authorized ZIP
+                  instead.
+                </small>
+                <label>
+                  Source ZIP · 16 MiB maximum
+                  <input
+                    type="file"
+                    accept=".zip"
+                    onChange={(e) => {
+                      const f = e.currentTarget.files?.[0];
+                      if (f) q.setFile(f);
+                      e.currentTarget.value = "";
+                    }}
+                  />
+                </label>
+                {q.file && (
+                  <p>
+                    {q.file.name} · {q.file.size.toLocaleString()} bytes{" "}
+                    <Button onClick={() => q.setFile()}>Remove ZIP</Button>
+                  </p>
+                )}
+                {q.invalid && <p role="alert">{q.invalid}</p>}
+                <Button
+                  className="primary"
+                  disabled={!q.ready || !!q.busy}
+                  onClick={() => {
+                    setExample(false);
+                    void q.start();
+                  }}
+                >
+                  {q.error ? "Retry scan" : "Start scan"}
+                </Button>
+              </fieldset>
+              <p role="status">
+                {q.busy ||
+                  q.notice ||
+                  (!q.error && !q.ready
+                    ? "Choose a ZIP or enter a public repository."
+                    : "")}
+              </p>
+              {q.error && <p role="alert">{q.error}</p>}
+              {q.busy.includes("inspecting") && (
+                <Button onClick={q.cancel}>Stop waiting</Button>
+              )}
+              {saved && (
+                <>
+                  <Button
+                    disabled={!!q.busy}
+                    onClick={() => {
+                      setExample(false);
+                      void q.load(saved.id);
+                    }}
+                  >
+                    Refresh saved scans
+                  </Button>
+                  {q.history.map((h) => (
+                    <Button
+                      key={h.number}
+                      disabled={!!q.busy}
+                      onClick={() => {
+                        setExample(false);
+                        void q.load(saved.id, h.number);
+                      }}
+                    >
+                      Scan {h.number} · {h.repository.id} ·{" "}
+                      {new Date(h.createdAt).toLocaleString()}
+                    </Button>
+                  ))}
+                </>
+              )}
+            </>
+          )}
+        </Card>
+      </div>
       <div className="role-stack">
         <Card>
           <h2>Repository evidence</h2>
+          {!example && stale && (
+            <p role="alert">
+              Earlier request · Start a new scan to update matches. The findings
+              below describe the saved request.
+            </p>
+          )}
           {!live && <p>No scan is attached to this request.</p>}
-          <Button onClick={() => setExample(!example)}>
+          <Button disabled={!!q.busy} onClick={() => setExample(!example)}>
             {example ? "Close demo scan" : "View demo scan"}
           </Button>
           {example && (
@@ -101,47 +219,33 @@ function Codebase({ result }: Props) {
           </Card>
         )}
       </div>
-      <Card>
-        <h2>Connect a repository</h2>
-        <Empty>
-          Secure ingestion is awaiting the project API. Inputs stay on this
-          device. No scan will run.
-        </Empty>
-        <label>
-          Public GitHub repository
-          <input type="url" placeholder="https://github.com/owner/repo" />
-        </label>
-        <Button disabled>Authorize private GitHub</Button>
-        <label>
-          Source ZIP · 16 MiB maximum
-          <input
-            type="file"
-            accept=".zip"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              setProblem(
-                file &&
-                  (!file.name.toLowerCase().endsWith(".zip") ||
-                    file.size > 16777216 ||
-                    !file.size)
-                  ? "Choose a nonempty ZIP up to 16 MiB."
-                  : "",
-              );
-            }}
-          />
-        </label>
-        {problem && <p role="alert">{problem}</p>}
-        <label className="scan-consent">
-          <input disabled type="checkbox" />
-          Allow selected source fragments to go to Gemini
-        </label>
-        <Button disabled>Start scan</Button>
-      </Card>
     </div>
   );
 }
 function Scan({ scan: s }: { scan: CodebaseContext }) {
   const refs = new Map(s.observed.map((f) => [f.id, f]));
+  const languages: Record<string, string> = {
+    ts: "TypeScript",
+    tsx: "TypeScript",
+    js: "JavaScript",
+    jsx: "JavaScript",
+    mjs: "JavaScript",
+    cjs: "JavaScript",
+    py: "Python",
+    java: "Java",
+    php: "PHP",
+    sql: "SQL",
+    dart: "Dart",
+    vue: "Vue",
+    svelte: "Svelte",
+  };
+  const detected = [
+    ...new Set(
+      s.inventory
+        .map((x) => languages[x.file.split(".").pop()!.toLowerCase()])
+        .filter(Boolean),
+    ),
+  ];
   const groups: [string, string[]][] = [
     ["Technologies", s.technology],
     ["Architecture", s.architecture],
@@ -158,7 +262,17 @@ function Scan({ scan: s }: { scan: CodebaseContext }) {
         {s.coverage.eligible} eligible files inspected · {s.coverage.limited}{" "}
         limited · {s.coverage.unreadable} unreadable
       </p>
-      <p>{s.request}</p>
+      <p>Languages by extension · {detected.join(", ") || "Undetermined"}</p>
+      <p>
+        Excluded · {s.coverage.excluded} · Unsupported ·{" "}
+        {s.coverage.unsupported} · Partial · {s.coverage.partial}
+      </p>
+      <h3>Requested changes</h3>
+      <p>{s.request || "No request at scan time"}</p>
+      <p>
+        {s.scope} · {s.intents.join(" · ")}
+      </p>
+      <h3>Observed source</h3>
       {groups.map(([title, ids]) => (
         <details key={title}>
           <summary>
@@ -169,7 +283,7 @@ function Scan({ scan: s }: { scan: CodebaseContext }) {
             return (
               f && (
                 <article key={id}>
-                  <strong>{f.value}</strong> · {f.method}
+                  <strong>{f.value}</strong> · {f.method} · {f.strength}
                   <small>
                     {f.file}
                     {f.line ? " · Line " + f.line : " · Path"}
@@ -201,7 +315,13 @@ function Scan({ scan: s }: { scan: CodebaseContext }) {
             {!m.matches.length && <p>No matching evidence.</p>}
             {m.matches.map((r) => (
               <p key={r.file}>
-                {r.file} · {r.score} / 100
+                {r.file} · Rank score {r.score} / 100
+                <br />
+                {r.evidence
+                  .map((id) => refs.get(id))
+                  .filter(Boolean)
+                  .map((f) => f!.value + " · line " + f!.line)
+                  .join(", ")}
                 <br />
                 {r.reason}
               </p>

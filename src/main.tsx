@@ -1,3 +1,4 @@
+import { useScanner } from "./useScanner";
 import { juniper } from "./juniper";
 import { configuration, review, ServiceError } from "./api";
 import { Skeleton, ErrorMessage } from "./ui";
@@ -80,22 +81,23 @@ function App({
   initialText: string;
   update: (count?: number) => void;
 }) {
-  const drafts = useReviewDrafts();
+  const stored = session.saved?.state;
+  const drafts = useReviewDrafts(stored?.drafts);
   const reviewGrid = useRef<HTMLDivElement>(null);
   const [demo, setDemo] = useState(false);
-  const [followupDraft, setFollowupDraft] = useState("");
+  const [followupDraft, setFollowupDraft] = useState(stored?.followup ?? "");
   const [replayOpen, setReplayOpen] = useState(false);
   function openReplay() {
     setStep(3);
     setReplayOpen(true);
   }
   const [version, setVersion] = useState(0);
-  const [flagged, setFlagged] = useState<string[]>([]);
-  const [skipped, setSkipped] = useState<string[]>([]),
-    [fresh, setFresh] = useState<string[]>([]),
+  const [flagged, setFlagged] = useState<string[]>(stored?.flagged ?? []);
+  const [skipped, setSkipped] = useState<string[]>(stored?.skipped ?? []),
+    [fresh, setFresh] = useState<string[]>(stored?.fresh ?? []),
     [past, setPast] = useState<
       { result: Result; flagged: string[]; edits: Record<string, string> }[]
-    >([]);
+    >(stored?.past ?? []);
   function restart() {
     setSkipped([]);
     setFresh([]);
@@ -103,13 +105,15 @@ function App({
   }
   // Set while the request still matches its attachments.
   const [origin, setOrigin] = useState<Part[] | undefined>(
-      session.isSample ? juniper : undefined,
+      session.isSample ? juniper : stored?.origin,
     ),
-    [previousOrigin, setPreviousOrigin] = useState<Part[]>();
+    [previousOrigin, setPreviousOrigin] = useState<Part[]|undefined>(
+      stored?.previousOrigin,
+    );
   const names = (parts: Part[]) => parts.map((p) => p.name).join(", ");
-  const [source, setSource] = useState(initialText),
-    [sourceRevision, setSourceRevision] = useState(0),
-    [result, setResult] = useState<Result>(),
+  const [source, setSource] = useState(stored?.source ?? initialText),
+    [sourceRevision, setSourceRevision] = useState(stored?.sourceRevision ?? 0),
+    [result, setResult] = useState<Result|undefined>(stored?.result),
     [step, setStep] = useState(0);
   const [ai, setAI] = useState(false),
     [available, setAvailable] = useState(false),
@@ -126,13 +130,20 @@ function App({
     [help, setHelp] = useState(false),
     [focus, setFocus] = useState<Claim>(),
     [filter, setFilter] = useState<Status>();
-  const [edits, setEdits] = useState<Record<string, string>>({}),
-    [checked, setChecked] = useState<string[]>([]);
+  const [edits, setEdits] = useState<Record<string, string>>(
+      stored?.edits ?? {},
+    ),
+    [checked, setChecked] = useState<string[]>(stored?.checked ?? []);
   const [notice, setNotice] = useState(""),
     [manual, setManual] = useState(""),
     [tab, setTab] = useState(0);
   const box = useRef<HTMLTextAreaElement>(null),
-    run = useRef(0),
+    run = useRef(
+      Math.max(
+        stored?.sourceRevision ?? 0,
+        stored?.result?.sourceRevision ?? 0,
+      ),
+    ),
     timer = useRef<number>(0);
   const [configFailed, setConfigFailed] = useState(false);
   const [attempt, retryConfig] = useState(0);
@@ -412,6 +423,26 @@ function App({
     setFollowupDraft("");
     setReplayOpen(false);
   }
+  const scanner = useScanner(
+    session.projectName,
+    {
+      source,
+      sourceRevision,
+      origin,
+      previousOrigin,
+      result: current ? result : undefined,
+      flagged,
+      checked,
+      skipped,
+      fresh,
+      edits,
+      past,
+      drafts: drafts.notes,
+      followup: followupDraft,
+    },
+    session.saved,
+    session.onSaved,
+  );
   function inspect(c: Claim) {
     setFilter(undefined);
     setFocus(c);
@@ -450,6 +481,18 @@ function App({
           </div>
         </header>
         <main className="wrap">
+          {!session.isSample && (
+            <button
+              className="quiet"
+              onClick={() => session.navigate("Insights")}
+            >
+              {scanner.scan
+                ? scanner.scan.request === (current ? result?.source : source)
+                  ? "View codebase evidence"
+                  : "Request changed · Rescan codebase"
+                : "Scan existing codebase"}
+            </button>
+          )}
           {session.previous && (
             <button className="quiet parent-cycle" onClick={session.previous}>
               <ArrowLeft />
@@ -1270,6 +1313,7 @@ function App({
       </div>
       <div>
         <RoleViews
+          scanner={scanner}
           {...session}
           result={current ? result : undefined}
           request={source}
