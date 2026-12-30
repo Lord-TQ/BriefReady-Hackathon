@@ -98,3 +98,26 @@ for (const rejected of [false, true]) {
     assert.match(proposal.reply, /checkout/i);
   });
 }
+
+test("a broad Outlook citation cannot hide a separate checkout repair", async () => {
+  const result = await semantic(source, async (_, input) =>
+    Object.hasOwn(input as object, "claims")
+      ? { reject: [], omitted: false }
+      : [
+          {
+            category: "Feature",
+            value: "Outlook login",
+            quote: source,
+            status: "Confirmed",
+            reason: "",
+            question: "",
+          },
+        ],
+  );
+  const changes = compare(
+    analyse(original).claims,
+    replayFindings(original, source, result.claims),
+  );
+  assert.match(changes.map((c) => c.next.value).join(" / "), /checkout/i);
+  assert.ok(changes.some((c) => c.kind === "Scope conflict" && !c.allow));
+});

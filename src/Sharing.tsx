@@ -1,3 +1,9 @@
+import {
+  GuidancePanel,
+  UnderstandingFields,
+  understandingResponse,
+  type Guidance,
+} from "./Guidance";
 import { SiteReview } from "./SiteReview";
 import { SubmitFeedback, CopyText } from "./Feedback";
 import { useState, useEffect } from "react";
@@ -21,6 +27,9 @@ type RecordView = {
     brief?: { title: string; body: string }[];
     edits?: Record<string, string>;
     questions?: Ask[];
+    understanding?: Guidance["checks"];
+    guidance?: boolean;
+    evidence?: Claim["evidence"];
     unresolved?: string[];
     text?: string;
     note?: string;
@@ -204,6 +213,19 @@ export function Rows({
               </Button>
             )}
           <p>{detail.content.recommendation}</p>
+          {detail.content.guidance && (
+            <>
+              <p>
+                Technical option only · Any scope change requires separate
+                approval.
+              </p>
+              {detail.content.evidence?.map((e, i) => (
+                <p key={i}>
+                  <q>{e.quote}</q>
+                </p>
+              ))}
+            </>
+          )}
           {detail.content.followup && (
             <p>Proposed change · {detail.content.followup}</p>
           )}
@@ -238,11 +260,20 @@ export function Rows({
           {detail.content.questions &&
             (client && detail.status === "pending" ? (
               <>
-                <AnswerFields
-                  list={detail.content.questions}
-                  answers={answers}
-                  onChange={fill}
-                />
+                {detail.content.understanding ? (
+                  <UnderstandingFields
+                    key={detail.number}
+                    checks={detail.content.understanding}
+                    answers={answers}
+                    onChange={fill}
+                  />
+                ) : (
+                  <AnswerFields
+                    list={detail.content.questions}
+                    answers={answers}
+                    onChange={fill}
+                  />
+                )}
                 <Button
                   disabled={
                     busy || !Object.values(answers).some((x) => x.trim())
@@ -257,10 +288,46 @@ export function Rows({
                 {detail.content.questions.map((q) => (
                   <p key={q.id}>
                     {q.question} ·{" "}
-                    {detail.reply?.answers?.[q.id] || "Awaiting response"}
+                    {detail.content.understanding
+                      ? understandingResponse(
+                          detail.reply?.answers?.[q.id],
+                        )?.outcome.replaceAll("_", " ") || "Awaiting response"
+                      : detail.reply?.answers?.[q.id] || "Awaiting response"}
+                    {detail.content.understanding &&
+                      understandingResponse(detail.reply?.answers?.[q.id])
+                        ?.correction && (
+                        <q>
+                          {
+                            understandingResponse(detail.reply?.answers?.[q.id])
+                              ?.correction
+                          }
+                        </q>
+                      )}
                   </p>
                 ))}
-                {apply &&
+                {load &&
+                  detail.content.understanding &&
+                  detail.reply?.answers &&
+                  Object.values(detail.reply.answers).some(
+                    (value) => understandingResponse(value)?.correction,
+                  ) && (
+                    <Button
+                      onClick={() =>
+                        load(
+                          Object.values(detail.reply!.answers!)
+                            .flatMap(
+                              (value) =>
+                                understandingResponse(value)?.correction ?? [],
+                            )
+                            .join("\n"),
+                        )
+                      }
+                    >
+                      Review client corrections
+                    </Button>
+                  )}
+                {!detail.content.understanding &&
+                  apply &&
                   detail.status === "answered" &&
                   detail.reply?.answers && (
                     <Button
@@ -498,6 +565,7 @@ export function Sharing({
         </Button>
       )}
       <p role="status">{busy ? "Saving…" : msg}</p>
+      {session.saved && <GuidancePanel id={session.saved.id} onShared={say} />}
       {session.saved && (
         <Rows
           id={session.saved.id}

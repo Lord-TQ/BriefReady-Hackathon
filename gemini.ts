@@ -667,7 +667,8 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
           c.evidence.some(
             (e) =>
               e.start < local.evidence[0].end &&
-              e.end > local.evidence[0].start,
+              e.end > local.evidence[0].start &&
+              restates(c.value, local),
           ),
       )
     )
@@ -684,9 +685,14 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
   }
   // Clauses with preservation conditions can be too complex for local task
   // extraction. Offer their literal wording as an unresolved question only.
-  for (const part of source.matchAll(/[^.!?;\n]+/g)) {
-    const quote = part[0].trim();
-    if (!/\b(?:fix|repair|speed up|optimise|optimize|improve)\b/i.test(quote))
+  for (const part of source.matchAll(
+    /(?:^|[.!?;\n]|\band\s+)((?:(?!\band\s+(?:fix|repair|speed up|optimise|optimize|improve)\b)[^.!?;\n])+)/gi,
+  )) {
+    const quote = part[1].trim();
+    if (
+      quote.length > 500 ||
+      !/\b(?:fix|repair|speed up|optimise|optimize|improve)\b/i.test(quote)
+    )
       continue;
     const evidence = span(source, part.index! + part[0].indexOf(quote), quote);
     if (
@@ -694,7 +700,15 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
         (c) =>
           ["Feature", "Deliverable", "Scope"].includes(c.category) &&
           c.evidence.some(
-            (e) => e.start < evidence.end && e.end > evidence.start,
+            (e) =>
+              e.start < evidence.end &&
+              e.end > evidence.start &&
+              (quote.includes(e.quote) ||
+                restates(c.value, {
+                  ...c,
+                  value: quote,
+                  evidence: [evidence],
+                })),
           ),
       )
     )
@@ -726,64 +740,86 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
         .filter((q): q is string => !!q),
     ),
   ].slice(0, 25);
-  const review = await call(
-    policy +
-      reviewPolicy +
-      "Independently read the original. In reject, return only the supplied claim indices (0-based) for claims whose exact quote and surrounding context do not support the value, category or status. Never put a question index in reject. Omit a translation when its question is unsupported. Check revisions, numeric consistency, approvals, existing vs requested work, conditions, speaker, uncertainty, exclusions and all client tasks. A vague word can coexist with a clear task. Unmeasured quality goals belong in Unclear. A deliverable and its deadline are separate facts. Set omitted true if any material work was missed.",
-    {
-      source,
-      questions: questions.map((question, index) => ({ index, question })),
-      claims: claims.map(
-        ({ category, value, status, question, evidence }, index) => ({
-          category,
-          value,
-          quote: evidence[0].quote,
-          status,
-          question,
-          index,
-        }),
-      ),
-    },
-    {
-      type: "OBJECT",
-      properties: {
-        reject: { type: "ARRAY", items: { type: "INTEGER" } },
-        omitted: { type: "BOOLEAN" },
-        language: { type: "STRING" },
-        translations: {
-          type: "ARRAY",
-          items: {
-            type: "OBJECT",
-            properties: {
-              index: { type: "INTEGER" },
-              text: { type: "STRING" },
+  const requestReview = (retry = false) =>
+    call(
+      policy +
+        reviewPolicy +
+        "Independently read the original. In reject, return only the supplied claim indices (0-based) for claims whose exact quote and surrounding context do not support the value, category or status. Never put a question index in reject. Omit a translation when its question is unsupported. Check revisions, numeric consistency, approvals, existing vs requested work, conditions, speaker, uncertainty, exclusions and all client tasks. A vague word can coexist with a clear task. Unmeasured quality goals belong in Unclear. A deliverable and its deadline are separate facts. Set omitted true if any material work was missed." +
+        (claims.length
+          ? " The only valid rejection indices are 0 through " +
+            (claims.length - 1) +
+            "."
+          : " There are no claims. The reject array must be empty.") +
+        (retry
+          ? " The previous review referenced an invalid index. Use the supplied claim indices only."
+          : ""),
+      {
+        source,
+        questions: questions.map((question, index) => ({ index, question })),
+        claims: claims.map(
+          ({ category, value, status, question, evidence }, index) => ({
+            category,
+            value,
+            quote: evidence[0].quote,
+            status,
+            question,
+            index,
+          }),
+        ),
+      },
+      {
+        type: "OBJECT",
+        properties: {
+          reject: {
+            type: "ARRAY",
+            maxItems: claims.length,
+            items: {
+              type: "INTEGER",
+              minimum: 0,
+              ...(claims.length && { maximum: claims.length - 1 }),
             },
-            required: ["index", "text"],
+          },
+          omitted: { type: "BOOLEAN" },
+          language: { type: "STRING" },
+          translations: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                index: { type: "INTEGER" },
+                text: { type: "STRING" },
+              },
+              required: ["index", "text"],
+            },
           },
         },
+        required: ["reject", "omitted", "language", "translations"],
       },
-      required: ["reject", "omitted", "language", "translations"],
-    },
-  );
-  const reviewResult = z
-    .object({
-      reject: z.array(z.number().int().nonnegative()),
-      omitted: z.boolean(),
-      language: z
-        .string()
-        .regex(/^[a-z]{2,3}(-[a-z]{2,8})*$/i)
-        .catch("und"),
-      translations: z
-        .array(
-          z.object({
-            index: z.number().int().nonnegative(),
-            text: z.string().trim().min(1).max(599),
-          }),
-        )
-        .max(25)
-        .catch([]),
-    })
-    .safeParse(review);
+    );
+  const reviewSchema = z.object({
+    reject: z.array(z.number().int().nonnegative()),
+    omitted: z.boolean(),
+    language: z
+      .string()
+      .regex(/^[a-z]{2,3}(-[a-z]{2,8})*$/i)
+      .catch("und"),
+    translations: z
+      .array(
+        z.object({
+          index: z.number().int().nonnegative(),
+          text: z.string().trim().min(1).max(599),
+        }),
+      )
+      .max(25)
+      .catch([]),
+  });
+  let reviewResult = reviewSchema.safeParse(await requestReview());
+  if (
+    reviewResult.success &&
+    reviewResult.data.reject.some((index) => index >= claims.length)
+  ) {
+    reviewResult = reviewSchema.safeParse(await requestReview(true));
+  }
   if (!reviewResult.success)
     throw invalidOutput("review", schemaMessage(reviewResult.error));
   const { reject, omitted, language, translations } = reviewResult.data;
@@ -860,10 +896,27 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
       if (
         local.status === "Missing" ||
         !local.evidence.length ||
-        ["Context", "Scope"].includes(local.category)
+        local.category === "Context"
       )
         continue;
       const ev = local.evidence[0];
+      // Preserve an exact payment condition or negation when the local parser
+      // can anchor it but cannot safely decide whether work was authorized.
+      if (
+        local.category === "Scope" &&
+        (ev.quote !== local.value ||
+          ev.quote.length > 320 ||
+          !(
+            purchaseWords.test(ev.quote) ||
+            /\b(?:checkout|payment|Stripe)\b/i.test(ev.quote)
+          ) ||
+          !(
+            nativeNegative.test(ev.quote) ||
+            nativeCondition.test(ev.quote) ||
+            nativeTentative.test(ev.quote)
+          ))
+      )
+        continue;
       if (
         kept.some(
           (c) =>

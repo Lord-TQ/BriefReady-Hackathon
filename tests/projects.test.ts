@@ -916,6 +916,41 @@ test("an uploaded codebase is scanned, saved, compared and kept from the client"
       [1, 1],
     ],
   );
+  const impactPath = at + "/scans/1/impact";
+  const impactRequest = {
+    snapshot: first.body.context.repository.snapshot,
+    followup: "Remove dashboard.",
+  };
+  const impact = await developer.call("POST", impactPath, impactRequest);
+  assert.equal(impact.status, 200);
+  assert.equal(impact.body.items[0].change.action, "Remove");
+  assert.ok(impact.body.items[0].evidence.length);
+  assert.equal(
+    (await client.call("POST", impactPath, impactRequest)).status,
+    403,
+  );
+  assert.equal(
+    (await stranger.call("POST", impactPath, impactRequest)).status,
+    404,
+  );
+  assert.equal(
+    (
+      await owner.call("POST", impactPath, {
+        ...impactRequest,
+        snapshot: "0".repeat(64),
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await owner.call("POST", impactPath, {
+        ...impactRequest,
+        evidence: ["E1"],
+      })
+    ).status,
+    400,
+  );
   const changes = await owner.call(
     "GET",
     at + "/scans/compare?before=1&after=2",

@@ -65,3 +65,49 @@ test("a rejected hallucination stays inspectable without becoming actionable", a
     ),
   );
 });
+
+test("omission fallback keeps extra tasks and supported mixed-language constraints review-only", async () => {
+  const cases = [
+    [
+      "Build a website. Add a contact form. Add Google login. No Stripe checkout. Prototype by 10 February 2027. Budget ₹25,000.",
+      [
+        /contact form/i,
+        /Google login/i,
+        /Stripe checkout/i,
+        /10 February/i,
+        /25,000/,
+      ],
+    ],
+    [
+      "Build a gallery. Budget ₹25,000. पेमेंट नहीं चाहिए।",
+      [/25,000/, /पेमेंट नहीं चाहिए/],
+    ],
+    [
+      "Build a gallery. Budget ₹25,000. जर मंजुरी मिळाली तर checkout जोडा.",
+      [/25,000/, /जर मंजुरी मिळाली तर checkout जोडा/],
+    ],
+    [
+      "Build a gallery. Budget ₹25,000. Shayad Stripe checkout add karo.",
+      [/25,000/, /Shayad Stripe checkout add karo/],
+    ],
+  ] as const;
+  for (const [source, expected] of cases) {
+    const result = await semantic(source, async (_, input) =>
+      Object.hasOwn(input as object, "claims")
+        ? { reject: [], omitted: true }
+        : [],
+    );
+    for (const expression of expected) {
+      const recovered = result.claims.find(
+        (c) =>
+          c.evidence.some((e) => expression.test(e.quote)) &&
+          c.withheld === "human_review",
+      );
+      assert.ok(recovered, String(expression));
+      assert.ok(recovered.evidence.every((e) => anchored(source, e)));
+    }
+    assert.ok(
+      !tasks(result.claims).some((c) => /Stripe|checkout/i.test(c.value)),
+    );
+  }
+});

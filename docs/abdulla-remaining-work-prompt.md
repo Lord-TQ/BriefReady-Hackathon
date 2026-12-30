@@ -31,3 +31,21 @@ Continue on branch `generate-verify/pr13-review` in `Lord-TQ/BriefReady-Hackatho
 - Do not modify another owner's files or APIs without coordination and a concrete integration need.
 - Use Abdulla Syed's verified Git identity for commits. Push only the task branch, never `main`; do not force-push. Request review and do not merge the pull request yourself.
 - Keep this prompt updated as tasks are completed. Report actual changed files, tests, build, live results, limitations, commit, branch and PR link.
+
+## Follow-up implementation
+
+- Preserve a separate repair when a broad citation overlaps multiple tasks. Grounded repair candidates still go through independent review. Recover literal payment negations, conditions and uncertainty for human review when the reviewer flags omissions.
+- Developers can load guidance from a saved analysis, share one technical option as an assumption and send up to five understanding checks. Responses use the project’s authenticated records. The server vouches for the frozen basis and rejects stale or malformed responses. Confirming an option or interpretation does not approve deliverables.
+- A client correction is saved exactly as supplied in the response. The owner or developer can open it from Inbox in Scope Replay, compare with original evidence and share a fresh scope revision. The original approved scope stays available. A response without a correction stays as feedback in the inbox.
+- Project teams can request codebase questions and impact from a saved scan. The server loads the existing scan, checks the repository snapshot and saved request, and returns source-backed suggestions. Partial coverage preserves uncertainty. The technical handoff is developer-facing and clients cannot retrieve it. This path does not send source to Gemini.
+- Existing readiness regressions cover independent tasks, hard and soft edges, cycles, mismatched relationships, approval revocation and stale approvals. The follow-up uses the existing server-authoritative readiness path.
+
+### Verification
+
+The fixed eight-case local holdout scored 14 of 17 requirements, 9 of 10 work items and 4 of 5 exclusions recalled. All 26 emitted quotes were anchored. 20 of 25 scored quotes supported the finding. Uncertainty precision was 2 of 8 and recall was 2 of 3. The four omission fixtures cover 11 selected task, date, budget, negation and conditional passages as review-only findings. These fixtures have uneven language and domain coverage.
+
+The first live holdout verified seven of eight cases. The reviewer intermittently returned a rejection index outside the claim list for the Hindi conditional request. The review schema now bounds rejection indices and the application retries an invalid reference once before failing closed. Three repeat requests completed with the conditional work still unclear.
+
+The corrected live run returned all eight verified results with no provider errors reported. It matched 13 of 17 expected requirements (13 of 15 predicted), 7 of 10 work items, and 4 of 5 exclusions. All 30 quotes anchored and 19 of 25 scored quotes supported their claims. The three expected uncertainty targets appeared among 11 uncertainty predictions. Completion counts are separate from coverage and correctness.
+
+The production build and 366 automated tests passed. Three consecutive live mixed-task Scope Replay runs on the follow-up retained slow checkout as a blocked conflict and preserved the prior exclusion. The live fitness and screenshot workflows passed. The new developer/client browser test covered options, assumptions, understanding feedback, saved corrections and replay. A disposable integration checkout also passed Juniper and the guidance flow after resolving import and question-rendering conflicts with PR #17 in Insights and Sharing. That checkout was used for testing. The follow-up branch contains Abdulla's original PR and these engine changes.
