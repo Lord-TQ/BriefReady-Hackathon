@@ -1,7 +1,7 @@
 import { useRef, useEffect, type ComponentProps, type ReactNode } from "react";
 type Content = { children: ReactNode };
 export function Button(props: ComponentProps<"button">) {
-  return <button type="button" className="action" {...props} />;
+  return <button type="button" className="product-button" {...props} />;
 }
 export function Card({ children }: Content) {
   return <section className="surface">{children}</section>;

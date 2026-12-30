@@ -7,7 +7,7 @@
   --pad: clamp(16px, 3vw, 30px);
   background: var(--paper);
 }
-.action,
+.product-button,
 .project-nav button {
   padding: 10px 13px;
   border: 1px solid var(--line);
@@ -15,8 +15,8 @@
   background: white;
   min-height: 40px;
 }
-.action:hover,
-.action[aria-pressed="true"],
+.product-button:hover,
+.product-button[aria-pressed="true"],
 .project-nav button:hover,
 .project-nav button[aria-current] {
   background: var(--wash);
@@ -261,4 +261,11 @@ progress {
 .review-detail p {
   margin: 6px 0;
   white-space: pre-wrap;
+}
+.source-citation {
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.source-citation small {
+  margin-bottom: 4px;
 }

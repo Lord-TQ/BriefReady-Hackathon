@@ -763,7 +763,12 @@ function App({
                   {result.mode} ·{" "}
                   {result.language && (
                     <span>
-                      Detected language · <bdi>{result.language}</bdi>
+                      Detected language ·{" "}
+                      <bdi>
+                        {result.language === "und"
+                          ? "Mixed or undetermined"
+                          : result.language}
+                      </bdi>
                     </span>
                   )}{" "}
                   {ai && result.mode.startsWith("Gemini")
@@ -805,6 +810,13 @@ function App({
                         {previousOrigin ? "Reviewed text" : "Original request"}
                         {result.request && " and client answers"}
                       </h2>
+                      <small>
+                        Source revision{" "}
+                        {result.sourceRevision ?? sourceRevision} ·{" "}
+                        {result.language && result.language !== "und"
+                          ? result.language
+                          : "Language unspecified"}
+                      </small>
                       {previousOrigin && <small>{names(previousOrigin)}</small>}
                       <div className="source" dir="auto">
                         {highlight()}
@@ -819,6 +831,17 @@ function App({
                               {focus.reason ||
                                 "Source passage highlighted above."}
                             </p>
+                            {focus.evidence.map((span, i) => (
+                              <div key={i} className="source-citation">
+                                <small>
+                                  {(previousOrigin &&
+                                    locate(previousOrigin, [span])) ||
+                                    "Request"}{" "}
+                                  · Characters {span.start + 1}–{span.end}
+                                </small>
+                                <q dir="auto">{span.quote}</q>
+                              </div>
+                            ))}
                             {focus.status === "Missing" && (
                               <small>
                                 No supporting quote. This is an open decision.
