@@ -1,0 +1,124 @@
+import { useState } from "react";
+import { Button, Empty } from "./ui";
+import type { Claim } from "./types";
+type Proposal = { choice: string; comment: string };
+export function useReviewDrafts() {
+  const [notes, setNotes] = useState<Record<string, Proposal>>({});
+  function change(key: string, proposal: Proposal) {
+    setNotes((previous) => ({ ...previous, [key]: proposal }));
+  }
+  return { notes, change, clear: () => setNotes({}) };
+}
+export type ReviewDrafts = ReturnType<typeof useReviewDrafts>;
+export function ProposalEditor({
+  drafts,
+  subject,
+  options,
+  copy,
+}: {
+  drafts: ReviewDrafts;
+  subject: string;
+  options: string[];
+  copy: (text: string) => void;
+}) {
+  const note = drafts.notes[subject] ?? { choice: "", comment: "" };
+  return (
+    <div className="proposal-editor">
+      <label>
+        Proposed response
+        <select
+          value={note.choice}
+          onChange={(e) =>
+            drafts.change(subject, { ...note, choice: e.target.value })
+          }
+        >
+          <option value="">Pending review</option>
+          {options.map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Review comment
+        <textarea
+          rows={2}
+          placeholder="Clarify the correction or explain your choice"
+          value={note.comment}
+          onChange={(e) =>
+            drafts.change(subject, { ...note, comment: e.target.value })
+          }
+        />
+      </label>
+      <Button
+        disabled={!note.choice && !note.comment.trim()}
+        onClick={() =>
+          copy(
+            [
+              "Review draft",
+              subject,
+              note.choice || "Pending review",
+              note.comment,
+            ].join("\n"),
+          )
+        }
+      >
+        Copy draft
+      </Button>
+    </div>
+  );
+}
+export function ConflictReview({
+  items,
+  drafts,
+  copy,
+}: {
+  items: Claim[];
+  drafts: ReviewDrafts;
+  copy: (text: string) => void;
+}) {
+  const groups = new Map<string, Claim[]>();
+  for (const c of items) {
+    const key = c.question || c.reason;
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  if (!items.length)
+    return <Empty>No conflicts reported in this analysis.</Empty>;
+  return (
+    <>
+      <p>
+        Session proposals only. Copy your response before reanalysis. Conflicts
+        stay open until the team confirms a resolution.
+      </p>
+      {[...groups].map(([question, claims]) => (
+        <section key={question}>
+          <h3>{question}</h3>
+          <div className="reg-grid">
+            {claims.map((c) => (
+              <article key={c.id}>
+                <small>
+                  {c.id} · {c.category}
+                </small>
+                <strong>{c.value}</strong>
+                {c.evidence.map((e, i) => (
+                  <q key={i}>{e.quote}</q>
+                ))}
+              </article>
+            ))}
+          </div>
+          <ProposalEditor
+            subject={question}
+            options={[
+              ...claims.map((c) => "Use " + c.id + " · " + c.value),
+              "Provide a correction",
+              "Combine compatible statements",
+              "Request review",
+              "Defer decision",
+            ]}
+            drafts={drafts}
+            copy={copy}
+          />
+        </section>
+      ))}
+    </>
+  );
+}

@@ -66,6 +66,7 @@ const captions = [
   "Features · Performance",
   "Logo · File formats",
 ];
+import { useReviewDrafts } from "./ReviewDrafts";
 import { Register } from "./Register";
 function App({
   initialText,
@@ -74,6 +75,7 @@ function App({
   initialText: string;
   update: (count?: number) => void;
 }) {
+  const drafts = useReviewDrafts();
   const reviewGrid = useRef<HTMLDivElement>(null);
   const [demo, setDemo] = useState(false);
   const [replayOpen, setReplayOpen] = useState(false);
@@ -167,6 +169,7 @@ function App({
       return;
     change("");
     setPreviousOrigin(undefined);
+    drafts.clear();
     setResult(undefined);
     restart();
     setDemo(false);
@@ -251,6 +254,7 @@ function App({
           throw Error("Incomplete analysis. Retry or use local rules.");
       } else data = analyse(source);
       if (id !== run.current) return;
+      drafts.clear();
       setVersion((v) => v + 1);
       setReplayOpen(false);
       setDemo(false);
@@ -332,6 +336,7 @@ function App({
     )
       return;
     setEdits({});
+    drafts.clear();
     setVersion((v) => v + 1);
     setReplayOpen(false);
     setDemo(false);
@@ -418,6 +423,7 @@ function App({
     setFresh(changed);
     setResult(next);
     setFlagged(flagged.filter((id) => !given[id]?.trim()));
+    drafts.clear();
     setVersion((v) => v + 1);
     setReplayOpen(false);
     setDemo(false);
@@ -430,6 +436,7 @@ function App({
     setEdits(last.edits);
     setPast(past.slice(0, -1));
     setFresh([]);
+    drafts.clear();
     setVersion((v) => v + 1);
     setReplayOpen(false);
   }
@@ -512,6 +519,7 @@ function App({
                     });
                     restart();
                     setDemo(true);
+                    drafts.clear();
                     setVersion((v) => v + 1);
                     openReplay();
                     setAI(false);
@@ -819,6 +827,8 @@ function App({
                 </div>
                 {step === 1 && (
                   <Register
+                    drafts={drafts}
+                    copy={copy}
                     key={version}
                     result={result}
                     claims={claims}

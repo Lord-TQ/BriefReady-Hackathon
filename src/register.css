@@ -121,3 +121,26 @@
     display: none;
   }
 }
+.proposal-editor {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  background: #f8f7f1;
+  padding: 16px;
+  border-radius: 12px;
+  margin: 12px 0;
+}
+.proposal-editor label {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+}
+.proposal-editor :is(textarea, select) {
+  width: 100%;
+  min-width: 0;
+}
+.proposal-editor button:disabled {
+  opacity: 0.55;
+}

@@ -4,9 +4,12 @@ import type { Claim, Result } from "./types";
 import { Badge, Button, Empty } from "./ui";
 import { conflicting } from "./pipeline";
 import "./register.css";
+import { ConflictReview, type ReviewDrafts } from "./ReviewDrafts";
 
 export type ReviewProps = {
   result: Result;
+  drafts: ReviewDrafts;
+  copy: (text: string) => void;
   claims: Claim[];
   inspect: (c: Claim) => void;
 };
@@ -109,6 +112,7 @@ export function Register(props: ReviewProps) {
   const [panel, show] = useState("");
   const panels: Record<string, React.ReactNode> = {
     "All findings": <Findings {...props} />,
+    Conflicts: <ConflictReview items={conflicts(props.claims)} {...props} />,
     Exclusions: <Exclusions {...props} />,
     "Work items": <Work {...props} />,
   };
