@@ -77,6 +77,26 @@ const submission = z.discriminatedUnion("kind", [
   // What a client wants, kept exactly as typed.
   z.strictObject({
     kind: z.literal("request"),
+    sketches: z
+      .array(
+        z.strictObject({
+          number: whole.positive(),
+          width: whole.positive().max(32768),
+          height: whole.positive().max(32768),
+          points: z
+            .array(
+              z.strictObject({
+                x: z.number().min(0).max(100),
+                y: z.number().min(0).max(100),
+              }),
+            )
+            .min(2)
+            .max(512),
+        }),
+      )
+      .min(1)
+      .max(64)
+      .optional(),
     title: title.optional(),
     topic: z
       .enum(["request", "change", "feedback", "bug", "maintenance", "feature"])

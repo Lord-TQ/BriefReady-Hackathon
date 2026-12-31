@@ -5,6 +5,7 @@ import {
   type Guidance,
 } from "./Guidance";
 import { money } from "./facts";
+import { SketchPreview, type Sketch } from "./DrawingSurface";
 import { SiteReview } from "./SiteReview";
 import { SubmitFeedback, CopyText } from "./Feedback";
 import { Fragment, useState, useEffect, useRef } from "react";
@@ -47,6 +48,7 @@ type RecordView = {
     guidance?: boolean;
     evidence?: Claim["evidence"];
     unresolved?: string[];
+    sketches?: Sketch[];
     text?: string;
     note?: string;
     recommendation?: string;
@@ -165,6 +167,7 @@ export function Rows({
       <p style={{ whiteSpace: "pre-wrap" }}>
         {selected ?? detail.content.text ?? detail.content.note}
       </p>
+      <SketchPreview sketches={detail.content.sketches} />
       {selected &&
         design &&
         detail.kind === "request" &&
