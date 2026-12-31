@@ -649,6 +649,16 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     })),
   );
   includePrototype(source, claims);
+  // Offer source-backed responsibilities omitted by extraction to the same
+  // independent reviewer as the provider's other candidates.
+  for (const local of localClaims.filter(
+    (c) => c.category === "Responsibility" && c.status === "Confirmed" && c.evidence.length,
+  )) {
+    const ev = local.evidence[0];
+    if (claims.some((c) => c.category === local.category && c.evidence.some((e) => e.start < ev.end && e.end > ev.start))) continue;
+    if (!evidenceIssue(source, { ...local, status: "Confirmed", quote: ev.quote, question: local.question ?? "" }))
+      claims.push({ ...local, id: "" });
+  }
   // Reuse grounded local repair extraction when the provider omitted the work
   // or returned only its vague quality. These candidates still face the same
   // independent reviewer; no extra provider call or retry is introduced.
