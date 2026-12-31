@@ -1,6 +1,6 @@
 # Project service
 
-Owner: Madhur (Analyse and backend). The server saves encrypted projects, shares them with a client or another developer, carries requests, answers and approvals between them, and scans codebases. The interface does not call it yet, so refreshing the app still clears a session.
+Owner: Madhur (Analyse and backend). The server saves encrypted projects, shares them with a client or another developer, carries requests, answers and approvals between them, and scans codebases. Use **Save project** to persist a draft. Refreshing clears unsaved edits and original media attachments.
 
 | File                        | Purpose                                                        |
 | --------------------------- | -------------------------------------------------------------- |
