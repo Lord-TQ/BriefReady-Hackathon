@@ -107,6 +107,16 @@ export const projectState = z.strictObject({
       z.strictObject({ choice: z.string(), comment: z.string() }),
     )
     .default({}),
+  // Developer planning metadata never establishes approval or readiness.
+  insightPlan: z.strictObject({
+    context: z.string().max(200),
+    index: whole.max(10000),
+    items: z.record(z.string().regex(/^\d{1,5}$/),z.strictObject({
+      choice: z.enum(["propose", "ask", "keep"]),
+      checks: z.array(z.string().max(2048)).max(2048),
+      target: z.iso.date().optional(),
+    })),
+  }).optional(),
   followup: z.string().max(12000).default(""),
 });
 export type ProjectState = z.infer<typeof projectState>;

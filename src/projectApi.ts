@@ -14,6 +14,7 @@ export type Snapshot = {
   edits: Record<string, string>;
   past: { result: Result; flagged: string[]; edits: Record<string, string> }[];
   drafts: Record<string, { choice: string; comment: string }>;
+  insightPlan?: import("./InsightPlan").Plan;
   followup: string;
 };
 export type Saved = {

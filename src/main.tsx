@@ -113,6 +113,7 @@ function App({
   role.current = session.role;
   const standing = useStanding(session.saved, session.role);
   const stored = session.saved?.state;
+  const [plan, setPlan] = useState(stored?.insightPlan);
   const drafts = useReviewDrafts(stored?.drafts);
   const reviewGrid = useRef<HTMLDivElement>(null);
   const [demoApproval, approveDemo] = useState("");
@@ -223,6 +224,7 @@ function App({
     reviewRequest.current?.abort();
     const revision = restoredRevision ?? run.current + 1;
     setOrigin(from);
+    setPlan(undefined);
     setSource(s);
     setSourceRevision(revision);
     setFailure(undefined);
@@ -296,6 +298,7 @@ function App({
       setFlagged([]);
       restart();
       setPreviousOrigin(origin);
+      setPlan(undefined);
       setResult({ ...cleanQuiz(data), sourceRevision });
       setFilter(undefined);
       setFocus(undefined);
@@ -344,6 +347,7 @@ function App({
     setFollowupDraft("");
     setReplayOpen(false);
     setDemo(false);
+    setPlan(undefined);
     setChecked(checked.filter((id) => id !== c.id));
     setFlagged(
       flagged.includes(c.id)
@@ -433,6 +437,7 @@ function App({
     setPast([...past, { result: result!, flagged, edits }]);
     setEdits(kept);
     setFresh(changed);
+    setPlan(undefined);
     setResult(next);
     setFlagged(flagged.filter((id) => !given[id]?.trim()));
     drafts.clear();
@@ -444,6 +449,7 @@ function App({
   }
   function undo() {
     const last = past.at(-1)!;
+    setPlan(undefined);
     setResult(last.result);
     setFlagged(last.flagged);
     setEdits(last.edits);
@@ -467,8 +473,11 @@ function App({
     edits,
     past,
     drafts: drafts.notes,
+    insightPlan: plan,
     followup: followupDraft,
   };
+  const [demoPlan, setDemoPlan] = useState<import("./InsightPlan").Plan>();
+
   const scanner = useScanner(
     session.projectName,
     snapshot,
@@ -1617,6 +1626,13 @@ function App({
       </div>
       <div>
         <RoleViews
+          demoPlan={demoPlan}
+          setDemoPlan={setDemoPlan}
+          savedScopeCurrent={!!stored?.result && current &&
+            stored.sourceRevision === sourceRevision &&
+            JSON.stringify([stored.result.claims, stored.flagged, stored.edits]) === JSON.stringify([result?.claims, flagged, edits])}
+          plan={plan}
+          setPlan={setPlan}
           scanner={scanner}
           available={available}
           standing={standing}
