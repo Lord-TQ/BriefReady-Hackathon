@@ -82,6 +82,10 @@ For hosting, use HTTPS, a persistent `DATABASE_PATH` and a stable `DATABASE_KEY`
 
 For browser tests, start the app in another terminal and create a `test-results` directory. Use Edge on Windows or install Chromium with `npx playwright install chromium`. Use a separate test database. The default checks use local rules or simulated provider responses. [Evaluation details](docs/guide.md#validation) explain the optional live runs.
 
+### Dataset testing
+
+We stress-tested the local rules on an external set of about 2,000 project prompts and kept 595 aside to check the changes. The reference labels are imperfect, so we use them to compare versions, not to claim accuracy. On the prompts kept aside, confirmed work that matches a label rose from 24% to 43%, and every quote shown matched its source exactly. No model was trained on this data. See the [method, results and limits](docs/dataset-benchmark.md).
+
 ## Team
 
 Built for **CodeOfDuty**.
