@@ -1,4 +1,4 @@
-# Project ARC — contribution and review workflow
+# BriefReady — contribution and review workflow
 
 This policy defines responsibility for future BriefReady work. It does not reassign authorship of any existing commit. The UAGV engines share several interfaces, so a file may contain responsibilities from more than one engineer.
 
