@@ -125,6 +125,29 @@ const previewSteps: TourStep[] = [
 
 type Bounds = { top: number; left: number; width: number; height: number };
 
+const cardWidth = 350,
+  gap = 16,
+  edge = 16;
+
+// Beside the target if there is room, otherwise below or above it. A target
+// that fills the window leaves no clear side, so the card sits over its corner.
+function cardPosition(target: Bounds, cardHeight: number) {
+  const right = target.left + target.width + gap,
+    left = target.left - gap - cardWidth,
+    below = target.top + target.height + gap,
+    above = target.top - gap - cardHeight,
+    maxLeft = window.innerWidth - cardWidth - edge,
+    maxTop = window.innerHeight - cardHeight - edge;
+  const within = (value: number, max: number) =>
+    Math.max(edge, Math.min(value, max));
+  if (right <= maxLeft) return { left: right, top: within(target.top, maxTop) };
+  if (left >= edge) return { left, top: within(target.top, maxTop) };
+  if (below <= maxTop)
+    return { left: within(target.left, maxLeft), top: below };
+  if (above >= edge) return { left: within(target.left, maxLeft), top: above };
+  return { left: Math.max(edge, maxLeft), top: Math.max(edge, maxTop) };
+}
+
 export function NavigationTour({
   prepare,
   close,
@@ -146,6 +169,8 @@ export function NavigationTour({
   const [step, setStep] = useState(0);
   const [bounds, setBounds] = useState<Bounds>();
   const [missing, setMissing] = useState(false);
+  // The step whose card has a final position. Until it matches, stay hidden.
+  const [placed, setPlaced] = useState(-1);
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -162,26 +187,19 @@ export function NavigationTour({
     prepare(current.page, !!current.sidebar);
     setBounds(undefined);
     setMissing(false);
-    const measure = () => {
-      const selector = current.sidebar ? "data-tour" : "data-tour-detail";
-      const matches = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          `[${selector}="${current.target}"]`,
-        ),
-      );
-      let target = matches.find(
+    const visible = (selector: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>(selector)).find(
         (element) =>
           !element.closest("[hidden]") && element.getClientRects().length > 0,
       );
+    const find = () =>
+      visible(
+        `[${current.sidebar ? "data-tour" : "data-tour-detail"}="${current.target}"]`,
+      );
+    const measure = () => {
+      let target = find();
       if (!target && current.requiresAnalysis) {
-        target = Array.from(
-          document.querySelectorAll<HTMLElement>(
-            '[data-tour-detail="needs-analysis"]',
-          ),
-        ).find(
-          (element) =>
-            !element.closest("[hidden]") && element.getClientRects().length > 0,
-        );
+        target = visible('[data-tour-detail="needs-analysis"]');
         setMissing(true);
       } else setMissing(false);
       if (!target) return setBounds(undefined);
@@ -190,27 +208,42 @@ export function NavigationTour({
         return setBounds(undefined);
       setBounds({ left: r.left, top: r.top, width: r.width, height: r.height });
     };
-    const timer = window.setTimeout(() => {
-      const selector = current.sidebar ? "data-tour" : "data-tour-detail";
-      const target = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          `[${selector}="${current.target}"]`,
-        ),
-      ).find(
-        (element) =>
-          !element.closest("[hidden]") && element.getClientRects().length > 0,
-      );
-      target?.scrollIntoView({
-        block: "center",
-        inline: "nearest",
-        behavior: "instant",
-      });
+    // Page changes and the mobile drawer animate, so wait for the target to
+    // hold still for a few frames before showing the card beside it.
+    const started = performance.now();
+    let frame = 0,
+      still = 0,
+      last = "",
+      scrolled: HTMLElement | undefined;
+    const settle = () => {
+      const target = find();
+      if (target && target !== scrolled) {
+        target.scrollIntoView({
+          block: "center",
+          inline: "nearest",
+          behavior: "instant",
+        });
+        scrolled = target;
+      }
+      const r = target?.getBoundingClientRect();
+      const at =
+        r && r.width && r.height && r.right > 0 && r.left < window.innerWidth
+          ? [r.left, r.top, r.width, r.height].join()
+          : "";
+      still = at && at === last ? still + 1 : 0;
+      last = at;
+      if (still < 5 && performance.now() - started < 1000) {
+        frame = requestAnimationFrame(settle);
+        return;
+      }
       measure();
-    }, 350);
+      setPlaced(step);
+    };
+    frame = requestAnimationFrame(settle);
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => {
-      window.clearTimeout(timer);
+      cancelAnimationFrame(frame);
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
@@ -243,6 +276,9 @@ export function NavigationTour({
     }
   };
 
+  const position =
+    bounds && cardPosition(bounds, panel.current?.offsetHeight ?? 0);
+
   return (
     <div className="navigation-tour" onKeyDown={focusControls}>
       <div className={"navigation-tour-blocker" + (bounds ? "" : " dimmed")} />
@@ -264,12 +300,14 @@ export function NavigationTour({
         aria-modal="true"
         aria-labelledby="navigation-tour-title"
         aria-describedby="navigation-tour-description"
-        className="navigation-tour-panel"
+        className={
+          "navigation-tour-panel" + (placed === step ? "" : " placing")
+        }
         style={
-          bounds
+          position
             ? ({
-                "--tour-top": `${Math.max(16, Math.min(bounds.top, window.innerHeight - 300))}px`,
-                "--tour-left": `${bounds.left + bounds.width + 370 < window.innerWidth ? bounds.left + bounds.width + 24 : Math.max(16, bounds.left - 365)}px`,
+                "--tour-top": `${position.top}px`,
+                "--tour-left": `${position.left}px`,
               } as React.CSSProperties)
             : undefined
         }
