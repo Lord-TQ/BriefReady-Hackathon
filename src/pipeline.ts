@@ -593,7 +593,7 @@ export function sections(claims: Claim[]) {
           confirmed
             .map((c) =>
               c.category === "Exclusion" &&
-              !/^(?:no\b|do not\b|exclude|without\b|not\b|never\b)/i.test(
+              !/^(?:no\b|do not\b|exclude|out of scope|without\b|not\b|never\b)/i.test(
                 c.value,
               )
                 ? "Excluded: " + c.value

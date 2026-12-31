@@ -1,5 +1,10 @@
 import { localLanguageWarning, mixedClaims } from "./understand/languages";
-import { isClientSpeaker, speakerPrefix } from "./understand/speakers";
+import {
+  attribution,
+  isClientSpeaker,
+  quotedUntil,
+  speakerPrefix,
+} from "./understand/speakers";
 import type { Category, Claim, Span } from "./types";
 import { complaint, directions, hollow, undecorated } from "./style";
 
@@ -8,11 +13,74 @@ export const injection =
 export const tentative =
   /\b(maybe|might|possibly|perhaps|consider(?:ing)?|tentative|pending|if|unless|unapproved|not (?:yet )?(?:sure|approved|decided)|hasn['’]t approved|would be (?:nice|great|good|cool|helpful|lovely)|unsure|optional|tbd|later|subject to|could we|probably|not sure|undecided|thinking (?:about|of)|leaning towards|shayad)\b|\?/i;
 export const negative =
-  /\b(no(?! more than| later than)|skip|exclude|without|never|avoid|don['’]t(?! forget)|do not(?! forget)|not needed|not required|unnecessary|nahi|not include)\b/i;
+  /\b(no(?! more than| later than)|skip|exclude|without|never|avoid|don['’]t(?! forget)|do not(?! forget)|not needed|not required|unnecessary|exclusions?(?=:)|excluded(?: \p{L}+)?(?=:)|not included|non-?goals?(?=:)|nahi|not include|(?:must|shall|should)(?: not|n['’]t)(?! (?:happen|occur|be happening)\b)|(?:not|out) (?:in |of )?scope|(?:is|are|be) (?:explicitly )?excluded|we (?:cannot|can not|can['’]t) (?:use|alter|change|modify|store|share|expose|allow|accept|compromise|delay|exceed))\b/iu;
 export const vague =
   /\b(modern|simple|premium|fast|quick(?:ly)?|user[- ]friendly|asap|affordable|scalable|soon|urgent(?:ly)?|slow|beautiful|clean|intuitive|minimalist|sleek|cheap(?:er)?|sooner|faster|easy|responsive look|similar to [\w-]+)\b/gi;
+// "Real-time" and "instantly" need a number before anyone can test them.
+const immediacy = /\b(?:real[- ]?time|instant(?:ly|aneous(?:ly)?)?)\b/gi;
+// "Turn this into a project brief" directs whoever prepares the brief. It is
+// not work for the client's project.
+const drafting =
+  /(?:^|[,:]\s*|\b(?:and|then|to)\s+)(?:generate|create|produce|output|return|convert|transform|prepare|write|draft|compile|synthesi[sz]e|turn|deliver)\s+(?:.*\b(?:project|verified|structured)\s+brief\b|(?:(?!\b(?:api|endpoint|service|export|feed|files?|function|page|app|webhook)\b).){0,90}\bJSON\b.*\b(?:brief|keys?|fields?|schema|containing|including|following)\b)/i;
+// "Out of scope:", "Nice to have:" and "Features:" decide what the list under
+// them means. Without them "- Build a mobile app" reads as a request.
+const headings: ["out" | "maybe" | "wanted", RegExp][] = [
+  [
+    "out",
+    /^(?:out[- ]of[- ]scope|not in scope|exclusions?|excluded(?: \p{L}+)?|not (?:included|needed|required)|non-?goals?|(?:what )?(?:we|i) (?:don['’]t|do not) (?:need|want)|do not (?:include|build|add))$/iu,
+  ],
+  [
+    "maybe",
+    /^(?:nice[- ]to[- ]haves?|optional(?: \p{L}+)?|could[- ]haves?|future(?: \p{L}+)?|(?:maybe )?later|wish list|ideas?|stretch(?: goals?)?|open (?:questions?|points?)|tbd)$/iu,
+  ],
+  [
+    "wanted",
+    /^(?:(?:(?:non-?)?functional|key|core|main|business|technical|project|client) )?(?:requirements?|features?|deliverables?|scope(?: of work)?|must[- ]haves?|in[- ]scope|(?:what )?(?:we|i) (?:need|want))$/iu,
+  ],
+];
+const headed = (line: string) => {
+  const m = line.match(
+    /^(?:#{1,6}\s+|\*\*|__|\d+[.)]\s+)*(\p{L}[\p{L}'’ -]{1,40}?)(?:\*\*|__)?\s*(?:(:)(?:\*\*|__)?\s*|$)/u,
+  );
+  const kind = m && headings.find(([, words]) => words.test(m[1].trim()))?.[0];
+  if (!kind) return;
+  const alone = m[0].length === line.length;
+  // "Later" or "Optional extras" needs a colon or a heading mark to count.
+  if (alone ? !m[2] && !/^(?:#|\*\*|__)/.test(line) : !m[2]) return;
+  return { kind, alone, length: m[0].length };
+};
+const bullet = /^(?:[-*•–—]|\d+[.)]|[a-z][.)])\s+/i;
+// "As a shopper, I want to save items" says who wants it, then what.
+const story =
+  /^as an? [^,\n]{2,60},\s*(?=(?:i|we)\s+(?:want|need|would like|can|should|must)\b)/i;
+// "Keep logs for 90 days" and "every 2 hours" set no deadline.
+const lasting =
+  /\b(?:for|every|each|older than|last|past|previous|up to|at least|per)\s+(?:the\s+)?(?:(?:last|past|next)\s+)?$/i;
+const keeping =
+  /\b(?:retain|keep|store|archive|expire|valid|refresh|update|repeat|remind|back ?up|poll|sync)/i;
+// "The brief must…" and "the 'conflicts' array" describe the write-up itself.
+const writeUp =
+  /^(?:(?:the|your) (?:project )?(?:brief|JSON|analysis|response) (?:must|should|needs? to)\b|(?:ensure|make sure)(?: that)? (?:the |your )?(?:(?:project )?(?:brief|JSON|analysis|response)\b|['"“‘`][\w -]+['"”’`] (?:array|fields?|keys?|section)\b))/i;
+const persona =
+  /^(?:(?:system|task|role):\s*)?(?:you are (?:an?|the|acting|tasked|now)\b|act(?:ing)? as (?:an?|the|my|our)\b)/i;
+// "The dashboard must show daily sales" states a requirement.
+const modal =
+  /\b(?:must|shall|should|needs? to|ha(?:s|ve) to|(?:is|are) required to)\b/i;
+const person =
+  /^(?:i|you|they|he|she|someone|(?:my|our|the) (?:team|staff|partner|boss|manager|developers?|designers?))\b|^(?:do|does|did|is|are|can|could|would|what|why|how|when|where|who|which)\b|^we (?:should|need to|have to|must) (?:talk|discuss|meet|decide|think|wait|check|know|see|understand|consider|be)\b/i;
+// "The app will support three languages" describes the product, not a person.
+const planned =
+  /^(?:the|our|this|new) (?:[\w-]+ ){0,3}(?:app|application|system|site|website|platform|dashboard|portal|tool|software|solution|service|store|page|api|module) will (?!be (?:provided|supplied|sent)\b)/i;
+// "user_id, order_id and created_at" is one list of fields.
+const fields = /(?:\b[a-z]+(?:_[a-z\d]+)+\b.*?){3}/;
+// "Our site is and the checkout is stuck" lost the word "slow".
+const broken = /\b(?:is|are|was|were|be)(?:\s*,|\s+(?:and|but|or)\b|$)/i;
+const quality =
+  /\b(?:must|shall|should|needs? to|ha(?:s|ve) to|(?:is|are) required to)\s+(?:always |only |still |also )?(?:be|remain|stay|keep|use|comply|adhere|conform|meet|follow|run|work|exceed|match|complete|expire|last)\b/i;
 // The local parser could not tell a request from a remark.
 export const unparsed = "The intended work is unclear.";
+export const direction =
+  "This reads as a direction for preparing the brief, not as project work.";
 export const boundary = "Confirm the requested work and its boundaries.";
 // "My partner thinks we should…" reports an opinion. It is not the client's decision.
 export const reported =
@@ -53,7 +121,7 @@ const money =
 const date =
   /\b(?:(?:by|before|on|within|in|due|from|until|after)\s+)?(?:\d{4}-\d\d?-\d\d?|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|(?:\d{1,2}(?:st|nd|rd|th)?\s+)?(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s+\d{4})?|(?:next |this )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|week|month|weekend)|tomorrow|today|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:business )?(?:days?|weeks?|months?|hours?))\b/gi;
 const action =
-  /^(?:please\s+|let['’]?s\s+)*(?:build|create|make|design|redesign|develop|write|deliver|produce|prepare|provide|send|launch|set up|implement|add|include|enable|integrate|support|fix|repair|optimise|optimize|improve|migrate|update|remove|deploy|maintain|audit|translate|edit|install|connect|automate|generate|configure|revamp|drop|scrap|cut|delete|replace|change|switch|swap|move|postpone|defer|rename|convert|i need|we need|i want|we want|need|want|i['’]d like|we['’]d like)\b/i;
+  /^(?:please\s+|let['’]?s\s+)*(?:build|create|make|design|redesign|develop|write|deliver|produce|prepare|provide|send|launch|set up|implement|add|include|enable|integrate|support|fix|repair|optimise|optimize|improve|migrate|update|remove|deploy|maintain|audit|translate|edit|install|connect|automate|generate|configure|revamp|drop|scrap|cut|delete|replace|change|switch|swap|move|postpone|defer|rename|convert|ensure|make sure|display|show(?! (?:me|us)\b)|synchroni[sz]e|sync|retain|allow(?! (?:me|us)\b)|let (?:users?|customers?|clients|people|visitors|guests|members|staff|admins?|them)|validate|calculate|encrypt|restrict|notify|refactor|rewrite|disable|hide|i need|we need|i want|we want|need|want|i['’]d like|we['’]d like)\b/i;
 const product =
   /\b(website|site|app|application|logo|dashboard|brochure|api|report|store|catalogue|catalog|landing page|design|poster|banner|document|article|video|flyer|illustration|presentation|spreadsheet|blog|portfolio|mockup|wireframe|newsletter|animation|workflow|bot|prototype|page|platform|e-?commerce|plugin|module|brand kit|svg|png|pdf)\b/i;
 const feature =
@@ -109,21 +177,49 @@ export function localExtract(source: string) {
   const warnings: string[] = [];
   let role = "";
   let signed = false;
+  // Words quoted under a label, up to the closing quotation mark.
+  let section: { kind: "out" | "maybe" | "wanted"; quote?: Span } | undefined;
+  let voice = { other: false, end: -1 };
   // A line that stops after "a" or "with" continues on the next one.
   const clauses = source.matchAll(
-    /(?:[^.!?;\n।॥]|\.(?=\p{Nd})|(?<=\b(?:an?|the|my|our|of|with|for|to|and|or)[^\S\n]*)\n(?=[a-z]))+(?:[?])?/gu,
+    /(?:[^.!?;\n।॥]|\.(?=\p{Nd}|(?:json|txt|js|tsx?|md|csv|xml|html?|css|py|pdf|docx?|xlsx?|png|svg|com|org|io)\b)|(?<=\be)\.(?=g\b)|(?<=\bi)\.(?=e\b)|(?<=\b(?:e\.g|i\.e|vs))\.|(?<=\b(?:an?|the|my|our|of|with|for|to|and|or)[^\S\n]*)\n(?=[a-z]))+(?:[?])?/gu,
   );
   for (const m of clauses) {
     const raw = m[0].trim();
     if (!raw) continue;
     let pos = m.index! + m[0].indexOf(raw);
-    const speaker = raw.match(speakerPrefix);
+    const line = source.lastIndexOf("\n", pos - 1) + 1;
+    let inline = 0;
+    const opens = !source.slice(line, pos).trim();
+    const head = headed(raw);
+    if (opens && head?.alone) {
+      section = { kind: head.kind, quote: span(source, pos, raw) };
+      continue;
+    }
+    if (head && !head.alone && head.kind !== "out") {
+      section = { kind: head.kind };
+      inline = head.length;
+    } else if (
+      // Another label on the same line, or a line outside the list, ends it.
+      opens
+        ? !bullet.test(source.slice(pos, pos + 10))
+        : /^\p{Lu}[\p{L} -]{1,30}:/u.test(raw)
+    )
+      section = undefined;
+    if (inline) pos += inline;
+    const speaker = raw.slice(inline).match(speakerPrefix);
     if (speaker) role = speaker[1].toLowerCase();
     // Hyphens keep the length, so evidence offsets into the source still hold.
     let sentence = raw
-      .slice(speaker?.[0].length || 0)
+      .slice(inline + (speaker?.[0].length || 0))
       .replace(/\b(drag) and (drop)\b/gi, "$1-and-$2");
     pos += speaker?.[0].length || 0;
+    const until = speaker && quotedUntil(source.slice(pos, pos + 2_000));
+    if (until) {
+      voice = { other: false, end: pos + until };
+      sentence = sentence.slice(1);
+      pos++;
+    }
     if (injection.test(sentence)) {
       warnings.push(
         "Instruction-like text was withheld. Check the original for any omitted work.",
@@ -134,13 +230,49 @@ export function localExtract(source: string) {
     for (let lead = ""; ;) {
       lead =
         sentence.match(
-          /^(?:[-*•–—]\s+|\d+[.)]\s+|[^\p{L}\p{N}₹$€£([{"“'‘]+)/u,
+          /^(?:["”'’]\s+|[-*•–—]\s+|\d+[.)]\s+|[^\p{L}\p{N}₹$€£([{"“'‘]+)/u,
         )?.[0] ??
         sentence.match(greeting)?.[0] ??
+        sentence.match(story)?.[0] ??
         "";
       if (!lead) break;
       sentence = sentence.slice(lead.length);
       pos += lead.length;
+    }
+    // "Input 2: Client Email - '…'" can carry one label inside another.
+    for (let depth = 0; depth < 3; depth++) {
+      const label = attribution(source.slice(pos, pos + 2_000));
+      if (!label || label.length >= sentence.length) break;
+      sentence = sentence.slice(label.length);
+      if (label.end !== undefined)
+        voice = { other: label.other, end: pos + label.end };
+      else if (label.other) voice = { other: true, end: pos + raw.length };
+      pos += label.length;
+    }
+    const quoted = pos < voice.end;
+    // Leave out the mark that closes the quotation.
+    if (
+      quoted &&
+      pos + sentence.length > voice.end &&
+      !/[\p{L}\p{N}]/u.test(sentence.slice(voice.end - pos))
+    )
+      sentence = sentence.slice(0, voice.end - pos);
+    if (!/[\p{L}\p{N}]/u.test(sentence)) continue;
+    if (
+      persona.test(sentence) ||
+      drafting.test(sentence) ||
+      writeUp.test(sentence)
+    ) {
+      claims.push({
+        id: "",
+        category: "Scope",
+        value: sentence.trim(),
+        status: "Unclear",
+        reason: direction,
+        question: "Is a written brief itself one of the deliverables?",
+        evidence: [span(source, pos, sentence.trimEnd())],
+      });
+      continue;
     }
     if (chatter(sentence) || /^\d{0,2}$/.test(sentence)) {
       signed =
@@ -163,7 +295,7 @@ export function localExtract(source: string) {
       pos,
       source,
       span,
-      !!role && !isClientSpeaker(role),
+      (!!role && !isClientSpeaker(role)) || (quoted && voice.other),
     );
     if (mixed) {
       claims.push(...mixed);
@@ -221,6 +353,8 @@ export function localExtract(source: string) {
           /\[unclear\]/i.test(part) ||
           tentative.test(part) ||
           reported.test(part) ||
+          section?.kind === "maybe" ||
+          (quoted && voice.other) ||
           (!!role && !isClientSpeaker(role) && role !== "you");
         const excluded = negative.test(part);
         function add(
@@ -245,6 +379,12 @@ export function localExtract(source: string) {
             question,
             evidence: [ev],
           });
+        }
+        // The heading is part of the evidence. It is what rules the item out.
+        if (section?.kind === "out") {
+          add("Exclusion", part);
+          if (section.quote) claims.at(-1)!.evidence.unshift(section.quote);
+          continue;
         }
         if (/^(?:there['’]?s |there is )?no (?:rush|hurry)\b/i.test(part)) {
           add(
@@ -299,13 +439,27 @@ export function localExtract(source: string) {
           look.forEach(describe);
           continue;
         }
+        // "It shouldn't look boring" is a direction too.
+        if (
+          look.length &&
+          look.every((h) => h.rejected) &&
+          /\b(?:must|shall|should)(?: not|n['’]t) (?:look|feel|be|seem)\b/i.test(
+            part.slice(0, look[0].index),
+          )
+        ) {
+          look.forEach(describe);
+          continue;
+        }
         if (excluded && !/no more than|no later than/i.test(part)) {
           add(
             "Exclusion",
             part,
             /(?:\bbut\b|,\s*|\band\b).*(?:build|add|instead|include|chahiye)/i.test(
               part,
-            )
+            ) ||
+              /^(?:i|we|users?|customers?) (?:can['’]t|can ?not)\b.*\band\b/i.test(
+                part,
+              )
               ? "Mixed positive and negative instructions."
               : "",
           );
@@ -314,7 +468,16 @@ export function localExtract(source: string) {
         const amounts = [...part.matchAll(money)];
         let bundled: RegExpMatchArray | null | undefined;
         const dates = [...part.matchAll(date)].filter(
-          (d) => !/^may$/i.test(d[0]) && !/load|response time/i.test(part),
+          (d) =>
+            !/^may$/i.test(d[0]) &&
+            !/load|response time/i.test(part) &&
+            !(
+              /\d+\s+(?:business )?(?:days?|weeks?|months?|hours?)$/i.test(
+                d[0],
+              ) &&
+              lasting.test(part.slice(0, d.index)) &&
+              keeping.test(part)
+            ),
         );
         const like = likened(part);
         const words = [...part.matchAll(vague)].filter(
@@ -462,6 +625,14 @@ export function localExtract(source: string) {
           );
           rest = rest.replace(term, "");
         }
+        for (const w of part.matchAll(immediacy))
+          add(
+            "Performance",
+            w[0],
+            "“" + w[0] + "” does not say how much delay is acceptable.",
+            "How quickly must updates or responses appear?",
+            span(source, at + w.index, w[0]),
+          );
         if (like) {
           add(
             "Scope",
@@ -543,23 +714,23 @@ export function localExtract(source: string) {
           continue;
         }
         if (
-          /competitor|already|existing|currently|we have|i have|used to/i.test(
+          /competitor|already|existing|currently|\b(?:the|our) (?:current|legacy)\b|we have|i have|used to/i.test(
             rest,
           ) &&
           !/^(?:can|could|may) (?:we|i|you)\b/i.test(rest) &&
           !action.test(rest)
         ) {
-          add("Context", rest);
+          add("Context", broken.test(rest) ? part : rest);
           continue;
         }
         if (
-          /returns? me|error|crash|fails?|broken|doesn['’]t work|not working|instead of/i.test(
+          /returns? me|error|crash|fails?|failed|failing|timed out|timeouts?|corrupted|is (?:stuck|missing|incorrect|wrong)|broken|doesn['’]t work|not working|instead of/i.test(
             rest,
           ) &&
           !action.test(rest) &&
           !/^(?:use|go with|let['’]?s)\b/i.test(rest)
         ) {
-          add("Context", rest);
+          add("Context", broken.test(rest) ? part : rest);
           continue;
         }
         if (/^(?:please )?fix (?:it|this)$/i.test(rest)) {
@@ -594,14 +765,49 @@ export function localExtract(source: string) {
           add("Constraint", rest);
           continue;
         }
+        if (
+          (modal.test(rest) || planned.test(rest)) &&
+          !/\b(?:must|should) have\b/i.test(rest) &&
+          !person.test(rest) &&
+          !action.test(rest)
+        ) {
+          // "Must be fast, accessible and easy": a list with some of its words
+          // taken out no longer says what was asked.
+          if (
+            (words.length || look.length) &&
+            /\b(?:must|shall|should|to) be\b/i.test(part)
+          ) {
+            if (!/\b(?:must|shall|should|to) be$/i.test(rest))
+              add("Constraint", part, boundary);
+            continue;
+          }
+          // The quality or date after "must be" was recorded separately.
+          rest = rest
+            .replace(
+              /\b(must|shall|should|needs? to|ha(?:s|ve) to) be\s*(?:,\s*(?:and\s+)?|(?:and|but)\s+)/i,
+              "$1 ",
+            )
+            .trim();
+          if (
+            /\b(?:must|shall|should|to)(?: (?:be|look|feel|stay|remain))?(?: (?:done|delivered|ready|live|finished|completed?|launched|released))?\s*:?$/i.test(
+              rest,
+            )
+          )
+            continue;
+          add(quality.test(rest) ? "Constraint" : "Feature", rest);
+          continue;
+        }
         // "A brand identity: one logo, business cards" lists separate items.
         if (action.test(rest))
           rest = rest.replace(/(?<=\p{L}):\s+(?=\p{L})/u, ", ");
-        const pieces = rest.split(
-          // "Sign in with Google" is one request.
-          /(?:,?\s+(?:(?<!\b(?:sign|log)[- ]?in\s+)with|including|plus|featuring|(?<!\b(?:sign|log)[- ]?in with \w+\s+)and)\s+|,\s+)(?=[\w])/i,
-        );
+        const pieces = fields.test(rest)
+          ? [rest]
+          : rest.split(
+              // "Sign in with Google" is one request, and so is anything in brackets.
+              /(?:,?\s+(?:(?<!\b(?:sign|log)[- ]?in\s+)(?<!^(?:please )?(?:sync|synchroni[sz]e|compare|share)\b.*)with|including|plus|featuring|(?<!\b(?:sign|log)[- ]?in with \w+\s+)and)\s+|,\s+)(?=[\w])(?![^()]*\))/i,
+            );
         const requested =
+          section?.kind === "wanted" ||
           action.test(rest) ||
           /^(?:we|i) only need/i.test(rest) ||
           /chahiye|must have|should have|needs? (?:a|an|the)/i.test(rest);
@@ -628,6 +834,10 @@ export function localExtract(source: string) {
                     .includes(again.toLowerCase()),
               )) ||
             chatter(p) ||
+            // A heading such as "Generate:" names no work.
+            /^(?:build|create|make|write|generate|produce|prepare|provide)$/i.test(
+              p,
+            ) ||
             // A verb whose object was a style: "Drop the modern look".
             (look.length && action.test(p) && !/\s/.test(p)) ||
             (dates.length && rescheduled.test(p)) ||
@@ -649,7 +859,7 @@ export function localExtract(source: string) {
             continue;
           }
           const task =
-            /^(?:please )?(fix|add|enable|integrate|implement|improve|optimise|optimize|repair|remove|migrate|deploy|maintain|update|include|support|configure|drop|scrap|cut|delete|replace|change|switch|swap|move|postpone|defer|rename|convert)\b/i.test(
+            /^(?:please )?(fix|add|enable|integrate|implement|improve|optimise|optimize|repair|remove|migrate|deploy|maintain|update|include|support|configure|ensure|make sure|display|show(?! (?:me|us)\b)|synchroni[sz]e|sync|retain|allow(?! (?:me|us)\b)|let(?! (?:me|us)\b)|validate|calculate|encrypt|restrict|notify|refactor|rewrite|disable|hide|drop|scrap|cut|delete|replace|change|switch|swap|move|postpone|defer|rename|convert)\b/i.test(
               p,
             );
           if (/^(?:using|in|on|via) /i.test(p)) {
