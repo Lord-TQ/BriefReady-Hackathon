@@ -39,7 +39,7 @@ A second round against commit 5d404a6 confirms less, and more of what it confirm
 - In a request that contains a prompt for an AI tool, directions about the answer stay Unclear. This rule causes most of the gain and most of the loss, because labels often restate those directions as requirements.
 - Unquoted lines in a chat export are attributed to the person named.
 
-On the 30 later Gemini requests, confirmed work that matches a label was 47/58 before and 48/59 after. The other Gemini measures did not change.
+On the 30 later Gemini requests, confirmed work that matches a label was 47/58 before and 48/59 after. The other Gemini measures did not change. On the same requests, the current local rules score 21/44 for confirmed work, 13/34 for requirements, 13/34 for ambiguous terms and 40/67 for evidence.
 
 ### Definitions
 
@@ -57,7 +57,7 @@ On the 30 later Gemini requests, confirmed work that matches a label was 47/58 b
 node --env-file=.env --import tsx tests/dataset-live.bench.ts <file.csv> <answers.json> 40 125
 ```
 
-One run on 40 holdout requests used 96 calls and about 158,000 tokens with gemini-3.1-flash-lite. Two requests failed with invalid structured output and are left out. The table covers the other 38.
+One run on 40 holdout requests used 91 calls and 148,685 tokens with gemini-3.1-flash-lite. Two requests failed with invalid structured output and are left out. The table covers the other 38.
 
 | Measure                             | Local before | Local after | Gemini |
 | ----------------------------------- | ------------ | ----------- | ------ |
@@ -68,6 +68,8 @@ One run on 40 holdout requests used 96 calls and about 158,000 tokens with gemin
 | Confirmed work that matches a label | 27/147       | 34/80       | 70/81  |
 
 Run on 1 January 2027 (IST). All three columns use the same 38 requests, each at most 6,000 characters, and the same scorer. "Local after" is the version merged in PR #31, and the Gemini column predates the changes below. Quotes count as well as values here, so do not compare these rates with the 595-request tables.
+
+Scored again with the current local rules, confirmed work that matches a label is 27/53. The other local rows are unchanged.
 
 The sample is small. The labels were also written by a language model, which may favour Gemini's wording.
 
