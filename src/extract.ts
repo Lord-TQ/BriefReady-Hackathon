@@ -61,11 +61,20 @@ const keeping =
 // "The brief must…" and "the 'conflicts' array" describe the write-up itself.
 const writeUp =
   /^(?:(?:the|your) (?:project )?(?:brief|JSON|analysis|response) (?:must|should|needs? to)\b|(?:ensure|make sure)(?: that)? (?:the |your )?(?:(?:project )?(?:brief|JSON|analysis|response)\b|['"“‘`][\w -]+['"”’`] (?:array|fields?|keys?|section)\b))/i;
+// A line telling an AI tool how to answer: "Output a single valid JSON object",
+// "generate a verified project brief".
+const prompt =
+  /\b(?:generate|produce|create|write|draft|prepare|need|want)\b.*\b(?:verified|structured) (?:[\w-]+ ){0,2}brief\b|\b(?:generate|produce|output|respond|return|response|result)\b.*\bJSON\b|\bJSON (?:object|format)\b.*\b(?:keys?|fields?|arrays?)\b/i;
+// "An API that returns a JSON response" and "write logs as JSON" describe a product.
+const software =
+  /\b(?:APIs?|endpoints?|webhooks?|apps?|websites?|services?|servers?|logs?|exports?|imports?|downloads?|buttons?|pages?|dashboards?|plugins?|scripts?|users?|customers?|orders?)\b/i;
+const answering =
+  /^(?:(?:\d+[.)]\s*)?\p{L}+:\s*)?(?:(?:ensure|make sure|include|provide|populate|extract|address|list|explicitly \p{L}+)\b.*(?:['"“‘`]\p{L}+(?:[_ ]\p{L}+)*['"”’`]|\b(?:output|keys?|fields?|arrays?|schema|string values|evidence|ambiguit\p{L}+|case metadata)\b)|(?:generate|create|produce|provide|draft|write|formulate|define|develop|prepare|propose)\b.*?\b(?:requirements?|specifications?|briefs?|checklists?|clarif\p{L}+|verif\p{L}+|(?:gap|impact|stakeholder|root cause) analysis|traceability|response strategy|remediation plan)\b|the ['"“‘`]\p{L}+(?:[_ ]\p{L}+)*['"”’`])/iu;
 const persona =
   /^(?:(?:system|task|role):\s*)?(?:you are (?:an?|the|acting|tasked|now)\b|act(?:ing)? as (?:an?|the|my|our)\b)/i;
 // "The dashboard must show daily sales" states a requirement.
 const modal =
-  /\b(?:must|shall|should|needs? to|ha(?:s|ve) to|(?:is|are) required to)\b/i;
+  /\b(?:must|shall|should|needs? to|ha(?:s|ve) to|(?:is|are) required to|requires? the ability to|scope (?:now |also )?includes)\b/i;
 const person =
   /^(?:i|you|they|he|she|someone|(?:my|our|the) (?:team|staff|partner|boss|manager|developers?|designers?))\b|^(?:do|does|did|is|are|can|could|would|what|why|how|when|where|who|which)\b|^we (?:should|need to|have to|must) (?:talk|discuss|meet|decide|think|wait|check|know|see|understand|consider|be)\b/i;
 // "The app will support three languages" describes the product, not a person.
@@ -121,7 +130,7 @@ const money =
 const date =
   /\b(?:(?:by|before|on|within|in|due|from|until|after)\s+)?(?:\d{4}-\d\d?-\d\d?|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|(?:\d{1,2}(?:st|nd|rd|th)?\s+)?(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s+\d{4})?|(?:next |this )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|week|month|weekend)|tomorrow|today|(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:business )?(?:days?|weeks?|months?|hours?))\b/gi;
 const action =
-  /^(?:please\s+|let['’]?s\s+)*(?:build|create|make|design|redesign|develop|write|deliver|produce|prepare|provide|send|launch|set up|implement|add|include|enable|integrate|support|fix|repair|optimise|optimize|improve|migrate|update|remove|deploy|maintain|audit|translate|edit|install|connect|automate|generate|configure|revamp|drop|scrap|cut|delete|replace|change|switch|swap|move|postpone|defer|rename|convert|ensure|make sure|display|show(?! (?:me|us)\b)|synchroni[sz]e|sync|retain|allow(?! (?:me|us)\b)|let (?:users?|customers?|clients|people|visitors|guests|members|staff|admins?|them)|validate|calculate|encrypt|restrict|notify|refactor|rewrite|disable|hide|i need|we need|i want|we want|need|want|i['’]d like|we['’]d like)\b/i;
+  /^(?:please\s+|let['’]?s\s+)*(?:build|create|make|design|redesign|develop|write|deliver|produce|prepare|provide|send|launch|set up|implement|add|include|enable|integrate|support|fix|repair|optimise|optimize|improve|migrate|update|remove|deploy|maintain|audit|translate|edit|install|connect|automate|generate|configure|revamp|drop|scrap|cut|delete|replace|change|switch|swap|move|postpone|defer|rename|convert|ensure|make sure|display(?! (?:driver|name|settings?|issue|size|unit|screen)\b)|show(?! (?:me|us)\b)|synchroni[sz]e|sync|retain|allow(?! (?:me|us)\b)|let (?:users?|customers?|clients|people|visitors|guests|members|staff|admins?|them)|validate|calculate|encrypt|restrict|notify|refactor|rewrite|disable|hide|i need|we need|i want|we want|need|want|i['’]d like|we['’]d like)\b/i;
 const product =
   /\b(website|site|app|application|logo|dashboard|brochure|api|report|store|catalogue|catalog|landing page|design|poster|banner|document|article|video|flyer|illustration|presentation|spreadsheet|blog|portfolio|mockup|wireframe|newsletter|animation|workflow|bot|prototype|page|platform|e-?commerce|plugin|module|brand kit|svg|png|pdf)\b/i;
 const feature =
@@ -172,6 +181,44 @@ export function anchored(source: string, s: Span) {
     Array.from(source).slice(s.start, s.end).join("") === s.quote
   );
 }
+const separator =
+  /(?:,?\s+(?:(?<!\b(?:sign|log)[- ]?in\s+)(?<!^(?:please )?(?:sync|synchroni[sz]e|compare|share)\b.*)with|including|plus|featuring|(?<!\b(?:sign|log)[- ]?in with \w+\s+)and)\s+|,\s+)(?=[\w])(?![^()]*\))/gi;
+// "Write a guide that explains tax and payroll": what follows "that" belongs to
+// the guide. It is not more work.
+const dependent =
+  /\b(?:that|which|who|whose|where|when|while|because|so|if|whether|how|why|without|based on|according to|due to|between)\b/i;
+const trailing =
+  /^(?:\p{L}{3,}ing\b(?!\s+(?:system|page|form|list|engine|tool|module|calendar|cart|app|site)\b)|to\s|then\b|not\b|or\b|but\b|has\b|have\b|is\b|are\b|was\b|etc\b|when\b|let['’]?s\b)/iu;
+const verbed =
+  /^(?:align|map|match|combine|compare|link|merge|convert|transform|replace|reconcile|correlate|resolve|write|define|explain|describe)\b/i;
+function divide(text: string) {
+  const pieces: string[] = [];
+  let from = 0,
+    // "…, describing the reason and the owner": all of it is one description.
+    held = false;
+  for (const m of text.matchAll(separator)) {
+    const before = text.slice(from, m.index),
+      after = text.slice(m.index + m[0].length);
+    if (!before.trim()) continue;
+    // "Integration with the CRM" is one thing.
+    if (/\bintegrat(?:e|ion)$/i.test(before) && /\bwith\b/i.test(m[0]))
+      continue;
+    held ||= !action.test(after) && trailing.test(after);
+    const next = action.test(after);
+    if (
+      !next &&
+      (held ||
+        dependent.test(before) ||
+        trailing.test(after) ||
+        verbed.test(before))
+    )
+      continue;
+    pieces.push(before);
+    held = false;
+    from = m.index + m[0].length;
+  }
+  return [...pieces, text.slice(from)];
+}
 export function localExtract(source: string) {
   const claims: Claim[] = [];
   const warnings: string[] = [];
@@ -179,6 +226,15 @@ export function localExtract(source: string) {
   let signed = false;
   // Words quoted under a label, up to the closing quotation mark.
   let section: { kind: "out" | "maybe" | "wanted"; quote?: Span } | undefined;
+  // Someone pasted a prompt written for an AI tool. Its instructions about the
+  // answer are not work for the client. Ordinary requests are read as before.
+  const prompted = source
+    .split(/[.!?\n]/)
+    .some(
+      (line) =>
+        persona.test(line.trim()) ||
+        (prompt.test(line) && !software.test(line)),
+    );
   let voice = { other: false, end: -1 };
   // A line that stops after "a" or "with" continues on the next one.
   const clauses = source.matchAll(
@@ -248,6 +304,8 @@ export function localExtract(source: string) {
         voice = { other: label.other, end: pos + label.end };
       else if (label.other) voice = { other: true, end: pos + raw.length };
       pos += label.length;
+      if (label.required && !label.other && !section)
+        section = { kind: "wanted" };
     }
     const quoted = pos < voice.end;
     // Leave out the mark that closes the quotation.
@@ -261,7 +319,8 @@ export function localExtract(source: string) {
     if (
       persona.test(sentence) ||
       drafting.test(sentence) ||
-      writeUp.test(sentence)
+      writeUp.test(sentence) ||
+      (prompted && answering.test(sentence))
     ) {
       claims.push({
         id: "",
@@ -768,7 +827,7 @@ export function localExtract(source: string) {
         if (
           (modal.test(rest) || planned.test(rest)) &&
           !/\b(?:must|should) have\b/i.test(rest) &&
-          !person.test(rest) &&
+          (!person.test(rest) || /\brequires? the ability to\b/i.test(rest)) &&
           !action.test(rest)
         ) {
           // "Must be fast, accessible and easy": a list with some of its words
@@ -800,12 +859,8 @@ export function localExtract(source: string) {
         // "A brand identity: one logo, business cards" lists separate items.
         if (action.test(rest))
           rest = rest.replace(/(?<=\p{L}):\s+(?=\p{L})/u, ", ");
-        const pieces = fields.test(rest)
-          ? [rest]
-          : rest.split(
-              // "Sign in with Google" is one request, and so is anything in brackets.
-              /(?:,?\s+(?:(?<!\b(?:sign|log)[- ]?in\s+)(?<!^(?:please )?(?:sync|synchroni[sz]e|compare|share)\b.*)with|including|plus|featuring|(?<!\b(?:sign|log)[- ]?in with \w+\s+)and)\s+|,\s+)(?=[\w])(?![^()]*\))/i,
-            );
+        // "Sign in with Google" is one request, and so is anything in brackets.
+        const pieces = fields.test(rest) ? [rest] : divide(rest);
         const requested =
           section?.kind === "wanted" ||
           action.test(rest) ||
