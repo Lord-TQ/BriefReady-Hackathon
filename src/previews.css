@@ -315,6 +315,28 @@
     padding: 0;
     transform: none;
   }
+  .reviewCanvas .reviewGlass.drawing {
+    touch-action: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .sketchPreviews {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+    gap: 1rem;
+  }
+  .sketchPreviews figure {
+    margin: 0;
+  }
+  .sketchPreviews svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 32rem;
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+  }
   .reviewCanvas .reviewLines {
     pointer-events: none;
   }
