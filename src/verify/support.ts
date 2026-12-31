@@ -191,7 +191,7 @@ const plain = (text: string) =>
     .trim();
 
 const refusing =
-  /\b(?:only browse|browse only|showcase only|instead of|rather than|drop|remove|cut|cancel|scrap|leave out|postpone|defer|later|out of scope|not)\b|सिर्फ|फक्त|sirf/i;
+  /\b(?:only browse|browse only|showcase only|instead of|rather than|drop|remove|cut|cancel|scrap|leave out|postpone|defer|later|out of scope|(?:plan|proposal|request) [^.!?;]{1,150}is (?:now )?void|cannot accept|no longer in scope|excluded from|removed from (?:this|the) (?:release|scope)|prohibited|forbidden|not)\b|सिर्फ|फक्त|sirf/i;
 export const refuses = (text: string) =>
   negative.test(text) || nativeNegative.test(text);
 const pricing =
