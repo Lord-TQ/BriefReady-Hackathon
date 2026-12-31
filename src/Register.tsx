@@ -124,7 +124,11 @@ export function Register(props: ReviewProps & { replay: () => void }) {
     "Work items": <Work {...props} />,
   };
   return (
-    <section className="register" aria-label="Requirement register">
+    <section
+      className="register"
+      aria-label="Requirement register"
+      data-tour-detail="register"
+    >
       <div className="reg-tools">
         <ListFilter />
         <strong>Requirements</strong>

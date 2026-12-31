@@ -323,7 +323,11 @@ export function NextQuestion({
   const picked = value.split(/,\s*/).filter(Boolean);
   const send = (s: string) => s.trim() && onAnswer(s.trim());
   return (
-    <aside className="panel next" aria-label="Client questions">
+    <aside
+      className="panel next"
+      aria-label="Client questions"
+      data-tour-detail="decisions-page"
+    >
       <div className="row">
         <small aria-live="polite">
           {ask

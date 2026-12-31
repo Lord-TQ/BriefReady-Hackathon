@@ -542,6 +542,7 @@ function App({
             {steps.map(([page, label], i) => (
               <button
                 key={page}
+                data-tour-detail={"step-" + page}
                 aria-current={session.role === page ? "step" : undefined}
                 className={
                   current && (i < 2 || (i === 2 && !adaptive.questions.length))
@@ -572,7 +573,10 @@ function App({
       )}
       {["Analysis", "Brief", "Replay", "Decisions"].includes(session.role) &&
         !current && (
-          <main className="wrap welcome surface">
+          <main
+            className="wrap welcome surface"
+            data-tour-detail="needs-analysis"
+          >
             <h1>Start with a request</h1>
             <p>
               Analyse your latest request to review decisions, prepare the brief
@@ -887,6 +891,7 @@ function App({
                     <div className="editor">
                       <textarea
                         ref={box}
+                        data-tour-detail="request-input"
                         aria-label="Client request"
                         disabled={busy}
                         dir="auto"
@@ -901,7 +906,7 @@ function App({
                         }}
                       />
                       <div className="row">
-                        <div className="imports">
+                        <div className="imports" data-tour-detail="attachments">
                           {!busy && (
                             <Importer
                               available={available}
@@ -1014,6 +1019,7 @@ function App({
                       </small>
                       <button
                         className="btn primary"
+                        data-tour-detail="analyse-button"
                         disabled={
                           busy || !source.trim() || source.length > requestLimit
                         }
@@ -1133,7 +1139,7 @@ function App({
                         </button>
                       </div>
                     ) : (
-                      <div className="tools">
+                      <div className="tools" data-tour-detail="export-tools">
                         <ProjectExports
                           projectName={session.projectName}
                           result={result}
@@ -1312,7 +1318,7 @@ function App({
                         </div>
                       </section>
                       <section className="panel findings">
-                        <div className="filters">
+                        <div className="filters" data-tour-detail="findings">
                           {statuses.map((s) => (
                             <button
                               className={s + (s === filter ? " selected" : "")}
@@ -1375,7 +1381,7 @@ function App({
                     <div className="workspace">
                       <section className="panel output">
                         <div className="row">
-                          <div className="tabs">
+                          <div className="tabs" data-tour-detail="brief-tabs">
                             {["Brief", "Checklist", "Questions"].map((t, i) => (
                               <button
                                 key={t}
