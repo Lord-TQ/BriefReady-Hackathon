@@ -2,6 +2,7 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { existsSync } from "node:fs";
+import { timingSafeEqual } from "node:crypto";
 import { validateFile, transcribe } from "./media";
 import { semantic } from "./gemini";
 import { projectRoutes } from "./projects";
@@ -37,6 +38,33 @@ if (proxies) {
     else if (req.path.startsWith("/api"))
       return res.status(403).json({ error: "Open this site over HTTPS." });
     next();
+  });
+}
+// Optional shared gate for temporary hosted demonstrations. Configure it on
+// the server only; it protects the page and both Gemini endpoints together.
+const demoPassword = process.env.DEMO_PASSWORD;
+if (demoPassword) {
+  if (Buffer.byteLength(demoPassword, "utf8") < 16 || demoPassword.includes(":"))
+    throw Error("DEMO_PASSWORD must be at least 16 bytes and contain no colon.");
+  const expected = Buffer.from(`demo:${demoPassword}`, "utf8");
+  const limitAttempts = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+  app.use((req, res, next) => {
+    if (proxies && !req.secure)
+      return res.status(403).send("Open this site over HTTPS.");
+    const match = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(req.get("authorization") ?? "");
+    const submitted = match ? Buffer.from(match[1], "base64") : Buffer.alloc(0);
+    if (submitted.length === expected.length && timingSafeEqual(submitted, expected))
+      return next();
+    return limitAttempts(req, res, () => {
+      res.set("Cache-Control", "no-store");
+      res.set("WWW-Authenticate", 'Basic realm="BriefReady demo", charset="UTF-8"');
+      return res.status(401).send("Demo sign-in required.");
+    });
   });
 }
 app.use((_, res, next) => {
