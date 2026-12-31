@@ -87,6 +87,18 @@ try {
   await nav(p, "Projects");
   await click("Juniper Studio");
   await stage("Insights");
+  const plan = p.locator(".insight-plan");
+  const provider = plan.getByLabel("Payment provider");
+  const date = plan.getByLabel("Proposed review date");
+  await provider.waitFor();
+  assert.equal(await date.count(), 0);
+  await provider.check();
+  await date.fill("2027-02-26");
+  await provider.uncheck();
+  assert.equal(await date.count(), 0);
+  await provider.check();
+  assert.equal(await date.inputValue(), "");
+  await plan.getByRole("button", { name: "Codebase", exact: true }).click();
   await p.getByText(/Open a non-demo/).waitFor();
   assert.equal(await p.locator(".scan:visible").count(), 0);
   await nav(p, "Projects");

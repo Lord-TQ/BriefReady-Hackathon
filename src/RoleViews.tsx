@@ -48,6 +48,11 @@ export type Props = Omit<ReviewProps, "result"> & {
     readiness: import("./generate/readiness").TaskReadiness[];
     dependencies: import("./generate/dependencies").DependencyGraph;
     scanner: Scanner;
+    demoPlan?: import("./InsightPlan").Plan;
+    setDemoPlan: (plan: import("./InsightPlan").Plan) => void;
+    savedScopeCurrent: boolean;
+    plan?: import("./InsightPlan").Plan;
+    setPlan: (plan: import("./InsightPlan").Plan) => void;
     current: boolean;
     request: string;
     brief: React.ReactNode;

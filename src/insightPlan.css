@@ -1,0 +1,180 @@
+@layer work {
+  .insight-plan {
+    max-width: 70rem;
+    width: 100%;
+    margin-inline: auto;
+    border: 1px solid var(--edge);
+    border-radius: 1rem;
+    background: var(--panel);
+    overflow-wrap: anywhere;
+  }
+  .insight-plan > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    padding: 1.35rem 1.65rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--sunk);
+    border-radius: 1rem 1rem 0 0;
+  }
+  .insight-plan > header small {
+    font-size: 0.85rem;
+    color: var(--mute);
+  }
+  .insight-plan > header h2 {
+    margin: 0.3rem 0 0;
+    font-size: 1.24rem;
+    line-height: 1.4;
+    letter-spacing: -0.02em;
+  }
+  .insight-plan > header select,
+  .plan-answer select,
+  .plan-date input {
+    max-width: 100%;
+    width: auto;
+    min-width: 0;
+    font-size: 0.88rem;
+  }
+  .plan-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: 2.2rem minmax(12rem, 0.68fr) minmax(0, 1.5fr);
+    align-items: start;
+    gap: 1rem;
+    padding: 1.15rem 0;
+    margin: 0 1.65rem;
+  }
+  .plan-row + .plan-row {
+    border-top: 1px solid var(--line);
+  }
+  .plan-icon {
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    height: 2.2rem;
+    width: 2.2rem;
+    background: var(--raise);
+    border: 1px solid var(--edge);
+    color: var(--soft);
+  }
+  .plan-row:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 1.1rem;
+    top: 3.35rem;
+    bottom: -1.15rem;
+    width: 1px;
+    background: var(--edge);
+  }
+  .plan-question strong {
+    display: block;
+    line-height: 1.45;
+    font-size: 1rem;
+  }
+  .plan-question button {
+    display: inline-flex;
+    gap: 0.24rem;
+    align-items: center;
+    color: var(--info-ink);
+    font-size: 0.86rem;
+    background: none;
+    border: none;
+    padding: 0.15rem 0;
+    cursor: pointer;
+  }
+  .plan-question button:hover {
+    text-decoration: underline;
+  }
+  .plan-question button[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+  .plan-answer {
+    color: var(--soft);
+    font-size: 0.97rem;
+    line-height: 1.5;
+  }
+  .plan-answer p {
+    margin: 0;
+  }
+  .plan-choice {
+    margin-top: 0.55rem;
+  }
+  .plan-checks {
+    display: grid;
+    gap: 0.45rem;
+  }
+  .plan-checks label,
+  .plan-date {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    cursor: pointer;
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .plan-checks label {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    line-height: 1.45;
+  }
+  .plan-checks input[type="checkbox"] {
+    width: 1.05rem;
+    height: 1.05rem;
+    margin: 0;
+    accent-color: var(--ok);
+    cursor: pointer;
+  }
+  .plan-checks label:has(:checked) {
+    color: var(--mute);
+  }
+  .plan-result {
+    font-weight: 600;
+  }
+  .plan-result.clear {
+    color: var(--ok-ink);
+  }
+  .plan-result.waiting {
+    color: var(--warn-ink);
+  }
+  .plan-detail {
+    grid-column: 2/-1;
+    min-width: 0;
+  }
+  .insight-plan > footer {
+    border-top: 1px solid var(--line);
+    padding: 0.9rem 1.65rem;
+    color: var(--mute);
+    font-size: 0.86rem;
+  }
+  @media (max-width: 800px) {
+    .plan-row {
+      grid-template-columns: 2.2rem minmax(0, 1fr);
+      margin: 0 1rem;
+      gap: 0.4rem 0.75rem;
+    }
+    .plan-question {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.2rem;
+    }
+    .plan-answer {
+      grid-column: 2;
+    }
+    .plan-detail {
+      grid-column: 1/-1;
+      background: var(--panel);
+      z-index: 1;
+    }
+    .insight-plan > header {
+      padding: 1rem;
+    }
+    .insight-plan > header h2 {
+      font-size: 1.1rem;
+    }
+  }
+}

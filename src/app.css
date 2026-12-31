@@ -2066,6 +2066,17 @@
     color: var(--ink);
     border-color: var(--line);
   }
+  .insight-guide {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    color: var(--soft);
+  }
+  .insight-guide p {
+    margin: 0;
+  }
   .graph-frame {
     overflow: auto;
     border: 1px solid var(--line);
