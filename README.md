@@ -97,4 +97,4 @@ Built for **CodeOfDuty**.
 | [Abdulla Syed](https://github.com/AbdullaSyed-0) | Clarification questions, brief generation and verification |
 | [Shreya Tambe](https://github.com/shreya-at) | Frontend, client experience and collaboration workflows |
 
-See [contribution guidelines](CONTRIBUTING.md), [development tools and credits](docs/guide.md#credits-and-next-steps) and the [original project](https://github.com/madhurnalawade/BriefReady).
+See [contribution guidelines](CONTRIBUTING.md) and [development tools and credits](docs/guide.md#credits-and-next-steps).
