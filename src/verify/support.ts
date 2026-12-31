@@ -1,5 +1,5 @@
 import type { Claim } from "../types";
-import { negative, span } from "../extract";
+import { negative, span, tentative } from "../extract";
 import { days, item, money, releases, scale, terms } from "../facts";
 import { vocabulary } from "../understand/features";
 import { mixedClaims, multilingualMarker } from "../understand/languages";
@@ -334,6 +334,7 @@ function invented({
   claim,
   value,
   evidence,
+  around,
   request,
   foreign,
   reviewed,
@@ -346,6 +347,15 @@ function invented({
   const heard = evidence.toLowerCase();
   for (const [name] of value.matchAll(names)) {
     if (heard.includes(spelled(name)) || (foreign && reviewed)) continue;
+    // The quote can stop short of a name in the same plain statement. "Use X
+    // instead of Y" and "maybe Y" still need a person.
+    if (
+      around.toLowerCase().includes(spelled(name)) &&
+      !refuses(around) &&
+      !refusing.test(around) &&
+      !tentative.test(around)
+    )
+      continue;
     if (foreign)
       return review(name + " needs checking against the original language.");
     return request().text.includes(spelled(name))

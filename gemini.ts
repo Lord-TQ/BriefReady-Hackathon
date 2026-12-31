@@ -873,7 +873,9 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     const repairs = z
       .array(
         candidate.extend({
-          repairFor: z.number().int().nonnegative().optional(),
+          // Gemini answers -1 when a correction matches no item. Withhold that
+          // correction, not the whole analysis.
+          repairFor: z.number().int().nonnegative().optional().catch(undefined),
         }),
       )
       .max(100)
@@ -1102,6 +1104,38 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     };
     if (quote.length <= 500 && !evidenceIssue(source, raw))
       claims.push({ ...raw, id: "", evidence: [evidence] });
+  }
+  const shares = (c: Claim, local: Claim) =>
+    c.evidence.some((e) =>
+      local.evidence.some((l) => e.start < l.end && l.start < e.end),
+    );
+  // Gemini can pass over "quickly" or "modern". Keep each one as an open question.
+  const unmeasured = localClaims.filter(
+    (c) =>
+      c.status === "Unclear" &&
+      /needs a more precise definition|how much delay/.test(c.reason) &&
+      !claims.some((o) => o.status === "Unclear" && shares(o, c)) &&
+      // "Easy to use" already covers "easy".
+      !localClaims.some(
+        (o) =>
+          o !== c &&
+          o.status === "Unclear" &&
+          o.value.length > c.value.length &&
+          o.value.length < 40 &&
+          shares(o, c),
+      ),
+  );
+  for (const local of unmeasured.slice(0, 8)) {
+    const quote = local.evidence[0].quote;
+    if (
+      !evidenceIssue(source, {
+        ...local,
+        status: "Unclear",
+        quote,
+        question: local.question ?? "",
+      })
+    )
+      claims.push({ ...local, id: "" });
   }
   // Translate the actual questions in the existing review pass. Only reuse
   // translations whose English question survives final verification unchanged.
