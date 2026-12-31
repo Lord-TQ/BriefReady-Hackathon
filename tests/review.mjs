@@ -92,6 +92,28 @@ try {
   await client
     .getByPlaceholder("Describe the element or change")
     .fill("Increase title size");
+  const line = client.locator(".reviewCanvas polyline");
+  await glass.scrollIntoViewIfNeeded();
+  const box = await glass.boundingBox();
+  assert.ok(box);
+  const draw = async () => {
+    await client.mouse.move(box.x + 30, box.y + 100);
+    await client.mouse.down();
+    await client.mouse.move(box.x + 120, box.y + 160, { steps: 15 });
+    await client.mouse.move(box.x + 160, box.y + 90, { steps: 10 });
+    await client.mouse.up();
+    assert.equal(await line.count(), 1);
+    assert.equal(await client.locator(".reviewPin").count(), 1);
+    assert.ok((await line.getAttribute("points")).split(" ").length >= 3);
+  };
+  await draw();
+  await client
+    .locator(".siteReview")
+    .getByRole("button", { name: "Undo" })
+    .click();
+  assert.equal(await line.count(), 0);
+  await draw();
+  const stroke = await line.getAttribute("points");
   await click("Suggest move", client);
   await glass.click({ position: { x: 35, y: 65 } });
   await glass.click({ position: { x: 115, y: 80 } });
@@ -103,6 +125,10 @@ try {
   await click("Refresh activity");
   await click(/Website feedback #.*pending/);
   await p.getByText(/Increase title size.*Move from/s).waitFor();
+  assert.equal(
+    await p.locator(".sketchPreviews polyline").getAttribute("points"),
+    stroke,
+  );
   await click("Mark handled");
   await p.getByText(/Website feedback #.*handled/).waitFor();
   assert.deepEqual(errors, []);

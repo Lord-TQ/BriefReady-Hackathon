@@ -52,5 +52,27 @@ test("conflicting amounts stay unresolved even if the reviewer accepts one", asy
   assert.equal(budget.length, 1);
   assert.equal(budget[0].status, "Unclear");
   assert.match(budget[0].value, /25,000.*40,000/);
-  assert.equal(result.language, "und");
+  assert.equal(result.language, "en");
+});
+
+test("a budget conflict leaves independent website and form requirements confirmed", async () => {
+  const source = "Build a bakery website with a contact form. The budget is 25000 and the budget is 40000.";
+  const candidate = (category: string, quote: string) => ({
+    category, value: quote, quote, status: "Confirmed", reason: "", question: "",
+  });
+  const result = await semantic(source, async (_, input) =>
+    Object.hasOwn(input as object, "claims")
+      ? { reject: [], omitted: false, language: "en", translations: [] }
+      : [
+          candidate("Deliverable", "bakery website"),
+          candidate("Feature", "contact form"),
+          candidate("Budget", "the budget is 40000"),
+        ],
+  );
+  for (const value of ["bakery website", "contact form"])
+    assert.ok(result.claims.some((c) => c.value === value && c.status === "Confirmed"));
+  const budgets = result.claims.filter((c) => c.category === "Budget");
+  assert.equal(budgets.length, 1);
+  assert.equal(budgets[0].status, "Unclear");
+  assert.match(budgets[0].value, /25000.*40000/);
 });

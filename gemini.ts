@@ -28,6 +28,7 @@ import {
   purchaseWords,
   nativeDigits,
 } from "./src/understand/multilingual";
+import { cleanQuiz, quizLanguage } from "./src/quizLanguage";
 import { multilingualMarker } from "./src/understand/languages";
 import { unclearMarker } from "./src/understand/inputQuality";
 import {
@@ -1033,9 +1034,7 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
   if (!reviewResult.success)
     throw invalidOutput("review", schemaMessage(reviewResult.error));
   const { reject, omitted, translations } = reviewResult.data;
-  // Currency symbols alone do not indicate a Hindi-language request.
-  const language = /^hi(?:-|$)/i.test(reviewResult.data.language) && !multilingualMarker.test(source)
-    ? "und" : reviewResult.data.language;
+  const { language = "und" } = quizLanguage(source, reviewResult.data.language);
   if (reject.some((index) => index >= claims.length))
     throw invalidOutput(
       "review",
@@ -1189,7 +1188,16 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
   // Keep the complete source clause open even if the model selected one amount.
   for (const local of localClaims.filter((c) => c.category === "Budget" && c.status === "Unclear" && c.evidence.length)) {
     const ev = local.evidence[0];
-    const amounts = money(ev.quote);
+    // Headcounts, dates and other bare numbers are not competing prices.
+    // Also allow a bare amount directly introduced by a budget label.
+    const amounts = money(ev.quote).filter((m) => m.currency);
+    for (const match of ev.quote.matchAll(
+      /\bbudget\s*(?:(?:is|of)\s*|[:=]\s*)?(\d[\d,]*(?:\.\d+)?(?:\s*(?:k|thousand|lakh|crore|million)s?)?)\b/gi,
+    )) {
+      const [amount] = money(match[1]);
+      if (amount && !amounts.some((m) => m.amount === amount.amount))
+        amounts.push(amount);
+    }
     if (new Set(amounts.map((m) => `${m.currency ?? ""}:${m.amount}`)).size < 2 || /\b(?:revised|replaces|updated|instead|actually|correction|between|from|to|range)\b/i.test(ev.quote)) continue;
     for (let i = kept.length - 1; i >= 0; i--) {
       const c = kept[i];
@@ -1244,7 +1252,7 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
       );
   }
   result.extractionDiagnostics = diagnostics;
-  return result;
+  return cleanQuiz(result);
 }
 
 export async function semantic(

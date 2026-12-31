@@ -17,6 +17,7 @@ import {
   type ProjectState,
 } from "./projectState";
 import type { Decision, Entry, Kind, Store } from "./store";
+import { quizLanguage } from "./src/quizLanguage";
 import { asks, type Ask } from "./src/answers";
 import { sections, unresolved } from "./src/pipeline";
 import type { Claim } from "./src/types";
@@ -76,6 +77,26 @@ const submission = z.discriminatedUnion("kind", [
   // What a client wants, kept exactly as typed.
   z.strictObject({
     kind: z.literal("request"),
+    sketches: z
+      .array(
+        z.strictObject({
+          number: whole.positive(),
+          width: whole.positive().max(32768),
+          height: whole.positive().max(32768),
+          points: z
+            .array(
+              z.strictObject({
+                x: z.number().min(0).max(100),
+                y: z.number().min(0).max(100),
+              }),
+            )
+            .min(2)
+            .max(512),
+        }),
+      )
+      .min(1)
+      .max(64)
+      .optional(),
     title: title.optional(),
     topic: z
       .enum(["request", "change", "feedback", "bug", "maintenance", "feature"])
@@ -189,8 +210,16 @@ function revised(
 }
 // Undefined when a named question is not open in this analysis.
 function questions(state: ProjectState, ids?: string[]) {
+  const { clean } = quizLanguage(
+    state.source,
+    typeof state.result?.language === "string"
+      ? state.result.language
+      : undefined,
+  );
   const open = asks(
-    current(state).filter((c) => c.status !== "Confirmed"),
+    current(state)
+      .filter((c) => c.status !== "Confirmed")
+      .map(clean),
   ).filter((ask) => ask.question.trim());
   const wanted =
     ids ??

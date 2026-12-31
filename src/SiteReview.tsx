@@ -1,9 +1,20 @@
 import { useState, type ReactNode } from "react";
-import { MousePointer2, MapPin, Move, Undo2, ExternalLink } from "lucide-react";
+import { MousePointer2, Pencil, Move, Undo2, ExternalLink } from "lucide-react";
 import { Button } from "./ui";
 import { SubmitFeedback, CopyText } from "./Feedback";
-type Point = { x: number; y: number };
-type Note = { from: Point; to?: Point; text: string; size: string };
+import {
+  DrawingSurface,
+  Stroke,
+  type Point,
+  type Sketch,
+} from "./DrawingSurface";
+type Note = {
+  sketch?: Sketch;
+  from: Point;
+  to?: Point;
+  text: string;
+  size: string;
+};
 const where = (p: Point) => p.x + "% across, " + p.y + "% down";
 export function SiteReview({
   children,
@@ -26,6 +37,7 @@ export function SiteReview({
     [start, pick] = useState<Point>(),
     [open, show] = useState(false);
   const active = !url || open;
+  const sketches = notes.flatMap((n) => (n.sketch ? [n.sketch] : []));
   const summary = [
     layout,
     ...notes.map(
@@ -35,7 +47,7 @@ export function SiteReview({
         ". " +
         (n.to
           ? "Move from " + where(n.from) + " to " + where(n.to)
-          : "Pin at " + where(n.from)) +
+          : (n.sketch ? "Drawing from " : "Pin at ") + where(n.from)) +
         " (" +
         n.size +
         ") · " +
@@ -60,7 +72,7 @@ export function SiteReview({
       {active && (
         <>
           <div className="reg-tools" aria-label="Preview tools">
-            {[MousePointer2, MapPin, Move].map((Icon, i) => {
+            {[MousePointer2, Pencil, Move].map((Icon, i) => {
               const name = ["Browse", "Annotate", "Suggest move"][i];
               return (
                 <Button
@@ -88,13 +100,18 @@ export function SiteReview({
           </div>
           <small>
             {mode === "Browse"
-              ? "Explore the site or select Annotate to add a pin."
+              ? "Explore the site or select Annotate to draw or pin a comment."
               : mode === "Annotate"
-                ? "Click the website to pin your comment."
+                ? "Drag to draw. Tap or click to pin a comment. Undo removes the last mark."
                 : start
                   ? "Choose the new position."
                   : "Select the item, then select where it should go."}
           </small>
+          {sketches.length >= 64 && (
+            <small role="status">
+              Drawing limit reached. Undo a mark or submit this feedback.
+            </small>
+          )}
           <div className="reviewCanvas">
             {url ? (
               <iframe
@@ -106,47 +123,45 @@ export function SiteReview({
             ) : (
               children
             )}
-            {mode !== "Browse" && (
-              <button
-                type="button"
-                className="reviewGlass"
-                aria-label="Place on website"
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  const point = e.detail
-                    ? {
-                        x: Math.round(((e.clientX - r.left) * 100) / r.width),
-                        y: Math.round(((e.clientY - r.top) * 100) / r.height),
-                      }
-                    : { x: 50, y: 50 };
-                  if (mode === "Suggest move" && !start) {
-                    pick(point);
-                    return;
-                  }
-                  const viewport =
-                    Math.round(r.width) + " × " + Math.round(r.height);
-                  set([
-                    ...notes,
-                    {
-                      from: start || point,
-                      to: start ? point : undefined,
-                      text: draft.trim(),
-                      size: page + " · " + viewport,
-                    },
-                  ]);
-                  edit("");
-                  pick(undefined);
-                }}
-              />
-            )}
+            {mode !== "Browse" &&
+              (mode !== "Annotate" || sketches.length < 64) && (
+                <DrawingSurface
+                  key={mode}
+                  draw={mode === "Annotate"}
+                  place={(point, r, points) => {
+                    if (mode === "Suggest move" && !start) {
+                      pick(point);
+                      return;
+                    }
+                    const width = Math.round(r.width),
+                      height = Math.round(r.height);
+                    set([
+                      ...notes,
+                      {
+                        from: start ?? point,
+                        to: start ? point : undefined,
+                        text: draft.trim(),
+                        size: page + " · " + width + " × " + height,
+                        sketch: points
+                          ? { number: notes.length + 1, width, height, points }
+                          : undefined,
+                      },
+                    ]);
+                    edit("");
+                    pick(undefined);
+                  }}
+                />
+              )}
             <svg
               className="reviewLines"
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
               aria-hidden="true"
             >
-              {notes.map(
-                ({ from, to }, i) =>
+              {notes.map(({ from, to, sketch }, i) =>
+                sketch ? (
+                  <Stroke key={i} points={sketch.points} />
+                ) : (
                   to && (
                     <line
                       key={i}
@@ -158,27 +173,30 @@ export function SiteReview({
                       strokeWidth="3"
                       vectorEffect="non-scaling-stroke"
                     />
-                  ),
+                  )
+                ),
               )}
             </svg>
-            {notes.map(({ from, to }, i) => (
-              <span key={i}>
-                <b
-                  className="reviewPin"
-                  style={{ left: from.x + "%", top: from.y + "%" }}
-                >
-                  {i + 1}
-                </b>
-                {to && (
+            {notes.map(({ from, to, sketch }, i) =>
+              sketch ? null : (
+                <span key={i}>
                   <b
-                    className="reviewPin target"
-                    style={{ left: to.x + "%", top: to.y + "%" }}
+                    className="reviewPin"
+                    style={{ left: from.x + "%", top: from.y + "%" }}
                   >
-                    ✓
+                    {i + 1}
                   </b>
-                )}
-              </span>
-            ))}
+                  {to && (
+                    <b
+                      className="reviewPin target"
+                      style={{ left: to.x + "%", top: to.y + "%" }}
+                    >
+                      ✓
+                    </b>
+                  )}
+                </span>
+              ),
+            )}
             {start && (
               <b
                 className="reviewPin"
@@ -191,12 +209,18 @@ export function SiteReview({
           {url && (
             <small>
               If embedding is blocked, open the site separately and describe the
-              page here. Pins refer to the visible area at the time of review.
+              page here. Marks refer to the visible area at the time of review.
             </small>
           )}
           {notes.map((n, i) => (
             <label key={i}>
-              {i + 1} · {n.to ? "Move to " + where(n.to) : "Comment"} · {n.size}
+              {i + 1} ·{" "}
+              {n.sketch
+                ? "Drawing"
+                : n.to
+                  ? "Move to " + where(n.to)
+                  : "Comment"}{" "}
+              · {n.size}
               <input
                 value={n.text}
                 placeholder="Describe the element or change"
@@ -223,6 +247,7 @@ export function SiteReview({
         <CopyText text={summary} />
         <SubmitFeedback
           id={id}
+          sketches={sketches.length ? sketches : undefined}
           title={record ? "Website feedback #" + record : "Homepage feedback"}
           text={summary}
         />
