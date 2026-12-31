@@ -250,6 +250,26 @@ test("behind an HTTPS proxy the cookie is secure and plain HTTP is refused", asy
   assert.ok(left(other) > left(again), left(other) + " " + left(again));
 });
 
+test("demo password protects both Gemini endpoints and the app", async (t) => {
+  const password = "test-password-123456";
+  const get = await start(t, { DEMO_PASSWORD: password, TRUST_PROXY: "1" });
+  const secure = { "x-forwarded-proto": "https" };
+  for (const path of ["/", "/api/config", "/api/analyse", "/api/transcribe"]) {
+    const blocked = await get(path, secure);
+    assert.equal(blocked.status, 401);
+    assert.match(blocked.headers.get("www-authenticate") ?? "", /^Basic /);
+  }
+  const wrong = Buffer.from("demo:wrong-password-1234").toString("base64");
+  assert.equal((await get("/api/config", { ...secure, authorization: `Basic ${wrong}` })).status, 401);
+  const auth = Buffer.from(`demo:${password}`).toString("base64");
+  assert.equal((await get("/api/config", { ...secure, authorization: `Basic ${auth}` })).status, 200);
+  assert.equal((await get("/api/config", { "x-forwarded-proto": "http", authorization: `Basic ${auth}` })).status, 403);
+  for (let i = 0; i < 5; i++)
+    assert.equal((await get("/api/config", { ...secure, authorization: `Basic ${wrong}` })).status, 401);
+  assert.equal((await get("/api/config", { ...secure, authorization: `Basic ${wrong}` })).status, 429);
+  assert.equal((await get("/api/config", { ...secure, authorization: `Basic ${auth}` })).status, 200);
+});
+
 test("without a proxy setting, forged headers are ignored and errors stay private", async (t) => {
   const get = await start(t, { TRUST_PROXY: "" });
   const forged = await get("/api/projects", { "x-forwarded-proto": "https" });

@@ -278,6 +278,12 @@ function reconcile(claims: Claim[], source: string) {
         !planned.some((r) => ruled.includes(r));
       const same =
         !apart &&
+        // Preserving the existing payment flow does not rule out repairing
+        // checkout performance; it remains a constraint on that repair.
+        !(/\b(?:fix|repair|speed up|optimise|optimize)\b/i.test(c.value) &&
+          /\bcheckout\b/i.test(c.value) &&
+          /\bpayment flow\b/i.test(e.evidence[0]?.quote ?? "") &&
+          /\b(?:unchanged|stay the same|remain the same)\b/i.test(e.evidence[0]?.quote ?? "")) &&
         (excludes(e.value, c.value) ||
           (payments.test(c.value) && payments.test(e.value)));
       if (
