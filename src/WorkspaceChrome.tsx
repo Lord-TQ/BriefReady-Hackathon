@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import type { Project } from "./Projects";
 import { Button, Dialog } from "./ui";
+import { NavigationTour } from "./NavigationTour";
 
 export const pages: Record<string, [string, LucideIcon]> = {
   Dashboard: ["Dashboard", House],
@@ -101,7 +102,14 @@ export function Chrome({
 }: Shell) {
   const [menu, toggle] = useState(false),
     [help, guide] = useState(false),
-    [folded, fold] = useState(false);
+    [folded, fold] = useState(false),
+    [tour, setTour] = useState(() => {
+      try {
+        return !localStorage.getItem("briefready-navigation-tour-v1");
+      } catch {
+        return false;
+      }
+    });
   const p = projects[active];
   const home = page === "Dashboard" || page === "Projects";
   useEffect(() => {
@@ -129,6 +137,7 @@ export function Chrome({
         key={k}
         type="button"
         className="navitem"
+        data-tour={k}
         aria-current={current(k) ? "page" : undefined}
         aria-label={label}
         title={folded ? label : undefined}
@@ -196,6 +205,7 @@ export function Chrome({
               <button
                 type="button"
                 aria-label="Create a project"
+                data-tour="create"
                 title="Create a project"
                 onClick={() => {
                   toggle(false);
@@ -283,15 +293,25 @@ export function Chrome({
           title="Quick guide"
           close={() => guide(false)}
           footer={
-            <Button
-              className="primary"
-              onClick={() => {
-                guide(false);
-                start();
-              }}
-            >
-              New project
-            </Button>
+            <>
+              <Button
+                onClick={() => {
+                  guide(false);
+                  setTour(true);
+                }}
+              >
+                Start navigation tour
+              </Button>
+              <Button
+                className="primary"
+                onClick={() => {
+                  guide(false);
+                  start();
+                }}
+              >
+                New project
+              </Button>
+            </>
           }
         >
           <ol className="guide">
@@ -331,6 +351,26 @@ export function Chrome({
             your access.
           </small>
         </Dialog>
+      )}
+      {tour && (
+        <NavigationTour
+          hasAnalysis={p.openCount !== undefined}
+          prepare={(destination, sidebar) => {
+            fold(false);
+            if (destination && destination !== page) go(destination);
+            if (matchMedia("(max-width: 60rem)").matches) toggle(sidebar);
+          }}
+          close={(finished) => {
+            try {
+              localStorage.setItem("briefready-navigation-tour-v1", "done");
+            } catch {
+              // The tour still closes if browser storage is unavailable.
+            }
+            toggle(false);
+            setTour(false);
+            if (finished) go("Requirements");
+          }}
+        />
       )}
     </>
   );

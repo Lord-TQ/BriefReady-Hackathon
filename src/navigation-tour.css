@@ -1,0 +1,70 @@
+.navigation-tour-blocker {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+}
+.navigation-tour-blocker.dimmed {
+  background: var(--veil);
+}
+.navigation-tour-spotlight {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  border: 2px solid var(--info);
+  border-radius: var(--r-s);
+  box-shadow: 0 0 0 200vmax var(--veil);
+}
+.navigation-tour-panel {
+  position: fixed;
+  z-index: 1001;
+  top: var(--tour-top, 5rem);
+  left: var(--tour-left, 1rem);
+  width: min(350px, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--pop);
+}
+.navigation-tour-panel:focus {
+  outline: none;
+}
+.navigation-tour-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--mute);
+  font-size: 0.85rem;
+}
+.navigation-tour-heading .btn {
+  min-height: 2rem;
+}
+.navigation-tour-panel h2 {
+  margin: 0.4rem 0;
+  font-size: 1.2rem;
+}
+.navigation-tour-panel p {
+  color: var(--soft);
+  line-height: 1.45;
+}
+.navigation-tour-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+.navigation-tour-actions .ghost {
+  margin-right: auto;
+}
+@media (max-width: 60rem) {
+  .navigation-tour-panel {
+    top: auto;
+    bottom: 1rem;
+    left: 1rem;
+    width: calc(100vw - 2rem);
+  }
+}
