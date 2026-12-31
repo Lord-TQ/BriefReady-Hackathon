@@ -17,6 +17,7 @@ import {
   type ProjectState,
 } from "./projectState";
 import type { Decision, Entry, Kind, Store } from "./store";
+import { quizLanguage } from "./src/quizLanguage";
 import { asks, type Ask } from "./src/answers";
 import { sections, unresolved } from "./src/pipeline";
 import type { Claim } from "./src/types";
@@ -189,8 +190,16 @@ function revised(
 }
 // Undefined when a named question is not open in this analysis.
 function questions(state: ProjectState, ids?: string[]) {
+  const { clean } = quizLanguage(
+    state.source,
+    typeof state.result?.language === "string"
+      ? state.result.language
+      : undefined,
+  );
   const open = asks(
-    current(state).filter((c) => c.status !== "Confirmed"),
+    current(state)
+      .filter((c) => c.status !== "Confirmed")
+      .map(clean),
   ).filter((ask) => ask.question.trim());
   const wanted =
     ids ??
