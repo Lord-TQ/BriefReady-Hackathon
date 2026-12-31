@@ -1371,10 +1371,12 @@
     letter-spacing: -0.028em;
   }
   .decisionList > p {
-    display: grid;
-    grid-template-columns: 1.7rem 1fr;
     padding: 0.6rem 0;
     border-top: 1px solid var(--line);
+  }
+  .decisionList > p:has(> b) {
+    display: grid;
+    grid-template-columns: 1.7rem 1fr;
   }
   .decisionList > p b {
     color: var(--mute);
