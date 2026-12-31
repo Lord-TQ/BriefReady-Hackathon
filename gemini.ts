@@ -12,7 +12,7 @@ import {
 } from "./src/extract";
 import { analyse, conflicting } from "./src/pipeline";
 import { restates } from "./src/verify/support";
-import { money } from "./src/facts";
+import { money, releases } from "./src/facts";
 import {
   ExtractionOutputError,
   type ExtractionDiagnostic,
@@ -83,7 +83,7 @@ const instruction =
 Preserve the following distinctions:
 - A single product on multiple platforms is one deliverable. Enumerate its features separately. Include an explicitly requested prototype as a Deliverable AND keep each named milestone and its own date as a separate Timeline claim. Include the milestone name with the date in BOTH value and quote. Quote just the clause for that milestone.
 - For an explicit budget replacement, include only the approved current amount. Quote its approval clause without the old number. Keep revision history out of scope.
-- Use Exclusion for prohibited work. Retain the negation and release/version limits verbatim.
+- Use Exclusion for each explicit project prohibition, forbidden outcome, excluded feature or mandatory limit on what may proceed (must not, cannot accept, out of scope). Include these even if related work is wanted. Quote the complete rule for excluded deliverables, withdrawn plans, disallowed behavior, conditional restrictions and deferred scope. Keep contingent restrictions Unclear. Preserve required safeguards as constraints. Distinguish a prohibited outcome from a report that something did not occur. Never infer a ban from a preference, current bug, absence or output formatting instruction. Retain the negation and release/version limits verbatim.
 - Each unquantified quality adjective (including speed, scale, security and usability) is individually Unclear. Quote the actual words. Never mark a vague quality Confirmed or omit it just because it lacks criteria.
 - Selling a product is Context, such as "Client sells wooden dolls". It is not a request for an online store, checkout or payments unless the source says so.
 - Subjective looks such as modern, cool, stylish or boring are Unclear Design, never features.
@@ -691,6 +691,117 @@ function includeResponsibilities(
   }
 }
 
+// Review only proposes pairs. No model-generated interpretation becomes a fact.
+const reviewQuote = z.string().trim().min(4).max(400);
+const comparison = z.object({ left: reviewQuote, right: reviewQuote });
+const metaOutput =
+  /\b(?:do not use (?:markdown|code fences?)|output raw json|return only json|respond only (?:with|in) json|without (?:markdown )?code fences?)\b/i;
+
+function linkDisputes(
+  source: string,
+  kept: Claim[],
+  pairs: z.infer<typeof comparison>[],
+) {
+  function locate(quote: string) {
+    const at = source.indexOf(quote);
+    if (
+      at < 0 ||
+      at !== source.lastIndexOf(quote) ||
+      injection.test(quote) ||
+      metaOutput.test(quote)
+    )
+      return;
+    return span(source, at, quote);
+  }
+  for (const { left, right } of pairs) {
+    const a = locate(left),
+      b = locate(right);
+    if (!a || !b || (a.start < b.end && b.start < a.end)) continue;
+    const first = a.start < b.start ? a : b;
+    const last = first === a ? b : a;
+    const between = Array.from(source).slice(first.end, last.end).join("");
+    if (/\b(?:supersedes|scratch that|correction:|replaces the previous|no longer applies)\b/i.test(last.quote)) continue;
+    if (
+      /\b(?:actually|correction|scratch that|replaces|supersedes|instead|no longer|final decision)\b/i.test(
+        between,
+      )
+    )
+      continue;
+    // A performance target and a conditional fallback threshold can coexist.
+    const tail = Array.from(source)
+      .slice(last.end, last.end + 60)
+      .join("");
+    if (
+      /\d/.test(left) &&
+      /\d/.test(right) &&
+      /\b(?:roll\s?back|revert|fallback|failover)\b|回滚/i.test(
+        first.quote + between + last.quote + tail,
+      )
+    )
+      continue;
+    if (
+      /\b(?:might|could potentially|risk of|possibly)\b/i.test(
+        left + " " + right,
+      )
+    )
+      continue;
+    const phases = releases(left);
+    if (
+      phases.length &&
+      releases(right).length &&
+      !releases(right).some((p) => phases.includes(p))
+    )
+      continue;
+    const overlaps = (e: Claim["evidence"][number]) =>
+      kept.filter((c) =>
+        c.evidence.some((q) => q.start < e.end && e.start < q.end),
+      );
+    const sides = [overlaps(a), overlaps(b)];
+    if (
+      sides
+        .flat()
+        .some(
+          (c) =>
+            c.conflict || c.category === "Budget" || c.category === "Timeline",
+        )
+    )
+      continue;
+    const conflict = "review:" + first.start + "-" + last.start;
+    const question =
+      "How should we reconcile “" +
+      first.quote.slice(0, 95) +
+      "” with “" +
+      last.quote.slice(0, 95) +
+      "”?";
+    for (const e of [first, last]) {
+      // Only demote a claim if its evidence is contained in this passage.
+      const existing = overlaps(e).filter((c) =>
+        c.evidence.every((q) => q.start >= e.start && q.end <= e.end),
+      );
+      if (!existing.length) {
+        const side: Claim = {
+          id: "",
+          category: /\b(?:out of scope|not permitted|must not|shall not|not allowed|prohibited)\b/i.test(e.quote)
+            ? "Exclusion" : "Context",
+          status: "Unclear",
+          value: e.quote,
+          evidence: [e],
+          reason: "",
+        };
+        kept.push(side);
+        existing.push(side);
+      }
+      for (const c of existing) {
+        c.conflict = conflict;
+        c.status = "Unclear";
+        c.reason =
+          "These passages may conflict. Confirm how they fit together.";
+        c.question = question;
+      }
+    }
+  }
+}
+
 async function semanticWindow(source: string, call: typeof requestGemini) {
   const diagnostics: ExtractionDiagnostic[] = [];
   type DiagnosticCandidate = Pick<Candidate, "category" | "value" | "quote">;
@@ -834,6 +945,62 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
       evidence: [span(source, source.indexOf(c.quote), c.quote)],
     })),
   );
+  // In bilingual briefs an explicit translation can provide a narrower,
+  // self-contained prohibition. It still requires independent review.
+  for (const m of source.matchAll(/\(([^()\n]{2,90}\b(?:must|shall) not be [a-z]+(?:ed|en))\)/gi)) {
+    const quote = m[1].trim();
+    const at = m.index! + m[0].indexOf(quote);
+    if (!/[^\x00-\x7f]/.test(source.slice(Math.max(0, at-80), at)) ||
+        /\b(?:if|unless|until|maybe|could)\b/i.test(quote)) continue;
+    const raw: Candidate = {category:"Exclusion", value:quote, quote, status:"Confirmed", question:"",reason:""};
+    const evidence = span(source,at,quote);
+    if (evidenceIssue(source,raw) || claims.some(c => c.category==="Exclusion" &&
+      c.status==="Confirmed" && c.evidence.some(q=>q.start<=evidence.start && q.end>=evidence.end))) continue;
+    claims.push({...raw,id:"",evidence:[evidence]});
+  }
+  // Recover literal prohibitions before review, never after a reviewer rejection.
+  for (const match of source.matchAll(/[^.!?;\n]+/gu)) {
+    const quote = match[0].trim();
+    if (
+      quote.length > 300 ||
+      /\b(?:not (?:only|necessarily)|do not (?:need|have to)|must not exceed)\b/i.test(
+        quote,
+      ) ||
+      !/\b(?:must not|shall not|cannot accept|out of scope|not permitted|not allowed|no longer (?:allowed|permitted|in scope)|(?:excluded|removed) from (?:this|the) (?:release|scope)|must never|(?:plan|proposal|request) [^.!?;]{1,150}is (?:now )?void|not needed|do not (?!forget)|never (?:allow|store|send|share|use|expose)|prohibited|forbidden)\b/i.test(
+        quote,
+      )
+    )
+      continue;
+    if (
+      source[match.index! + match[0].length] === "?" ||
+      metaOutput.test(quote) ||
+      /\b(?:was|previously|formerly|used to|not out of scope|no longer (?!allowed|permitted|in scope)|not prohibited|not forbidden)\b/i.test(
+        quote,
+      )
+    )
+      continue;
+    const evidence = span(source, source.indexOf(quote), quote);
+    if (
+      claims.some(
+        (c) =>
+          c.category === "Exclusion" &&
+          c.evidence.some(
+            (q) => q.start < evidence.end && evidence.start < q.end,
+          ),
+      )
+    )
+      continue;
+    const raw: Candidate = {
+      category: "Exclusion",
+      value: quote,
+      quote,
+      status: "Confirmed",
+      reason: "",
+      question: "",
+    };
+    if (!evidenceIssue(source, raw))
+      claims.push({ ...raw, id: "", evidence: [evidence] });
+  }
   includePrototype(source, claims);
   includeResponsibilities(source, localClaims, claims);
   // Preserve this explicit existing-flow constraint as a literal finding.
@@ -955,7 +1122,7 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     call(
       policy +
         reviewPolicy +
-        "Independently read the original. In reject, return only the supplied claim indices (0-based) for claims whose exact quote and surrounding context do not support the value, category or status. Never put a question index in reject. Omit a translation when its question is unsupported. Check revisions, numeric consistency, approvals, existing vs requested work, conditions, speaker, uncertainty, exclusions and all client tasks. Judge each claim separately: a conflict between budget amounts does not invalidate an independently stated website or contact form. Reject the unsupported budget claim, not unrelated supported tasks. A vague word can coexist with a clear task. For example, an explicit request to fix slow checkout supports a confirmed checkout repair while the speed target remains unclear. An explicit request for a working prototype supports a confirmed prototype deliverable even when its acceptance criteria are missing. Preserving an existing payment flow can be a constraint on a checkout repair; it does not necessarily prohibit that repair. Do not reject a stated task merely because its detailed criteria, budget, or delivery year are missing. Unmeasured quality goals belong in Unclear. A deliverable and its deadline are separate facts. Set omitted true if any material work was missed." +
+        "In disputes, compare original source passages independently of claim indices. Return up to six unresolved contradictions as pairs of short unique verbatim quotes, including polarity and subject. Compare requested vs excluded scope, incompatible stakeholder accounts, conflicting rules, spec vs observed implementation, and incompatible technical expectations including mismatched values accepted by different components. When two parts of one sentence describe incompatible behavior, split it into two separate quotations. Quote both sides in the original language even if missing from claims. Check explicit trade-offs where the source says a validator rejects an otherwise required result, requested wording or design differs from a current draft, a specification is incompatible with a proposed design, or required coverage is missing. Include cross-language evidence. A reported gap needs two specific passages. Never pair unrelated milestones or infer an unstated policy. An SLA target and a fallback or rollback threshold are not contradictory. Exclude mere risks, different phases or conditions, compatible goals, approved replacements, output instructions and inferred facts. Return [] if none. Independently read the original. In reject, return only the supplied claim indices (0-based) for claims whose exact quote and surrounding context do not support the value, category or status. Never put a question index in reject. Omit a translation when its question is unsupported. Check revisions, numeric consistency, approvals, existing vs requested work, conditions, speaker, uncertainty, exclusions and all client tasks. A direct ban on an outcome is an Exclusion even when the wording is passive or multilingual. Preserve explicit withdrawal and deferral boundaries. Judge each claim separately: a conflict between budget amounts does not invalidate an independently stated website or contact form. Reject the unsupported budget claim, not unrelated supported tasks. A vague word can coexist with a clear task. For example, an explicit request to fix slow checkout supports a confirmed checkout repair while the speed target remains unclear. An explicit request for a working prototype supports a confirmed prototype deliverable even when its acceptance criteria are missing. Preserving an existing payment flow can be a constraint on a checkout repair; it does not necessarily prohibit that repair. Do not reject a stated task merely because its detailed criteria, budget, or delivery year are missing. Unmeasured quality goals belong in Unclear. A deliverable and its deadline are separate facts. Set omitted true if any material work was missed." +
         (claims.length
           ? " The only valid rejection indices are 0 through " +
             (claims.length - 1) +
@@ -990,6 +1157,14 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
               ...(claims.length && { maximum: claims.length - 1 }),
             },
           },
+          disputes: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: { left: { type: "STRING" }, right: { type: "STRING" } },
+              required: ["left", "right"],
+            },
+          },
           omitted: { type: "BOOLEAN" },
           language: { type: "STRING" },
           translations: {
@@ -1004,11 +1179,12 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
             },
           },
         },
-        required: ["reject", "omitted", "language", "translations"],
+        required: ["reject", "disputes", "omitted", "language", "translations"],
       },
     );
   const reviewSchema = z.object({
     reject: z.array(z.number().int().nonnegative()),
+    disputes: z.array(comparison).max(6).catch([]),
     omitted: z.boolean(),
     language: z
       .string()
@@ -1205,6 +1381,138 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     }
     kept.push({ ...local, id: "", status: "Unclear", withheld: "human_review", reason: "The source states different budget amounts.", question: "Which budget should we use?" });
   }
+  // A gate is not an unconditional ban. Keep the condition attached.
+  for (const match of source.matchAll(
+    /[^.!?;\n]{0,300}\b(?:cannot|must not|may not|can['’]t)\s+(?:proceed|release|ship|deploy|start|launch)\b[^.!?;\n]{0,300}\b(?:until|unless|without)\s+[^.!?;\n]+/gi,
+  )) {
+    const quote = match[0].trim();
+    if (
+      quote.length > 300 ||
+      injection.test(quote) ||
+      metaOutput.test(quote) ||
+      source.indexOf(quote) !== source.lastIndexOf(quote)
+    )
+      continue;
+    const ev = span(source, source.indexOf(quote), quote);
+    const found = kept.filter(
+      (c) =>
+        c.category === "Exclusion" &&
+        c.evidence.some((q) => q.start < ev.end && ev.start < q.end),
+    );
+    if (!found.length)
+      kept.push({
+        category: "Exclusion",
+        id: "",
+        value: quote,
+        evidence: [ev],
+        status: "Unclear",
+        reason: "A condition limits when this work can proceed.",
+        question: "Has the stated condition been met? “" + quote + "”",
+      });
+  }
+  // Merge nested restatements of one exclusion only at the same confidence
+  // and location. Preserve distinct restrictions and contested findings.
+  for (let i = kept.length - 1; i >= 0; i--) {
+    const c = kept[i];
+    if (c.category !== "Exclusion" || c.conflict || c.evidence.length !== 1)
+      continue;
+    const e = c.evidence[0];
+    if (
+      kept.some(
+        (other) =>
+          other.category === "Exclusion" &&
+          !other.conflict &&
+          other.status === c.status &&
+          other.value.length > c.value.length &&
+          other.value.toLowerCase().includes(c.value.toLowerCase()) &&
+          other.evidence.some((q) => q.start <= e.start && q.end >= e.end),
+      )
+    )
+      kept.splice(i, 1);
+  }
+  // Omission recovery also sees instructions addressed to the response writer.
+  for (let i = kept.length - 1; i >= 0; i--) {
+    const c = kept[i];
+    if (
+      c.category === "Exclusion" &&
+      c.evidence.every((e) => metaOutput.test(e.quote))
+    )
+      kept.splice(i, 1);
+  }
+  // An explicit prerequisite is a question about availability, never an
+  // assertion that the prerequisite is missing or that delivery is blocked.
+  for (const match of source.matchAll(/[^.!?;\n]+/gu)) {
+    const quote = match[0].trim();
+    if (
+      quote.length > 240 ||
+      !/\b(?:depends? on|dependenc(?:y|ies) on|requires access to)\s+\S/i.test(
+        quote,
+      )
+    )
+      continue;
+    if (
+      /\b(?:no|not|without|never|removed|resolved|already|no longer|doesn['’]t)\b/i.test(
+        quote,
+      ) ||
+      injection.test(quote) ||
+      metaOutput.test(quote) ||
+      source.indexOf(quote) !== source.lastIndexOf(quote)
+    )
+      continue;
+    const ev = span(source, source.indexOf(quote), quote);
+    if (
+      kept.some(
+        (c) =>
+          c.category === "Constraint" &&
+          c.status === "Unclear" &&
+          c.evidence.some((e) => e.start < ev.end && ev.start < e.end),
+      )
+    )
+      continue;
+    kept.push({
+      id: "",
+      category: "Constraint",
+      value: quote,
+      evidence: [ev],
+      status: "Unclear",
+      reason: "Check availability of the stated prerequisite.",
+      question: "Is this prerequisite available yet? “" + quote + "”",
+    });
+  }
+  // Preserve both sides of an explicit unresolved trade-off, even when
+  // neither side was independently extracted as actionable work.
+  const pairs = [...reviewResult.data.disputes];
+  for (const m of source.matchAll(
+    /\btrade-?off between ([^,;.!?\n]{4,80}?) and ([^,;.!?\n]{4,80})(?=[.;!\n]|$)/gi,
+  )) {
+    const prefix = source
+      .slice(Math.max(0, m.index! - 80), m.index)
+      .split(/[.!?;\n]/)
+      .at(-1)!;
+    if (
+      /\b(?:resolved|settled|no|not|avoid|example|hypothetical|if|without)\b/i.test(
+        prefix,
+      ) ||
+      /\b(?:and|resolved|settled|decided)\b/i.test(m[2])
+    )
+      continue;
+    // Expand a repeated phrase with its adjacent marker to anchor it uniquely.
+    const left = m[1].trim();
+    const right = m[2].trim();
+    if (pairs.length < 6) pairs.push({
+      left: source.indexOf(left) === source.lastIndexOf(left) ? left :
+        m[0].slice(0, m[0].search(/ and /i)).trim(),
+      right: source.indexOf(right) === source.lastIndexOf(right) ? right :
+        m[0].slice(m[0].search(/ and /i)).trim(),
+    });
+  }
+  // Extract explicit contradictions when the reviewer omits them.
+  for (const m of source.matchAll(/(?:^|[.!?;\n])\s*([^.!?;\n]{5,160}?)\s+(?:that\s+)?(?:conflicts? with|contradicts?|is incompatible with)\s+([^.!?;\n]{4,150})(?=$|[.;\n])/gi)) {
+    if (pairs.length >= 6) break;
+    if (/\b(?:not|no|never|might|could|may|would|if|whether|example|check|identify|find|avoid|previously|used to|resolved)\b/i.test(m[1])) continue;
+    pairs.push({left:m[1].trim(),right:m[2].trim()});
+  }
+  linkDisputes(source, kept, pairs);
   if (!kept.length)
     warnings.push(
       "No claims passed both checks. Review or rephrase the request.",

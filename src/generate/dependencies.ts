@@ -184,6 +184,53 @@ export function inferDependencyEdges(
         hard,
       });
 
+    // Related evidence can identify a task even when the ontology has no
+    // decision for this domain. These are advisory links, not hard blocks.
+    const text = quoted(decision).slice(0, 500);
+    const prerequisite =
+      decision.category === "Constraint" &&
+      /\b(?:depends? on|dependenc(?:y|ies) on|requires access to)\s+\S/i.test(
+        text,
+      ) &&
+      !/\b(?:no|not|without|never|removed|resolved|already|doesn['’]t)\b/i.test(
+        text,
+      );
+    const disputed = decision.conflict?.startsWith("review:");
+    if (prerequisite || disputed) {
+      const words = new Set(
+        nouns(text).filter(
+          (w) =>
+            w.length >= 4 &&
+            !/^(?:need|want|have|should|must|will|require|implement|build|make|using|current|existing|project|only|with|from|that|this|their|about|also|into|than)$/.test(
+              w,
+            ),
+        ),
+      );
+      const relevant = tasks.filter(
+        (t) => sameRelease(t) && t.claimId !== decision.id,
+      );
+      for (const task of relevant) {
+        const common = [...task.nouns].filter((w) => words.has(w));
+        // Full-release validation needs a settled acceptance standard.
+        if (disputed && /\b(?:specifications?|standards?)\b/i.test(text) &&
+            /\b(?:validation|validate|verify|test)\s+(?:for\s+)?(?:all|every|entire)\b/i.test(task.task) &&
+            tasks.length === 1)
+          block(task, "Review the disputed standard before validating the full release.", false);
+        const implicitSubject =
+          /^\s*dependenc(?:y|ies) on\b/i.test(text) && tasks.length === 1;
+        if (
+          common.length >= 2 ||
+          (prerequisite && (implicitSubject || common.length > 0))
+        )
+          block(
+            task,
+            prerequisite
+              ? "Check this stated prerequisite before delivery."
+              : "Review the conflicting evidence for this task.",
+            false,
+          );
+      }
+    }
     for (const task of tasks) {
       // An unclear work claim directly blocks its own derived work items.
       if (task.claimId === decision.id)

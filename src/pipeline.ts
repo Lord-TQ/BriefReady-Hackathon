@@ -270,6 +270,9 @@ function reconcile(claims: Claim[], source: string) {
   for (const c of out.filter(work)) {
     for (const e of out.filter((x) => x.category === "Exclusion")) {
       const payments = /payment|stripe|checkout|paypal|razorpay/i;
+      // "Cannot ship until QA signs off" does not exclude QA sign-off.
+      const gate = /\b(?:cannot|must not|may not|can['’]t)\s+(?:proceed|release|ship|deploy|start|launch)\b.*?\b(?:until|unless|without)\s+(.+)/i.exec(e.value);
+      if (gate && gate[1].toLowerCase().includes(c.value.toLowerCase())) continue;
       // "Not in phase one" and "in phase two" are one plan, not a conflict.
       const [ruled, planned] = [releases(e.value), releases(c.value)];
       const apart =
