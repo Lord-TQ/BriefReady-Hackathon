@@ -505,6 +505,191 @@ function includePrototype(source: string, claims: Claim[]) {
   });
 }
 
+// Keep a shared object's full assignment together. Split only at another
+// explicit owner, so the second half never inherits an invented subject.
+const nextOwner =
+  /(?:,\s*(?:(?:and|but)\s+)?|\s+(?:and|but|while)\s+)(?=(?:the\s+)?(?:i|we|you|client|developer|designer|team)\s+(?:will|shall|must|may|might|can|should|would|could)\b)/i;
+const assignment =
+  /\b(i|we|you|client|developer|designer|team)\s+(?:will|shall|must|may|might|can|should|would|could)\s+(?:not\s+)?(\w+)\s+(.+)/i;
+const uncertainOwner =
+  /\b(?:may|might|could|can|should|would|not|never|instead|actually|correction|rather than|won['’]t|cannot)\b/i;
+const revision = /\b(?:instead|actually|correction|rather than|no longer)\b/i;
+
+function includeResponsibilities(
+  source: string,
+  locals: Claim[],
+  claims: Claim[],
+) {
+  const proposed: Claim[] = [];
+  const overlap = (a: Claim, b: Claim) =>
+    a.evidence.some((x) =>
+      b.evidence.some((y) => x.start < y.end && y.start < x.end),
+    );
+  const clarify = (c: Claim) => {
+    c.status = "Unclear";
+    c.reason = "The owner or commitment needs confirmation.";
+    c.question =
+      "Who is responsible and under what conditions for “" + c.value + "”?";
+  };
+  for (const local of locals) {
+    if (local.status === "Missing" || !local.evidence.length) continue;
+    const ev = local.evidence[0];
+    // The offline parser can leave tentative assignments under Scope.
+    if (
+      local.category === "Scope" &&
+      local.status === "Unclear" &&
+      /(?:दूंगा|दूँगा|दूंगी|दूँगी|देंगे|देईन|देऊ|দেব|দেবো|\b(?:dunga|dungi|denge)\b)/iu.test(
+        ev.quote,
+      )
+    ) {
+      if (claims.some((c) => overlap(c, local))) continue;
+    } else if (
+      local.category !== "Responsibility" &&
+      !(
+        local.category === "Scope" &&
+        local.status === "Unclear" &&
+        /\b(?:i|we|you|client|developer|designer|team)\s+(?:may|might|could|will|must|should|would)\s+(?:not\s+)?(?:provide|supply|send|handle|prepare|configure|manage|deliver|upload|write|host)\b/i.test(
+          ev.quote,
+        )
+      )
+    )
+      continue;
+    const fragments = ev.quote.split(nextOwner);
+    const parts = assignment.test(fragments[0]) ? fragments : [ev.quote];
+    for (const part of parts) {
+      let quote = part.trim();
+      if (!quote) continue;
+      const value =
+        parts.length === 1 &&
+        local.status === "Confirmed" &&
+        quote.includes(local.value) &&
+        !uncertainOwner.test(quote)
+          ? local.value
+          : quote;
+      // Repeated identical assignments can use their combined literal passage.
+      if (
+        parts.length === 1 &&
+        local.evidence.length > 1 &&
+        source.indexOf(quote) !== source.lastIndexOf(quote)
+      ) {
+        quote = Array.from(source)
+          .slice(ev.start, local.evidence.at(-1)!.end)
+          .join("");
+      }
+      const c: Claim = {
+        id: "",
+        category: "Responsibility",
+        value,
+        status: "Confirmed",
+        reason: "",
+        evidence:
+          parts.length === 1 && quote === ev.quote
+            ? local.evidence
+            : [span(source, source.indexOf(quote), quote)],
+      };
+      if (
+        local.status !== "Confirmed" ||
+        local.withheld ||
+        uncertainOwner.test(quote) ||
+        revision.test(ev.quote) ||
+        tentative.test(ev.quote) ||
+        nativeNegative.test(ev.quote)
+      )
+        clarify(c);
+      const check = () =>
+        evidenceIssue(source, {
+          category: c.category,
+          status: c.status === "Confirmed" ? "Confirmed" : "Unclear",
+          value: c.value,
+          quote,
+          reason: c.reason,
+          question: c.question ?? "",
+        });
+      if (check()) {
+        clarify(c);
+        if (check()) continue;
+      }
+      proposed.push(c);
+    }
+  }
+  // Index competing assignments by object, so long lists of independent
+  // actions do not require a pairwise scan. Corrections also reopen the
+  // preceding action if the replacement changes its object.
+  const byObject = new Map<
+    string,
+    { owner: string; uncertain: boolean; claim: Claim }
+  >();
+  const byAction = new Map<string, Claim>();
+  for (const c of proposed) {
+    const match = assignment.exec(c.value.toLowerCase());
+    if (!match) continue;
+    const [, owner, action, object] = match;
+    const uncertain = uncertainOwner.test(c.value);
+    const previous = byAction.get(action);
+    if (previous && revision.test(c.value)) {
+      clarify(c);
+      clarify(previous);
+    }
+    byAction.set(action, c);
+    for (const item of object.split(/,\s*|\s+and\s+/)) {
+      const key = item.replace(/\b(?:the|a|an|instead)\b/g, "").trim();
+      if (!key) continue;
+      const prior = byObject.get(key);
+      if (prior && (prior.owner !== owner || prior.uncertain !== uncertain)) {
+        clarify(c);
+        clarify(prior.claim);
+      }
+      byObject.set(key, { owner, uncertain, claim: c });
+    }
+  }
+  // Keep an equivalent provider interpretation only if it restates the
+  // complete assignment in both directions, including owner and list items.
+  // A broad passage may also support a different, provider-only assignment.
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/\b(?:the|a|an)\b/g, " ")
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+      .trim();
+  const covered = new Map<Claim, Claim>();
+  for (let i = claims.length - 1; i >= 0; i--) {
+    const candidate = claims[i];
+    if (candidate.category !== "Responsibility") continue;
+    const related = proposed.filter((c) => overlap(c, candidate));
+    if (!related.length) continue;
+    const value = normalize(candidate.value);
+    const same = related.find(
+      (c) =>
+        normalize(c.value) === value &&
+        restates(c.value, candidate) &&
+        restates(candidate.value, c),
+    );
+    if (!same) {
+      const ev = candidate.evidence[0];
+      const outside = Array.from(ev.quote);
+      for (const local of related)
+        for (const e of local.evidence) {
+          const start = Math.max(0, e.start - ev.start);
+          if (e.end > ev.start && e.start < ev.end)
+            outside.fill(" ", start, e.end - ev.start);
+        }
+      if (value && normalize(outside.join("")).includes(value)) continue;
+    }
+    if (candidate.status === "Unclear")
+      for (const c of same ? [same] : related) clarify(c);
+    if (same && candidate.status === "Confirmed") covered.set(same, candidate);
+    claims.splice(i, 1);
+  }
+  for (const c of proposed) {
+    const provider = covered.get(c);
+    claims.push(
+      provider && c.status === "Confirmed"
+        ? { ...provider, evidence: c.evidence }
+        : c,
+    );
+  }
+}
+
 async function semanticWindow(source: string, call: typeof requestGemini) {
   const diagnostics: ExtractionDiagnostic[] = [];
   type DiagnosticCandidate = Pick<Candidate, "category" | "value" | "quote">;
@@ -649,16 +834,7 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     })),
   );
   includePrototype(source, claims);
-  // Offer source-backed responsibilities omitted by extraction to the same
-  // independent reviewer as the provider's other candidates.
-  for (const local of localClaims.filter(
-    (c) => c.category === "Responsibility" && c.status === "Confirmed" && c.evidence.length,
-  )) {
-    const ev = local.evidence[0];
-    if (claims.some((c) => c.category === local.category && c.evidence.some((e) => e.start < ev.end && e.end > ev.start))) continue;
-    if (!evidenceIssue(source, { ...local, status: "Confirmed", quote: ev.quote, question: local.question ?? "" }))
-      claims.push({ ...local, id: "" });
-  }
+  includeResponsibilities(source, localClaims, claims);
   // Reuse grounded local repair extraction when the provider omitted the work
   // or returned only its vague quality. These candidates still face the same
   // independent reviewer; no extra provider call or retry is introduced.
@@ -910,6 +1086,16 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
       )
         continue;
       const ev = local.evidence[0];
+      // Reviewed assignments already have a decision, including rejection.
+      if (
+        local.category === "Responsibility" &&
+        claims.some(
+          (c) =>
+            c.category === "Responsibility" &&
+            c.evidence.some((e) => e.start >= ev.start && e.end <= ev.end),
+        )
+      )
+        continue;
       // Preserve an exact payment condition or negation when the local parser
       // can anchor it but cannot safely decide whether work was authorized.
       if (
