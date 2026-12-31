@@ -460,3 +460,38 @@ test("guidance derives from the current saved analysis and client responses stay
     409,
   );
 });
+
+test("website feedback stores bounded drawing coordinates separately from request text", async (t) => {
+  const { client, owner, records } = await serve(t);
+  const sketch = {
+    number: 1,
+    width: 470,
+    height: 320,
+    points: [
+      { x: 0, y: 20.25 },
+      { x: 100, y: 70 },
+    ],
+  };
+  const send = (points: unknown) =>
+    client("POST", records, {
+      kind: "request",
+      topic: "feedback",
+      text: "Move this",
+      sketches: [{ ...sketch, points }],
+    });
+  for (const invalid of [
+    [],
+    [
+      { x: 0, y: 0 },
+      { x: 101, y: 0 },
+    ],
+    Array(513).fill({ x: 1, y: 1 }),
+    "invalid",
+  ]) {
+    assert.equal((await send(invalid)).status, 400);
+  }
+  assert.equal((await send(sketch.points)).status, 201);
+  const { content } = (await owner("GET", records + "/1")).body;
+  assert.equal(content.text, "Move this");
+  assert.deepEqual(content.sketches, [sketch]);
+});

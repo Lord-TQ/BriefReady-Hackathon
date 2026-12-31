@@ -3,7 +3,8 @@ import { Copy, Send, MessageSquareText } from "lucide-react";
 import { api, explain } from "./projectApi";
 import { Button } from "./ui";
 
-type Entry = { title: string; text: string };
+import { SketchPreview, type Sketch } from "./DrawingSurface";
+type Entry = { sketches?: Sketch[]; title: string; text: string };
 const Inbox = createContext<{ items: Entry[]; add: (e: Entry) => void }>({
   items: [],
   add: () => {},
@@ -27,6 +28,7 @@ export function FeedbackInbox() {
         <article key={i}>
           <b>{e.title}</b>
           <p>{e.text}</p>
+          <SketchPreview sketches={e.sketches} />
         </article>
       ))}
     </details>
@@ -36,12 +38,14 @@ export function SubmitFeedback({
   title,
   text,
   id,
+  sketches,
   after,
   label = "Submit feedback",
 }: {
   title: string;
   text: string;
   id?: string;
+  sketches?: Sketch[];
   after?: () => void;
   label?: string;
 }) {
@@ -49,7 +53,7 @@ export function SubmitFeedback({
   const [busy, set] = useState(false),
     [sent, mark] = useState(""),
     [error, fail] = useState("");
-  const value = title + "\n" + text;
+  const value = JSON.stringify([title, text, sketches]);
   async function submit() {
     set(true);
     fail("");
@@ -63,9 +67,10 @@ export function SubmitFeedback({
             topic: "feedback",
             title: title.slice(0, 250),
             text,
+            sketches,
           }),
         });
-      else add({ title, text });
+      else add({ title, text, sketches });
       mark(value);
       after?.();
     } catch (e) {
