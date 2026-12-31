@@ -28,6 +28,7 @@ import {
   purchaseWords,
   nativeDigits,
 } from "./src/understand/multilingual";
+import { cleanQuiz, quizLanguage } from "./src/quizLanguage";
 import { multilingualMarker } from "./src/understand/languages";
 import { unclearMarker } from "./src/understand/inputQuality";
 import {
@@ -1008,7 +1009,8 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
   }
   if (!reviewResult.success)
     throw invalidOutput("review", schemaMessage(reviewResult.error));
-  const { reject, omitted, language, translations } = reviewResult.data;
+  const { reject, omitted, translations } = reviewResult.data;
+  const { language = "und" } = quizLanguage(source, reviewResult.data.language);
   if (reject.some((index) => index >= claims.length))
     throw invalidOutput(
       "review",
@@ -1205,7 +1207,7 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
       );
   }
   result.extractionDiagnostics = diagnostics;
-  return result;
+  return cleanQuiz(result);
 }
 
 export async function semantic(
