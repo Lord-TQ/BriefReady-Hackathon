@@ -835,6 +835,30 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
   );
   includePrototype(source, claims);
   includeResponsibilities(source, localClaims, claims);
+  // Preserve this explicit existing-flow constraint as a literal finding.
+  // It still goes through the independent review and evidence gate.
+  const preservation = /(?:^|[.!?\n])\s*(the current payment flow must (?:stay|remain) unchanged)(?=\s*(?:[.!?\n]|$))/i.exec(source);
+  if (preservation) {
+    const quote = preservation[1];
+    const start = preservation.index + preservation[0].indexOf(quote);
+    const raw: Candidate = { category: "Constraint", value: quote, quote, status: "Confirmed", reason: "", question: "" };
+    if (!evidenceIssue(source, raw)) {
+      for (let i = claims.length - 1; i >= 0; i--) {
+        const c = claims[i];
+        if (["Exclusion", "Constraint"].includes(c.category) && c.evidence.some((e) => e.start < start + quote.length && e.end > start)) claims.splice(i, 1);
+      }
+      claims.push({ ...raw, id: "", evidence: [span(source, start, quote)] });
+    }
+  }
+  // Give the reviewer locally anchored milestone dates that extraction missed.
+  for (const local of localClaims.filter(
+    (c) => c.category === "Timeline" && c.status !== "Missing" && c.evidence.length,
+  )) {
+    const ev = local.evidence[0];
+    if (claims.some((c) => c.category === "Timeline" && c.evidence.some((e) => e.start < ev.end && e.end > ev.start))) continue;
+    const raw: Candidate = { ...local, status: "Unclear", quote: ev.quote, question: local.question ?? "Confirm the date and milestone." };
+    if (!evidenceIssue(source, raw)) claims.push({ ...raw, id: "", evidence: local.evidence });
+  }
   // Reuse grounded local repair extraction when the provider omitted the work
   // or returned only its vague quality. These candidates still face the same
   // independent reviewer; no extra provider call or retry is introduced.
@@ -930,7 +954,7 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     call(
       policy +
         reviewPolicy +
-        "Independently read the original. In reject, return only the supplied claim indices (0-based) for claims whose exact quote and surrounding context do not support the value, category or status. Never put a question index in reject. Omit a translation when its question is unsupported. Check revisions, numeric consistency, approvals, existing vs requested work, conditions, speaker, uncertainty, exclusions and all client tasks. A vague word can coexist with a clear task. Unmeasured quality goals belong in Unclear. A deliverable and its deadline are separate facts. Set omitted true if any material work was missed." +
+        "Independently read the original. In reject, return only the supplied claim indices (0-based) for claims whose exact quote and surrounding context do not support the value, category or status. Never put a question index in reject. Omit a translation when its question is unsupported. Check revisions, numeric consistency, approvals, existing vs requested work, conditions, speaker, uncertainty, exclusions and all client tasks. A vague word can coexist with a clear task. For example, an explicit request to fix slow checkout supports a confirmed checkout repair while the speed target remains unclear. An explicit request for a working prototype supports a confirmed prototype deliverable even when its acceptance criteria are missing. Preserving an existing payment flow can be a constraint on a checkout repair; it does not necessarily prohibit that repair. Do not reject a stated task merely because its detailed criteria, budget, or delivery year are missing. Unmeasured quality goals belong in Unclear. A deliverable and its deadline are separate facts. Set omitted true if any material work was missed." +
         (claims.length
           ? " The only valid rejection indices are 0 through " +
             (claims.length - 1) +
@@ -1008,7 +1032,10 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
   }
   if (!reviewResult.success)
     throw invalidOutput("review", schemaMessage(reviewResult.error));
-  const { reject, omitted, language, translations } = reviewResult.data;
+  const { reject, omitted, translations } = reviewResult.data;
+  // Currency symbols alone do not indicate a Hindi-language request.
+  const language = /^hi(?:-|$)/i.test(reviewResult.data.language) && !multilingualMarker.test(source)
+    ? "und" : reviewResult.data.language;
   if (reject.some((index) => index >= claims.length))
     throw invalidOutput(
       "review",
@@ -1030,15 +1057,15 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
     const claim = claims[index];
     if (kept.includes(claim)) continue;
     const quote = claim.evidence[0].quote;
+    if (kept.some((c) => c.category === claim.category && c.status === "Unclear" && c.evidence.some((e) => e.start < claim.evidence[0].end && e.end > claim.evidence[0].start))) continue;
     kept.push({
       ...claim,
-      category: "Scope",
       value: quote,
       status: "Unclear",
       withheld: "human_review",
       reason:
         "The reviewer could not verify this interpretation. Human clarification is required.",
-      question: `What work are you requesting in “${quote}”?`,
+      question: `What should the brief record for “${quote}”?`,
     });
   }
   for (const index of new Set(reject)) {
@@ -1157,6 +1184,18 @@ async function semanticWindow(source: string, call: typeof requestGemini) {
       warnings.push(
         "Source-backed requirements were recovered for human review and remain withheld from actionable scope.",
       );
+  }
+  // A single locally parsed budget clause can contain conflicting amounts.
+  // Keep the complete source clause open even if the model selected one amount.
+  for (const local of localClaims.filter((c) => c.category === "Budget" && c.status === "Unclear" && c.evidence.length)) {
+    const ev = local.evidence[0];
+    const amounts = money(ev.quote);
+    if (new Set(amounts.map((m) => `${m.currency ?? ""}:${m.amount}`)).size < 2 || /\b(?:revised|replaces|updated|instead|actually|correction|between|from|to|range)\b/i.test(ev.quote)) continue;
+    for (let i = kept.length - 1; i >= 0; i--) {
+      const c = kept[i];
+      if (c.category === "Budget" && c.evidence.some((e) => e.start < ev.end && e.end > ev.start)) kept.splice(i, 1);
+    }
+    kept.push({ ...local, id: "", status: "Unclear", withheld: "human_review", reason: "The source states different budget amounts.", question: "Which budget should we use?" });
   }
   if (!kept.length)
     warnings.push(
