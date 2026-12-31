@@ -1,3 +1,4 @@
+import { cleanQuiz } from "./quizLanguage";
 import { useStanding } from "./useStanding";
 import { ProjectBar } from "./ProjectBar";
 import { FeedbackProvider } from "./Feedback";
@@ -146,7 +147,9 @@ function App({
   const names = (parts: Part[]) => parts.map((p) => p.name).join(", ");
   const [source, setSource] = useState(stored?.source ?? initialText),
     [sourceRevision, setSourceRevision] = useState(stored?.sourceRevision ?? 0),
-    [result, setResult] = useState<Result | undefined>(stored?.result);
+    [result, setResult] = useState<Result | undefined>(() =>
+      stored?.result ? cleanQuiz(stored.result) : undefined,
+    );
   const [ai, setAI] = useState(false),
     [available, setAvailable] = useState(false),
     [busy, setBusy] = useState(false);
@@ -293,7 +296,7 @@ function App({
       setFlagged([]);
       restart();
       setPreviousOrigin(origin);
-      setResult({ ...data, sourceRevision });
+      setResult({ ...cleanQuiz(data), sourceRevision });
       setFilter(undefined);
       setFocus(undefined);
       setChecked([]);
