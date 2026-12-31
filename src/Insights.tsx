@@ -1,3 +1,4 @@
+import { InsightPlan, stages } from "./InsightPlan";
 import { CodebaseGuidance } from "./CodebaseGuidance";
 import { ProgressLog } from "./Sharing";
 import { api, explain } from "./projectApi";
@@ -7,8 +8,20 @@ import type { CodebaseContext } from "./understand/codeContract";
 import { Badge, Button, Card, Empty } from "./ui";
 import sample from "./sampleScan.json";
 
+const insightGuides = {
+  Codebase:
+    "Scan a repository to see what already exists and which files might need changes.",
+  Impact:
+    "Compare a new request with the agreed work before deciding what to change.",
+  Dependencies: "See which decisions or tasks must come first.",
+  Readiness: "Check what can start now and what is still waiting.",
+  Timeline: "Review the dates the client mentioned and track project progress.",
+};
+
+type InsightTab = keyof typeof insightGuides;
+
 export function Insights(props: Props) {
-  const [tab, setTab] = useState(
+  const [tab, setTab] = useState<InsightTab>(
     props.role === "Readiness"
       ? "Readiness"
       : props.role === "Dependencies"
@@ -17,10 +30,38 @@ export function Insights(props: Props) {
   );
   const [exampleReadiness, showReady] = useState(false),
     [exampleGraph, showGraph] = useState(false);
-  const panels: Record<string, React.ReactNode> = {
+  const [expanded, expand] = useState<InsightTab | undefined>(
+    props.isSample ||
+      (props.current && !props.scanner.scan && !props.scanner.busy)
+      ? undefined
+      : "Codebase",
+  );
+  const guide = insightGuides[tab];
+  const [example, setExample] = useState(false);
+  const demo = props.isSample || example;
+  const project = demo
+    ? {
+        ...props,
+        isSample: true,
+        plan: props.demoPlan,
+        setPlan: props.setDemoPlan,
+      }
+    : props;
+  const go = (t: InsightTab) => {
+    setTab(t);
+    document.querySelector(".insights")?.scrollIntoView({ block: "start" });
+  };
+  const panels: Record<InsightTab, React.ReactNode> = {
     Codebase:
       props.viewMode === "Developer" ? (
-        <Codebase {...props} />
+        <Codebase
+          {...props}
+          example={example}
+          setExample={(value) => {
+            setExample(value);
+            expand("Codebase");
+          }}
+        />
       ) : (
         <Empty>
           Switch to the developer workspace to view authorized scans.
@@ -74,6 +115,20 @@ export function Insights(props: Props) {
       ),
     Timeline: <Timeline {...props} />,
   };
+  const connected =
+    props.viewMode === "Developer" &&
+    props.role === "Insights" &&
+    (demo ||
+      (props.current &&
+        props.claims.some(
+          (c) => c.category === "Deliverable" || c.category === "Feature",
+        )) ||
+      (props.scanner.scan &&
+        !props.scanner.busy &&
+        props.scanner.scan.request ===
+          (props.result?.source ?? props.request) &&
+        (props.scanner.scan.changes?.length ||
+          props.scanner.scan.candidates.length)));
   return (
     <main className="wrap role-view insights">
       <div className="role-title">
@@ -81,18 +136,54 @@ export function Insights(props: Props) {
           <small>Project insights</small>
           <h1>{props.projectName}</h1>
         </div>
-        <Button onClick={() => props.navigate("Developer")}>
-          Developer view
-        </Button>
-      </div>
-      <div className="reg-tools" role="group" aria-label="Insights">
-        {Object.keys(panels).map((t) => (
-          <Button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
-            {t}
+        {example && !props.isSample ? (
+          <Button
+            onClick={() => {
+              setExample(false);
+              expand("Codebase");
+              setTab("Codebase");
+            }}
+          >
+            Back to my project
           </Button>
-        ))}
+        ) : (
+          <Button onClick={() => props.navigate("Developer")}>
+            Developer view
+          </Button>
+        )}
       </div>
-      {panels[tab]}
+      {connected ? (
+        <InsightPlan
+          project={project}
+          panels={panels}
+          expanded={expanded}
+          toggle={(stage) => expand(expanded === stage ? undefined : stage)}
+        />
+      ) : (
+        <>
+          <div className="reg-tools" role="group" aria-label="Insights">
+            {stages.map((t) => (
+              <Button key={t} aria-pressed={tab === t} onClick={() => go(t)}>
+                {t}
+              </Button>
+            ))}
+          </div>
+          <div className="insight-guide">
+            <p>{guide}</p>
+            {props.role === "Insights" && props.viewMode === "Developer" && (
+              <Button
+                onClick={() => {
+                  setExample(true);
+                  expand(undefined);
+                }}
+              >
+                Try Juniper example
+              </Button>
+            )}
+          </div>
+          {panels[tab]}
+        </>
+      )}
     </main>
   );
 }
@@ -104,11 +195,12 @@ function Codebase({
   projectName,
   isSample,
   saved,
-}: Props) {
+  example,
+  setExample,
+}: Props & { example: boolean; setExample: (value: boolean) => void }) {
   const [consent, allow] = useState(false);
   const live = q.scan;
   const stale = live && live.request !== (result?.source ?? request);
-  const [example, setExample] = useState(false);
   const scan = example ? (sample.current as CodebaseContext) : live;
   return (
     <div className="role-layout">
@@ -252,7 +344,13 @@ function Codebase({
               below describe the saved request.
             </p>
           )}
-          {!live && <p>No scan is attached to this request.</p>}
+          {!live && !example && (
+            <p>
+              {isSample
+                ? "The plan uses the Juniper sample scan. Open the evidence to inspect its files and routes."
+                : "No scan is attached to this request."}
+            </p>
+          )}
           <Button disabled={!!q.busy} onClick={() => setExample(!example)}>
             {example ? "Close demo scan" : "View demo scan"}
           </Button>

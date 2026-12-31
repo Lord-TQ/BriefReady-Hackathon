@@ -73,6 +73,11 @@ try {
     await click("Close");
     assert.match(await download("Markdown"), /^Project: .+\n\nSource revision/);
     await stage("Insights");
+    await p.getByText(/Planning from the brief/).waitFor();
+    await p
+      .locator(".insight-plan")
+      .getByRole("button", { name: "Codebase", exact: true })
+      .click();
     await click("View demo scan");
     await p.getByText(/API routes ·/).click();
     assert.match(await p.locator(".scan").innerText(), /GET \/gallery/);
