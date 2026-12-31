@@ -12,16 +12,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/madhurnalawade/BriefReady.git"
+    "url": "git+https://github.com/Lord-TQ/BriefReady-Hackathon.git"
   },
   "keywords": [],
   "author": "Madhur Nalawade",
   "license": "UNLICENSED",
   "type": "module",
   "bugs": {
-    "url": "https://github.com/madhurnalawade/BriefReady/issues"
+    "url": "https://github.com/Lord-TQ/BriefReady-Hackathon/issues"
   },
-  "homepage": "https://github.com/madhurnalawade/BriefReady#readme",
+  "homepage": "https://github.com/Lord-TQ/BriefReady-Hackathon#readme",
   "private": true,
   "dependencies": {
     "@babel/parser": "^7.29.21",
