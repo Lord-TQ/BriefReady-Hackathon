@@ -28,6 +28,22 @@ try {
       if (r.url().includes("/api/") && r.method() !== "GET")
         writes.push(r.url());
     });
+    // Record every place each card is visibly painted, frame by frame.
+    await page.addInitScript(() => {
+      window.cardPositions = {};
+      const sample = () => {
+        const panel = document.querySelector(".navigation-tour-panel");
+        if (panel && getComputedStyle(panel).opacity !== "0") {
+          const { left, top } = panel.getBoundingClientRect();
+          const title = panel.querySelector("h2").textContent;
+          const seen = (window.cardPositions[title] ??= []);
+          const at = `${Math.round(left)},${Math.round(top)}`;
+          if (seen.at(-1) !== at) seen.push(at);
+        }
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
     await page.goto(process.env.TEST_URL || "http://127.0.0.1:4173/");
     await page
       .getByRole("dialog", { name: "Start a project" })
@@ -64,6 +80,14 @@ try {
         }, target);
       }
     }
+    await page.waitForFunction(
+      (title) => window.cardPositions[title],
+      previewTitles.at(-1),
+    );
+    const positions = await page.evaluate(() => window.cardPositions);
+    assert.deepEqual(Object.keys(positions), ["Start a project", ...previewTitles]);
+    for (const [title, seen] of Object.entries(positions))
+      assert.equal(seen.length, 1, `"${title}" card moved: ${seen.join(" -> ")}`);
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Back" })
@@ -137,6 +161,44 @@ try {
   });
   assert.equal(await analysed.locator(".navigation-tour-note").count(), 0);
   console.log("passed analysed project spotlight");
+  // The card must never cover what it points at, including full-width targets.
+  await analysed.getByRole("button", { name: "Close tour" }).click();
+  for (const width of [1400, 1100]) {
+    await analysed.setViewportSize({ width, height: 850 });
+    await analysed.getByRole("button", { name: "Quick guide" }).click();
+    await analysed
+      .getByRole("button", { name: "Start navigation tour" })
+      .click();
+    for (let step = 1; step <= 11; step++) {
+      await analysed
+        .locator(".navigation-tour-panel:not(.placing)", {
+          hasText: `${step} of 11`,
+        })
+        .waitFor();
+      const { title, overlap } = await analysed.evaluate(() => {
+        const panel = document.querySelector(".navigation-tour-panel"),
+          a = panel.getBoundingClientRect(),
+          b = document
+            .querySelector(".navigation-tour-spotlight")
+            ?.getBoundingClientRect();
+        return {
+          title: panel.querySelector("h2").textContent,
+          overlap:
+            !b ||
+            (a.left < b.right &&
+              b.left < a.right &&
+              a.top < b.bottom &&
+              b.top < a.bottom),
+        };
+      });
+      assert.equal(overlap, false, `"${title}" card covers its target at ${width}px`);
+      await analysed
+        .getByRole("dialog")
+        .getByRole("button", { name: step === 11 ? "Done" : "Next" })
+        .click();
+    }
+  }
+  console.log("passed card clear of its target");
   await analysed.close();
 } finally {
   await browser.close();

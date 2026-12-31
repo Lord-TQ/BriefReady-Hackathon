@@ -29,6 +29,11 @@
   color: var(--ink);
   box-shadow: var(--pop);
 }
+/* Opacity rather than visibility, so the dialog keeps keyboard focus. */
+.navigation-tour-panel.placing {
+  opacity: 0;
+  pointer-events: none;
+}
 .navigation-tour-panel:focus {
   outline: none;
 }
