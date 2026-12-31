@@ -8,6 +8,8 @@ Use Node.js 22.13+ or 24+ and npm. From the repository root run `npm ci`, then `
 
 Pasted text, Word (DOCX), TXT, Markdown and text-layer PDFs work without an API key. Audio, images, MP4 clips and scanned pages need Gemini. To enable Gemini, copy `.env.example` to `.env`, enter your own server-side key in `GEMINI_API_KEY`, then restart. Do not use a VITE-prefixed variable. The model can be changed via GEMINI_MODEL if the replacement supports structured multimodal responses. Each teammate should use their own credentials.
 
+For a temporary HTTPS demo, set `DEMO_PASSWORD` to a long random password (at least 16 bytes, without a colon). The browser will request username `demo` and that password before opening the site or its APIs. Set `TRUST_PROXY=1` behind Render's HTTPS proxy. This shared password and per-IP limit reduce casual abuse; use provider-side usage limits and stronger individual authentication for a public service. Do not commit or share the password publicly. If `DEMO_PASSWORD` is unset the gate is disabled.
+
 ## Projects and storage
 
 BriefReady implements Understand, Analyse, Generate and Verify (UAGV) with React, TypeScript, Vite, Express, Zod and Node's built-in SQLite. The Windows scanner was exercised on 22.13.0, 24.24.0 and 26.3.1.
